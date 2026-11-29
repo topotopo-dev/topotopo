@@ -111,6 +111,43 @@ bool UTopoTopoPackage::HasTerrain() const
     return Outputs.ContainsByPredicate([](const FTopoTopoOutputStatus& Output) { return !Output.Bundle.IsEmpty(); });
 }
 
+bool UTopoTopoPackage::UpdatePlacedMesh(const FString& OutputId, UStaticMesh* Mesh) const
+{
+    if (!GEditor) { return false; }
+    const FName Tag = PlacementTag(OutputId);
+    TOptional<FScopedTransaction> Transaction;
+    bool bChanged = false;
+    for (const FWorldContext& Context : GEditor->GetWorldContexts())
+    {
+        UWorld* World = Context.World();
+        if (Context.WorldType != EWorldType::Editor || !World) { continue; }
+        for (ULevel* Level : World->GetLevels())
+        {
+            for (AActor* Actor : Level->Actors)
+            {
+                AStaticMeshActor* Placed = Cast<AStaticMeshActor>(Actor);
+                if (!IsValid(Placed) || !Placed->ActorHasTag(Tag)) { continue; }
+                UStaticMeshComponent* Component = Placed->GetStaticMeshComponent();
+                if (Component->GetStaticMesh() == Mesh) { continue; }
+                if (!Transaction.IsSet())
+                {
+                    Transaction.Emplace(NSLOCTEXT("TopoTopoImport", "UpdatePlacedMeshesTransaction", "Update placed TopoTopo meshes"));
+                }
+                Placed->Modify();
+                Component->SetFlags(RF_Transactional);
+                Component->Modify();
+                if (Component->SetStaticMesh(Mesh))
+                {
+                    Placed->MarkPackageDirty();
+                    Level->MarkPackageDirty();
+                    bChanged = true;
+                }
+            }
+        }
+    }
+    return bChanged;
+}
+
 void UTopoTopoPackage::PlaceTerrain(bool bSave)
 {
     FMessageLog Log(TopoTopo::MessageLogName);
@@ -174,7 +211,7 @@ void UTopoTopoPackage::PlaceTerrain(bool bSave)
         Spawn.OverrideLevel = Level;
         for (const FTopoTopoOutputStatus& Output : Outputs)
         {
-            if (!Output.Bundle.IsEmpty() || (Output.Kind != TEXT("mesh") && Output.Kind != TEXT("instances") && Output.Kind != TEXT("scene"))) { continue; }
+            if (Output.bEmptyMesh || !Output.Bundle.IsEmpty() || (Output.Kind != TEXT("mesh") && Output.Kind != TEXT("instances") && Output.Kind != TEXT("scene"))) { continue; }
             const FName Tag = PlacementTag(Output.Id);
             const FString Label = TEXT("Topo_") + Output.Id;
             TArray<AStaticMeshActor*> ExistingMeshes;

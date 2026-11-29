@@ -41,7 +41,8 @@ inputs and assets while the editor is open. Import, **Reimport**, **Recook**, an
 background. The cook notification shows progress and lets you cancel. **Recook** ignores the cook record and cache.
 Unreal imports the results, including updated materials and embedded textures, when the editor is free. Only import steps whose files change
 re-import: changing an unrelated slider or a viewer export target leaves the other outputs' files as they were.
-An empty output pinned as instances or points re-imports an empty stream to clear its previous rows. A failed or
+An empty output pinned as instances or points re-imports an empty stream to clear its previous rows. When a mesh output
+is empty, its asset stays and its tagged actors lose their mesh until geometry returns. A failed or
 cancelled cook keeps its last good assets and reports the outcome on the package and in the TopoTopo Message Log.
 
 Edit **Output Folder**, **Per Output Folders**, **Skip Outputs** and **Instance Mode** on the package asset. Commit the

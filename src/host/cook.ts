@@ -145,6 +145,8 @@ export interface Flavour {
    * file that is missing makes nothing stale in freshness; a cook still writes it again.
    */
   localOutputs?: boolean;
+  /** An empty mesh output has no file and is marked `empty` in the report. Otherwise the flavour writes an empty GLB. */
+  filelessEmptyMesh?: boolean;
   /** What the engine's plugin does with an output's files; a report's outputs carry it as `import`. */
   plan?(o: { id: string; kind: string; files: string[] }, options: EngineOptions): unknown;
 }
@@ -187,6 +189,8 @@ export interface OutputReport {
   ms: number;
   errors: CookIssue[];
   warnings: string[];
+  /** The mesh output is empty and has no file to import. */
+  empty?: true;
   /** what the engine's plugin does with its files (Flavour.plan) */
   import?: unknown;
 }
@@ -643,8 +647,12 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
       return { e, pk: uses };
     };
 
+    const filelessMesh = (kind: string, fileCount: number) => !!flavour.filelessEmptyMesh && kind === 'mesh' && fileCount === 0;
     const report = (o: OutputReport) => {
       o.ms = Math.round(o.ms);
+      if (o.state !== 'failed' && o.state !== 'skipped' && filelessMesh(o.kind, o.files.length)) {
+        o.empty = true;
+      }
       if (flavour.plan && o.state !== 'skipped') o.import = flavour.plan({ id: o.id, kind: o.kind, files: o.files }, options);
       rep.outputs.push(o);
       say({ event: 'output', package: slash(job.topo), output: o.id, state: o.state, ms: Math.round(o.ms) });
@@ -718,6 +726,7 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
         let cooked: { geo: Geometry; kind: Kind; warnings: string[] } | null = null;
         let errors: CookIssue[] = [];
         let written: WrittenFiles | null = null;
+        let emptyMesh = false;
         try {
           const unlocked = uses.locked(spec);
           const invalid = unlocked.length ? [] : e.validate(spec, '', { ...e.root, packages: uses.resolver }).errors;
@@ -729,15 +738,17 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
             else if (!r.ok || !r.geo) errors = r.errors.length ? issues(r.errors) : [issue('it cooks to no geometry')];
             else {
               const info = outputKind(r.geo), empty = emptyPinnedKind(x.kind, info);
-              const kind = empty ?? publishedKind(info);
+              emptyMesh = info.kind === 'empty' && (x.kind ?? prev?.kind) === 'mesh';
+              const kind = emptyMesh ? 'mesh' : empty ?? publishedKind(info);
               const nodeWarnings = r.warnings.map((w) => `[${w.node}] ${w.message}`);
-              const pinned = x.kind ? kindMismatch(x.kind, info) : null;
-              const warnings = empty ? [[pinned, ...nodeWarnings].join('. ')] : nodeWarnings;
+              const pinned = !emptyMesh && x.kind ? kindMismatch(x.kind, info) : null;
+              const warnings = emptyMesh ? ['it is empty (no mesh)', ...nodeWarnings] : empty ? [[pinned, ...nodeWarnings].join('. ')] : nodeWarnings;
               if (pinned && !empty) warnings.push(pinned);
               if (!kind) errors = [issue('it cooks to nothing: no polygons, curves, points, instances, heightfields, images, materials or volumes')];
               else {
                 cooked = { geo: r.geo, kind, warnings };
-                if (!flavour.skipKind(kind)) {
+                if (emptyMesh && flavour.filelessEmptyMesh) written = { files: [], warnings: [] };
+                else if (!flavour.skipKind(kind)) {
                   const nodes = Object.fromEntries(upstreamOf(spec, x.node).map((n) => [n, spec.nodes[n]]));
                   const packages = packagesUsed(e, { ...spec, nodes }, e.root);
                   // The cook's own package is already named in the source. Its working hash covers unrelated graphs.
@@ -767,7 +778,8 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
           continue;
         }
         result = { deps, folders, kind: cooked.kind, instances, warnings: [...cooked.warnings, ...written!.warnings], files: written!.files };
-        cacheStore(key, candidate(deps, folders, cooked.kind, instances, result.warnings, result.files, shas, abs, listingOf), result.files);
+        // An empty mesh can depend on this package's cook record, which the shared cache does not track.
+        if (!emptyMesh) cacheStore(key, candidate(deps, folders, cooked.kind, instances, result.warnings, result.files, shas, abs, listingOf), result.files);
       }
       if (flavour.skipKind(result.kind)) {
         const why = flavour.skipKind(result.kind)!;
@@ -785,8 +797,10 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
         default: x.default, deps: result.deps, errors: [], files: placed.files, folders: result.folders, graph: x.graph, instances: result.instances,
         kind: result.kind, label, node: x.node, state: 'ok', warnings: result.warnings,
       };
+      const becameFileless = filelessMesh(result.kind, result.files.length)
+        && (prev?.state !== 'ok' || !filelessMesh(prev.kind, Object.keys(prev.files).length));
       report({
-        ...base({ id: x.id, label, default: x.default }, result.kind), state: state === 'cached' ? 'cached' : placed.written.length ? 'written' : 'unchanged',
+        ...base({ id: x.id, label, default: x.default }, result.kind), state: state === 'cached' ? 'cached' : placed.written.length || becameFileless ? 'written' : 'unchanged',
         files: Object.keys(placed.files), written: placed.written, instances: result.instances, warnings: result.warnings, cooked: true, ms: performance.now() - t,
       });
     }
