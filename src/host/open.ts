@@ -1,6 +1,5 @@
-// `topotopo open [<file|folder>]`: open a package, workspace or folder in the browser, the command
-// a double-clicked file runs (launcher/, which has no timeout: all the waits share one deadline, 75 seconds, and a
-// failure is one plain sentence on stderr with exit code 1). `topotopo open --stop` stops the web app it started.
+// `topotopo open [<file|folder>]`: open a package, workspace or folder in the browser. All the waits share a
+// 75-second deadline. A failure is one line on stderr with exit code 1. `topotopo open --stop` stops the web app it started.
 //   - A web app of this user is found through a lock file, <TopoTopo folder>/web.lock: {"port": 7340, "pid": 1234}. The
 //     folder is ~/.topotopo ($TOPOTOPO_HOME names another). The lock names a live web app when its process lives and its
 //     port's /api/health answers with that pid. A web app that is busy (it reads a large tree) answers late: it is waited
@@ -12,7 +11,8 @@
 //     version and engine code with each request: when they are not the web app's, its pages say that TopoTopo has changed
 //     since it started, with a button that stops it (POST /api/stop), and the person opens the file again.
 //   - Without one, the web app starts detached, silent and windowless (`topotopo web`, src/web/server.ts), with the
-//     TopoTopo folder as its working folder and its output in <TopoTopo folder>/web.log. It stays up to be reused.
+//     TopoTopo folder as its working folder and its output in <TopoTopo folder>/web.log. It stops after two minutes
+//     without a connected page or a running editor and once any running bake has finished.
 //   - The web app is asked for the page (POST /api/open): it lists the package or workspace for its run when the config
 //     does not (nothing is written to the config), and answers the address of the page. Empty folders and file errors
 //     get their own pages. A file error still exits with a sentence on stderr and code 1.
@@ -205,7 +205,7 @@ async function startServer(home: string, lockPath: string, o: OpenOptions, dl: D
   let child;
   try {
     // the web app's working folder is the TopoTopo folder: never the folder of what is being opened
-    const env = { ...process.env };
+    const env: NodeJS.ProcessEnv = { ...process.env, TOPOTOPO_WEB_IDLE: '1' };
     // The explicit port is already resolved. In particular, keep the fallback when the override was occupied.
     delete env.TOPOTOPO_WEB_PORT;
     child = spawn(process.execPath, [cli, 'web', '--port', String(port)], { cwd: home, env, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
@@ -325,7 +325,7 @@ async function pageFor(server: Lock, target: PageRequest, dl: Deadline): Promise
 export async function openBrowser(url: string): Promise<void> {
   const log = process.env.TOPOTOPO_BROWSER_LOG;
   if (log) { fs.appendFileSync(log, `${url}\n`); return; }
-  const [cmd, args] = process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   await new Promise<void>((resolve, reject) => {
     const c = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
     c.once('error', (e) => reject(new Error(`no browser could be opened (${e.message}): open ${url} yourself`)));

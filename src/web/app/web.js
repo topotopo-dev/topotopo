@@ -401,6 +401,7 @@ const offerReload = () => {
   banner.querySelector('button').addEventListener('click', () => location.reload());
   document.body.append(banner);
 };
+// The server counts this page as open while its event stream is connected.
 const es = new EventSource('/api/events');
 let bakeRevision = 0;
 es.onmessage = (m) => {

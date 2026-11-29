@@ -195,6 +195,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const port = webPort(requestedPort);
   const log = o.log ?? (() => {});
   const bakeOn = o.bake ?? true;
+  const idleOverride = Number(process.env.TOPOTOPO_WEB_IDLE_MS);
+  const idleMs = o.onStop && process.env.TOPOTOPO_WEB_IDLE === '1'
+    ? (Number.isInteger(idleOverride) && idleOverride > 0 && idleOverride <= 2 ** 31 - 1 ? idleOverride : 120_000)
+    : undefined;
   const storage = { nodes: o.storage?.nodes ?? nodeCacheFolder(), cooks: o.storage?.cooks ?? cacheRoot() };
   // what /api/health says of this server, hashed now so that a health check never waits for it (topotopo open compares them)
   const engine = engineSha256();
@@ -687,6 +691,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const editors = new Map<string, { child: ChildProcess; package: string; url: string | null; memory: number | null }>();
   const editorErrors = new Map<string, string>();
   const editorAlive = (child: ChildProcess) => !!child.pid && child.exitCode === null && child.signalCode === null && !child.killed;
+  const hasLiveEditors = () => [...editors.values()].some(({ child }) => editorAlive(child));
   const editorReason = (error: unknown) => {
     const text = (error instanceof Error ? error.message : String(error)).trim().replace(/\s*[\r\n]+\s*/g, ' ');
     return /[.!?]$/.test(text) ? text : `${text}.`;
@@ -718,6 +723,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     });
     child.stderr!.on('data', (d) => { if (err.length < 4000) err += d; });
     child.on('error', failStart);
+    child.once('exit', () => { if (!clients.size && !hasLiveEditors()) checkIdleAfter(); });
     child.on('close', (code, signal) => {
       clearTimeout(t);
       const detail = err.trim().split('\n').slice(-3).join(' ');
@@ -732,6 +738,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
    * ended), the pages' event streams close and the server stops listening.
    */
   let stopping: Promise<void> | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const shutdown = (): Promise<void> => stopping ??= (async () => {
     clearInterval(periodic); clearInterval(keepAlive); clearTimeout(changeTimer); clearTimeout(warm);
     closed = true;
@@ -750,6 +757,22 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     server.close();
     server.closeAllConnections?.();
   })();
+  const stop = () => {
+    const onStop = o.onStop;
+    if (!onStop || stopRequested) return;
+    stopRequested = true;
+    clearTimeout(idleTimer);
+    setTimeout(() => { void shutdown().then(onStop, (e) => { log(`stop: ${e?.message ?? e}`); onStop(); }); }, 50).unref();
+  };
+  const checkIdleAfter = (ms = idleMs) => {
+    if (ms === undefined || closed || stopRequested) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      // A paused queue can have work waiting without a bake running.
+      if (hasLiveEditors() || (queue.size && queue.snapshot().items.some((item) => item.state === 'baking'))) checkIdleAfter(1000);
+      else stop();
+    }, ms).unref();
+  };
 
   const reveal = (dir: string) => {
     const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [dir]] : process.platform === 'darwin' ? ['open', [dir]] : ['xdg-open', [dir]];
@@ -1347,9 +1370,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         if (u.pathname === '/api/stop') {
           // a request to stop: the answer first, then a stop the way a person would (bakes finish, editors end), then the process
           if (!o.onStop) throw new HttpError(501, 'this web app was not started by topotopo web: it cannot be stopped from a request');
-          stopRequested = true;
           json(200, { ok: true });
-          setTimeout(() => { shutdown().then(() => o.onStop!(), (e) => { log(`stop: ${e?.message ?? e}`); o.onStop!(); }); }, 50).unref();
+          stop();
           return;
         }
         if (stopRequested) throw new HttpError(503, 'this web app is stopping: open the file again in a moment');
@@ -1377,7 +1399,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         res.write(`data: ${JSON.stringify({ audits: auditsReady() })}\n\n`);
         res.write(`data: ${JSON.stringify(bakeEvent(undefined, true))}\n\n`);
         clients.add(res);
-        req.on('close', () => clients.delete(res));
+        clearTimeout(idleTimer);
+        res.once('close', () => { if (clients.delete(res) && !clients.size) checkIdleAfter(); });
         return;
       }
       if (u.pathname === '/api/packages') {
@@ -1545,6 +1568,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   for (const p of packages.values()) bakeIfStale(p);
   const keepAlive = setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 20000);
   keepAlive.unref();
+  checkIdleAfter();
   // the audits of the trees, made now so that the first page does not wait for them
   rewarm();
   return {
@@ -1552,6 +1576,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     close: () => {
       clearInterval(periodic);
       clearInterval(keepAlive);
+      clearTimeout(idleTimer);
       clearTimeout(changeTimer);
       clearTimeout(warm);
       closed = true;

@@ -1,4 +1,4 @@
-// `topotopo open` (src/host/open.ts): the command a double-clicked package or workspace runs.
+// `topotopo open` (src/host/open.ts): open a package or workspace in the browser.
 //   node test/open.ts
 // It starts the web app (a real server, detached) for each scenario that needs one, in a temporary TopoTopo folder with
 // a temporary config, on ports chosen at run time, and records the address that would open in the browser instead of
@@ -421,7 +421,7 @@ try {
   slow.close();
   fs.rmSync(lockFile(home), { force: true });
 
-  // ---- two open at the same moment (two processes, as two double-clicks): one web app
+  // ---- two open calls at the same moment (two processes): one web app
   const log = path.join(tmp, 'browser.log');
   const runAsync = (args: string[]) => new Promise<{ status: number | null; stderr: string }>((resolve) => {
     const c = spawn(process.execPath, [CLI, 'open', ...args], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, TOPOTOPO_BROWSER_LOG: log } });
@@ -454,6 +454,88 @@ try {
   check(cliBad.status === 1 && /^usage: .* open /.test(cliBad.stderr), 'the CLI: an unknown option says the usage');
   const cliStop = run(['--stop']);
   check(cliStop.status === 0 && /^stopped the web app/.test(cliStop.stdout) && !alive(lock7!.pid) && !lockOf(home), `the CLI: open --stop ends the web app (${cliStop.stdout.trim()})`);
+
+  // ---- the detached web app lives while it has a page, with a grace period for a page to connect or return
+  const idleMs = 3000;
+  process.env.TOPOTOPO_WEB_IDLE_MS = String(idleMs);
+  process.env.TOPOTOPO_BROWSER_LOG = log;
+  fs.writeFileSync(cfgFile, JSON.stringify({ web: { port: await freePort() } }));
+  const idleOpen = async (...args: string[]) => {
+    const code = await openCommand(args, 'topotopo', { out: () => {}, err: (s) => { throw new Error(s); } }, { spawned: (pid) => own.add(pid) });
+    const lock = lockOf(home);
+    if (code !== 0 || !lock || !own.has(lock.pid)) throw new Error('open did not start a web app for the idle check');
+    return lock;
+  };
+  const withPage = await idleOpen();
+  const pageStream = await fetch(`http://127.0.0.1:${withPage.port}/api/events`, { signal: AbortSignal.timeout(15_000) });
+  try {
+    await sleep(idleMs + 500);
+    check(pageStream.headers.get('content-type') === 'text/event-stream' && await connects(withPage.port) && alive(withPage.pid),
+      'open: the web app stays while a page is connected past the idle time');
+  } finally { await pageStream.body?.cancel(); }
+  const waitIdle = async (pid: number, ms: number) => {
+    const until = Date.now() + ms;
+    while (alive(pid) && Date.now() < until) await sleep(100);
+    return !alive(pid);
+  };
+  check(!await waitIdle(withPage.pid, idleMs - 500), 'open: the web app stays for the grace period after the page disconnects');
+  check(await waitIdle(withPage.pid, 4000) && !lockOf(home), 'open: the web app exits and removes its lock after the last page disconnects');
+  if (alive(withPage.pid)) { killOwn(withPage.pid); await waitGone(withPage.pid); }
+  own.delete(withPage.pid);
+
+  const withoutPage = await idleOpen();
+  check(await waitIdle(withoutPage.pid, idleMs + 4000) && !lockOf(home), 'open: the web app exits and removes its lock when no page ever connects');
+  if (alive(withoutPage.pid)) { killOwn(withoutPage.pid); await waitGone(withoutPage.pid); }
+  own.delete(withoutPage.pid);
+
+  // The same tab leaves the package page for its editor on another port.
+  const editorIdleMs = 8000;
+  process.env.TOPOTOPO_EDITOR_IDLE_MS = String(editorIdleMs);
+  const withEditor = await idleOpen(loose);
+  const webUrl = `http://127.0.0.1:${withEditor.port}`;
+  const webStream = await fetch(`${webUrl}/api/events`, { signal: AbortSignal.timeout(90_000) });
+  let viewerStream: Response | undefined;
+  let viewerPort = 0;
+  try {
+    const route = `${webUrl}/p/demo-kit/demo-kit/edit`;
+    const started = await get(route);
+    if (started.status !== 200) throw new Error(`the editor route answered ${started.status}`);
+    for (const t = Date.now(); Date.now() - t < 60_000; ) {
+      const r = await get(`${route}?wait=1`);
+      const reply = JSON.parse(r.text);
+      if (r.status !== 200) throw new Error(reply.error);
+      if (reply.url) {
+        viewerPort = Number(new URL(reply.url).port);
+        viewerStream = await fetch(new URL('/api/events', reply.url), { signal: AbortSignal.timeout(15_000) });
+        break;
+      }
+      await sleep(100);
+    }
+    check(viewerPort > 0 && viewerPort !== withEditor.port && viewerStream?.headers.get('content-type') === 'text/event-stream',
+      'open: the editor route opens an event stream on the editor server');
+  } finally {
+    await webStream.body?.cancel();
+    await viewerStream?.body?.cancel();
+  }
+  const editorClosedAt = Date.now();
+  await sleep(idleMs + 500);
+  const webUp = alive(withEditor.pid), editorUp = await connects(viewerPort);
+  check(webUp && editorUp, `open: the web app and editor outlast the web idle time (${Date.now() - editorClosedAt} ms, web ${webUp ? 'up' : 'down'}, editor ${editorUp ? 'up' : 'down'})`);
+  while (Date.now() - editorClosedAt < editorIdleMs + 6000 && await connects(viewerPort)) await sleep(100);
+  const editorClosedAfter = Date.now() - editorClosedAt;
+  check(editorClosedAfter >= editorIdleMs - 500 && !await connects(viewerPort) && alive(withEditor.pid),
+    `open: the editor exits on its own while the web app stays up (${editorClosedAfter} ms since disconnect)`);
+  const fullGrace = !await waitIdle(withEditor.pid, idleMs - 500);
+  check(fullGrace && await waitIdle(withEditor.pid, 4000) && !lockOf(home),
+    'open: the web app gives the last editor a fresh grace period, then exits and removes its lock');
+
+  const directPort = await freePort();
+  const direct = spawn(process.execPath, [CLI, 'web', '--port', String(directPort), '--no-bake'], { stdio: 'ignore' });
+  own.add(direct.pid!);
+  const readyBy = Date.now() + 45_000;
+  while (alive(direct.pid!) && Date.now() < readyBy && !await connects(directPort)) await sleep(100);
+  check(await connects(directPort) && !await waitIdle(direct.pid!, idleMs + 500) && await connects(directPort),
+    'web: the web app started directly stays running with no page past the idle time');
 } catch (e: any) {
   check(false, `the test itself failed: ${e?.stack ?? e}`);
   try { console.log(`web.log: ${fs.readFileSync(path.join(tmp, 'home', 'web.log'), 'utf8').trim().split(/\r?\n/).slice(-8).join(' | ')}`); } catch { /* none */ }
