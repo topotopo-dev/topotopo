@@ -7,6 +7,7 @@
 //   versions of its own packages, library/<name>/versions/), the examples with their cards (examples/<name>.json and .md,
 //   each example package's manifest, graphs and inputs: help {examples}), and nothing from src/, test/, the examples'
 //   renders and package copies, out/, the built-in packages' working folders and thumbnails, or the Rust sources is.
+// - The tarball cannot carry Windows executable or script files, or text that names Windows shell integration patterns.
 // - The bin from the installed package: `npm exec --no -- topotopo --help`, and cooking an example graph copied into the
 //   temp folder with a PNG render and a GLB export (examples/town_from_lots.json: straight_skeleton runs in the WASM
 //   kernels loaded from the installed kernels/pkg, and the door frames are topotopo/architecture's: `topotopo init`
@@ -27,12 +28,9 @@
 //   dependencies.
 // - `topotopo open <package>` from the installed bin: it starts the web app of the installed dist/ unseen, on a folder and
 //   a config of its own, records the address instead of opening a browser, the address answers, and a second open reuses it.
-// - On Windows, `topotopo setup` from the installed bin against a scratch registry key and Start menu folder (never the real ones):
-//   the file links name the installed launcher, Node.js and icons, and `setup --remove` leaves the scratch key as it was.
-// - On Windows, the launcher from the installed package (launcher/win32-x64/topotopo-open.exe): it finds the installed
-//   command line and a Node.js by itself and reports a failing open.
 // The bin always runs through `npm exec --no --`: it never downloads, so only the tarball under test can answer.
 import fs from 'node:fs';
+import { isUtf8 } from 'node:buffer';
 import os from 'node:os';
 import path from 'node:path';
 import { execSync, execFileSync, spawnSync } from 'node:child_process';
@@ -76,6 +74,13 @@ const app = path.join(tmp, 'app');
 fs.mkdirSync(app);
 console.log(`temp directory ${tmp}`);
 
+function finish(): never {
+  console.log(`\n${failures ? `${failures} FAILED` : 'pack test passed'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  if (failures || keep) console.log(`kept ${tmp}`);
+  else fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(failures ? 1 : 0);
+}
+
 try {
   // ------------------------------------------------------------------------------------------------ the tarball
   step('npm pack (prepack builds dist/)');
@@ -85,6 +90,16 @@ try {
   const tarball = path.join(tmp, info.filename);
   const files: string[] = info.files.map((f: any) => f.path);
   console.log(`${info.filename}: ${files.length} files, ${(info.size / 1e6).toFixed(2)} MB packed, ${(info.unpackedSize / 1e6).toFixed(2)} MB unpacked`);
+  for (const file of files) {
+    const extension = file.match(/\.(?:exe|dll|ps1|bat|cmd|vbs|msi|scr)$/i)?.[0];
+    if (extension) check(false, `${file} contains a disallowed file extension (${extension})`);
+    const bytes = fs.readFileSync(path.join(ROOT, file));
+    if (bytes.includes(0) || !isUtf8(bytes)) continue;
+    const matches = bytes.toString('utf8').match(/-EncodedCommand|-ExecutionPolicy|powershell\.exe|rundll32|FileProtocolHandler|Software\\{1,2}Classes/gi);
+    for (const pattern of new Set(matches)) check(false, `${file} contains a disallowed pattern (${pattern})`);
+  }
+  if (failures) finish();
+  check(true, 'tarball passes the Windows executable and shell integration checks');
   const required = [
     'package.json', 'README.md', 'LICENSE', 'NOTICE',
     'dist/index.js', 'dist/index.d.ts', 'dist/cli.js', 'dist/mcp/server.js', 'dist/host/node.js', 'dist/host/pool.js',
@@ -92,7 +107,6 @@ try {
     ...fs.readdirSync(path.join(ROOT, 'library')).map((k) => `library/${k}/versions/${newestOf(k)}/version.json`), 'assets/fonts/DejaVuSans.ttf', 'assets/fonts/LICENSE_DEJAVU',
     'kernels/pkg/topotopo_kernels.js', 'kernels/pkg/topotopo_kernels_bg.wasm', 'kernels/pkg/LICENSE',
     'kernels/pkg-simd/topotopo_kernels.js', 'kernels/pkg-simd/topotopo_kernels_bg.wasm', 'kernels/pkg-simd/LICENSE',
-    'launcher/win32-x64/topotopo-open.exe', 'assets/icons/topotopo-package.ico', 'assets/icons/topotopo-workspace.ico',
   ];
   const missing = required.filter((f) => !files.includes(f));
   check(!missing.length, `tarball has the runtime files${missing.length ? `; missing: ${missing.join(', ')}` : ''}`);
@@ -131,7 +145,7 @@ try {
   const shippedExample = (f: string) => /^examples\/[\w-]+\.(json|md)$/.test(f) || /^examples\/[\w-]+\/([\w-]+\.topo|(graphs|inputs)\/[^/]+)$/.test(f);
   const stray = files.filter((f) => /^(src|test|out|bench|scripts|docs|package|tmp|kernels\/(src|target|tests|benches))\//.test(f) || (/^examples\//.test(f) && !shippedExample(f)) ||
     (/^library\//.test(f) && !/^library\/[\w-]+\/(versions\/|thumbs\/[^/]+\.png$|sizes\.json$)/.test(f)) ||
-    (/^launcher\//.test(f) && f !== 'launcher/win32-x64/topotopo-open.exe') || /^assets\/icons\/src\//.test(f) || (/\.ts$/.test(f) && !/\.d\.ts$/.test(f)) || /\.tgz$/.test(f));
+    /^assets\/icons\//.test(f) || (/\.ts$/.test(f) && !/\.d\.ts$/.test(f)) || /\.tgz$/.test(f));
   check(!stray.length, `tarball has no sources, tests, example renders or package copies, build output or working folders of the built-in library${stray.length ? `; found: ${stray.slice(0, 10).join(', ')}` : ''}`);
   // every file of every version of TopoTopo's own packages: a version has the same files wherever it is
   const versionFiles: string[] = [];
@@ -175,55 +189,6 @@ try {
   check(/cooked roofs\.json/.test(cook) && pngOk, `cooked examples/town_from_lots.json (straight_skeleton + topotopo/architecture) and rendered roofs.png (${pngOk ? fs.statSync(png).size : 0} bytes)`);
   check(fs.existsSync(path.join(app, 'roofs.glb')) && fs.readFileSync(path.join(app, 'roofs.glb')).subarray(0, 4).toString() === 'glTF', 'exported roofs.glb');
   console.log(cook.split('\n').filter((l) => /^(cooked|geometry|rendered|exported)/.test(l)).join('\n'));
-
-  // ------------------------------------------------------------------------------------------------ Windows launcher
-  const launcherFile = info.files.find((f: any) => f.path === 'launcher/win32-x64/topotopo-open.exe');
-  console.log(`launcher/win32-x64/topotopo-open.exe: ${launcherFile?.size ?? 0} bytes unpacked`);
-  if (process.platform === 'win32') {
-    step('Windows launcher from the installed package');
-    // what a double-click runs, found from where the package is installed: the installed dist/cli.js and a Node.js
-    // found without --node (none beside this prefix, so the installer's registry entry or PATH). open on a file that is
-    // not there must fail and say so, whatever open does with a real one.
-    const exe = path.join(installed, 'launcher', 'win32-x64', 'topotopo-open.exe');
-    const env = { ...process.env, TOPOTOPO_LAUNCHER_QUIET: '1' };
-    const version = execFileSync(exe, ['--version'], { env, encoding: 'utf8' }).trim();
-    check(/^topotopo-open \S+ source [0-9a-f]{16}$/.test(version), `installed launcher answers --version (${version})`);
-    const r = spawnSync(exe, [path.join(app, 'missing.topo')], { cwd: app, env, encoding: 'utf8', timeout: 60000 });
-    const said = (r.stderr ?? '').replace(/\r\n/g, '\n');
-    check(r.status !== 0 && said.startsWith('TopoTopo could not open missing.topo.\n\n') && said.trim().split('\n').length > 2 && !said.includes('src/cli.ts'),
-      `installed launcher runs the installed command line: open on a missing file fails and says why (exit ${r.status}: ${JSON.stringify(said.split('\n')[2] ?? '')})`);
-  }
-
-  // ------------------------------------------------------------------------------------------------ setup
-  if (process.platform === 'win32') {
-    step(`setup: npm exec --no -- ${BIN} setup, against a scratch registry key and Start menu folder`);
-    // the installed command line writes the file links against a scratch key (never HKCU\Software\Classes) and a temporary
-    // Start menu folder, they point at the installed launcher and icons, and setup --remove leaves the key as it was
-    const scratch = `HKCU\\Software\\TopoTopoTest-pack-${process.pid}`;
-    const startMenu = path.join(tmp, 'start menu');
-    const setupEnv = { ...process.env, TOPOTOPO_SETUP_CLASSES: `${scratch}\\Classes`, TOPOTOPO_SETUP_FILEEXTS: `${scratch}\\FileExts`, TOPOTOPO_SETUP_START_MENU: startMenu, TOPOTOPO_SETUP_NO_NOTIFY: '1', TOPOTOPO_HOME: path.join(tmp, 'setup-home') };
-    const reg = (...a: string[]) => spawnSync('reg.exe', a, { encoding: 'utf8', windowsHide: true });
-    const exportKey = (key: string) => { const f = path.join(tmp, `${Math.random().toString(36).slice(2)}.reg`); return reg('export', key, f, '/y').status === 0 ? fs.readFileSync(f).toString('utf16le') : null; };
-    const valueOf = (key: string, name?: string) => { const m = /REG_SZ\s+(.*)\r?$/m.exec(reg('query', key, ...(name ? ['/v', name] : ['/ve'])).stdout ?? ''); return m?.[1] ?? ''; };
-    try {
-      check(reg('add', `${scratch}\\Classes\\.topo`, '/ve', '/d', 'Other.App', '/f').status === 0, 'the scratch registry key is made');
-      const before = exportKey(`${scratch}\\Classes`);
-      const said = sh(`npm exec --no -- ${BIN} setup`, app, setupEnv);
-      const open = valueOf(`${scratch}\\Classes\\TopoTopo.Package\\shell\\open\\command`);
-      const launcherPath = path.join(installed, 'launcher', 'win32-x64', 'topotopo-open.exe');
-      const node = /--node "([^"]+)" "%1"$/.exec(open)?.[1];
-      check(open.startsWith(`"${launcherPath}" --node "`) && !!node && fs.existsSync(node), `setup from the installed package links the files to the installed launcher and the Node.js it runs with (${open})`);
-      const icons = ['Package', 'Workspace'].map((k) => valueOf(`${scratch}\\Classes\\TopoTopo.${k}\\DefaultIcon`));
-      check(icons[0] === path.join(installed, 'assets', 'icons', 'topotopo-package.ico') && icons[1] === path.join(installed, 'assets', 'icons', 'topotopo-workspace.ico') && icons.every((f) => fs.existsSync(f)),
-        'the icons are the installed package\'s and exist');
-      check(valueOf(`${scratch}\\Classes\\.topo`) === 'TopoTopo.Package' && valueOf(`${scratch}\\Classes\\.topows`) === 'TopoTopo.Workspace' && fs.existsSync(path.join(startMenu, 'TopoTopo.lnk')) && /setup --remove/.test(said),
-        'the .topo and .topows links and the Start menu entry are made');
-      const removed = sh(`npm exec --no -- ${BIN} setup --remove`, app, setupEnv);
-      check(exportKey(`${scratch}\\Classes`) === before && !fs.existsSync(path.join(startMenu, 'TopoTopo.lnk')) && /everything is as it was/.test(removed), 'setup --remove leaves the scratch key as it was and the Start menu entry gone');
-    } finally {
-      reg('delete', scratch, '/f');
-    }
-  }
 
   // ------------------------------------------------------------------------------------------------ open
   step(`open: npm exec --no -- ${BIN} open <package>`);
@@ -441,7 +406,4 @@ console.log(JSON.stringify({ variant: kernelsWasmVariant, url: kernelsWasmURL.hr
   console.log(`FAIL ${e?.stack ?? e}`);
 }
 
-console.log(`\n${failures ? `${failures} FAILED` : 'pack test passed'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
-if (failures || keep) console.log(`kept ${tmp}`);
-else fs.rmSync(tmp, { recursive: true, force: true });
-process.exit(failures ? 1 : 0);
+finish();

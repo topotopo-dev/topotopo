@@ -161,7 +161,8 @@ LIBRARIES AND THE WEB APP: a library holds packages in folders below it; the par
 collection, and an id is unique in its library or workspace. The web app (\`topotopo web\`, http://127.0.0.1:7340 by default)
 mirrors the folders of the registered workspaces (CLI: topotopo workspace add <folder>) and libraries.
 \`topotopo open <file.topo|file.topows|folder>\` starts the web app when needed and opens the path in the browser.
-On Windows, double-click a .topo or .topows file after setup, or right-click a folder and choose Open in TopoTopo.
+The web app started by open stops after two minutes with no open pages or running editors, once any running bake finishes.
+A web app started with \`topotopo web\` keeps running until you stop it.
 The home page has New package. Opening a plain folder offers Make it a package. Both open the new package in the editor.
 File and folder errors show in the browser, and open still exits with code 1 and a message on stderr.
 TOPOTOPO_WEB_PORT sets the web app's port for open and web. TOPOTOPO_PORT sets the editor's port.

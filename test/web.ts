@@ -142,6 +142,8 @@ try {
     check(small.editor === ' · 1 editor open', 'the running text uses singular for one editor');
     check(small.stopped === 'TopoTopo has stopped. Open a file to start it again.', 'the stopped text says to open a file again');
     check(small.lost === 'TopoTopo is not running any more. Open a file to start it again.', 'the lost-contact text says the web app is gone');
+    check(pages.every((r) => r.body.includes(small.stopped) && r.body.includes(small.lost)),
+      'every shell page supplies the stopped and lost-contact messages to the browser');
   }
 
   section('preview words');

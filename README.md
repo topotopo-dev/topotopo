@@ -91,32 +91,25 @@ npx topotopo mcp --package parts                            # connect an AI clie
 
 This page follows the main branch, which is ahead of the npm release (0.5.3). The commands above work on both.
 Starting a package from an example (`--help-topic examples`, then `init --example machined_bracket parts`),
-`refresh`, opening by double-click and the Unreal plugin come with the next release; to use them now, build
+`refresh` and the Unreal plugin come with the next release; to use them now, build
 TopoTopo from a clone (below).
 
 For headless builds, see [Build in CI](#build-in-ci).
 
-**Open by double-click (Windows).** Install TopoTopo (`npm install -g topotopo`), then link the files once:
+**Open in the browser.**
 
 ```bash
-topotopo setup             # .topo and .topows get their icons and open in TopoTopo; no administrator rights
-topotopo open --stop       # when you want the background web app to end (it starts by itself and is reused)
-topotopo setup --remove    # puts the registry and the Start menu back as they were
+topotopo open              # open the home page
+topotopo open parts        # open a package
+topotopo open --stop       # stop the background web app
 ```
 
-After `setup`, double-clicking a package (`.topo`) or a workspace (`.topows`) opens it in your browser, through a
-local web app that starts unseen the first time and is reused after that. Right-clicking a folder offers **Open in
-TopoTopo** (on Windows 11 under *Show more options*), and **TopoTopo** is in the Start menu (the home page).
+Use `topotopo open` with a package (`.topo`), workspace (`.topows`) or folder. The web app it starts stops after
+two minutes with no open pages or running editors, once any running bake finishes.
 Choose **Make it a package** after opening a plain folder, or use
 **New package** on the home page to create a folder under `Documents/TopoTopo` or a parent folder you choose.
 Both actions open the new package in the editor. If a file or folder fails to open, the browser shows what happened
 and what to try next.
-
-Everything `setup` writes belongs to your user: your registry's `Software\Classes` and your Start menu. It records what it
-replaced in `setup.json` in the TopoTopo home folder and `setup --remove` restores from that record; running `setup` twice changes
-nothing. Run it again after moving TopoTopo or changing the Node.js it runs with. If Windows already holds your own
-choice of program for `.topo` or `.topows` (an earlier "Always use this app"), `setup` says so and does not touch it:
-right-click a file, choose *Open with*, then TopoTopo, then *Always*. File links exist for Windows only so far.
 
 Run `topotopo --version` for the installed version or `npm view topotopo version` for the latest on npm. See the
 [release notes](https://github.com/topotopo-dev/topotopo/blob/main/docs/release/). To try unreleased changes, build the tarball from a clone: `npm pack`, then
@@ -126,9 +119,7 @@ Run `topotopo --version` for the installed version or `npm view topotopo version
 script that cooks package outputs itself (a world generator): `openPackage(engine, dir)` puts the packages a package uses, its
 graphs and assets in the engine's root scope, and `packages.addFor(graph)` adds what a graph names on first use.
 
-**Uninstall.** If you ran `topotopo setup` on Windows, run `topotopo setup --remove` before uninstalling to restore
-the file associations, folder context menu and Start menu shortcut. Use the same `TOPOTOPO_HOME` as during setup.
-Stop a running web app with `topotopo open --stop`, then run `npm uninstall -g topotopo`. If you only used `npx`,
+**Uninstall.** Stop a running web app with `topotopo open --stop`, then run `npm uninstall -g topotopo`. If you only used `npx`,
 there is no global install to remove.
 
 Delete the TopoTopo home folder (`~/.topotopo` or `TOPOTOPO_HOME`) and the config file (`~/.topotopo/config.json`
@@ -605,7 +596,7 @@ package or workspace for that run when the config does not (the config is not ch
 path it opens the home page; `topotopo open --stop` asks the web app it started to stop (running bakes finish, editors end) and waits for it; a web app from another version of TopoTopo is used as it is, and its pages say at the top that TopoTopo has changed since it started, with a button that stops it. A web app that has been asked to stop (a running bake finishes first) is waited for to leave, and another is started. A lock whose port accepts connections but never answers is given up after about 15 seconds. All the waits of `open` share 75 seconds. A package in no workspace or library is listed by itself, nothing around it is read. A folder holding neither file offers **Make it a package**.
 A file or folder that cannot open shows an error page and still exits with code 1 and a message on stderr.
 `TOPOTOPO_HOME` names the TopoTopo folder instead of `~/.topotopo`; `TOPOTOPO_BROWSER_LOG` names a
-file the address is written to instead of opening a browser (scripts and tests). On Windows, `topotopo setup` makes a double-click run it (see Setup).
+file the address is written to instead of opening a browser (scripts and tests).
 
 - **Front page**: each registered workspace and library as a card with a few pictures from inside and its counts of
   packages, folders, files and flags; TopoTopo's built-in library last. The search finds every package by name, tag
@@ -891,7 +882,6 @@ and nowhere else), and `npm test` fails while a built-in package's working folde
 | examples | `npm run test:examples [-- filter]` | every node type has an `example` (shown by `help` and in `docs/nodes.md`) and it cooks without errors or warnings: a node spec on the node's fixture inputs, a graph as written |
 | io | `node test/io.ts` | export → import round trips for every format |
 | interop | `npm run test:interop` | glTF (validator), Houdini `.geo`/`.bgeo`, CSV/PCG and points JSON round trips; instance rows and their Unreal transforms, per-instance glTF/USD attributes, packed `.geo`, textures, the Unreal Landscape bundle, `export:demo` |
-| setup | `npm run test:setup` | `topotopo setup` and `setup --remove` against a scratch registry key and Start menu folder (never the real ones): exactly the expected keys and values, quoting of paths with spaces and non-ASCII letters, `--node` before "%1", a second setup changes nothing, `--remove` leaves a `reg export` byte-identical to the one before and puts a replaced value or Start menu file back, each message (not Windows, not x64, launcher or icons missing, never built, a protected user choice); Windows only |
 | uv | `npm run test:uv` | unwrap/flatten/layout: finite uv in 0..1, topology kept, LSCM angle error, no island overlaps (also random island sets in the property test), uniform texel density, texel weights, fit atlas/udim/stack, orient world, long charts cut, thin charts joined, no stretched charts, slivers and merged parts, decimate and lod keeping the uv free of folds, box projection mirroring, inspect uv density and per-tile utilization, GLB round trip, uv view size |
 | render | `node test/render.ts` | every render option renders at the expected size; pixel probes for edge overlays, section caps (incl. inside-out), clip, glyphs, labels, legends, shading, the footer line, `view_labels: false`; default output unchanged by the new code paths |
 | remesh | `npm run test:remesh` | remesh_isotropic edge lengths, watertightness, Cd continuity, box features, adaptive size, group/boundary/seams, timing; decimate seams, lock_border, points; mesh_repair winding, duplicates, holes, non-manifold split, slivers, self-intersections; lod levels and names |

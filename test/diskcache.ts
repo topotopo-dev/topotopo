@@ -875,7 +875,7 @@ process.exit(0);
   // ------------------------------------------------------------ no test writes to the real cache folder
   {
     const covered = (src: string) => /cache-guard\.ts|fixtures\.ts/.test(src);
-    // any process a test starts may cook: the web app bakes packages through the CLI, a launcher runs it, and so on
+    // any process a test starts may cook: the web app bakes packages through the CLI
     const starts = (src: string) => /(spawn|spawnSync|execFile|execFileSync|StdioClientTransport|fork)\b/.test(src);
     const bad: string[] = [];
     for (const f of fs.readdirSync(path.join(ROOT, 'test')).filter((x) => x.endsWith('.ts'))) {
