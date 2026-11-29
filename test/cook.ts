@@ -22,7 +22,7 @@ import { contentSha } from '../src/packages/registry.ts';
 import { COOK_PROTOCOL, RECORD_SCHEMA, cacheClear, cacheUsage, canonicalText, freshness, listing, readRecord } from '../src/host/cook.ts';
 import type { CookRecord, EngineOptions, PackageReport } from '../src/host/cook.ts';
 import { cookCommand } from '../src/host/cook-command.ts';
-import { GODOT_COMMANDS, GODOT_GLTF_EXTENSIONS, GODOT_HIDDEN, enablePlugin, excludeAddon, glbJson, godotCommand, godotSetup, godotStatus, markPng, pngPackage } from '../src/host/godot.ts';
+import { GODOT_COMMANDS, GODOT_GLTF_EXTENSIONS, GODOT_HIDDEN, cookedFor, enablePlugin, excludeAddon, glbJson, godotCommand, godotSetup, godotStatus, markPng, pngPackage } from '../src/host/godot.ts';
 import { topicText } from '../src/mcp/docs.ts';
 import { readInstall } from '../src/config.ts';
 import { Engine } from '../src/graph/engine.ts';
@@ -142,6 +142,8 @@ const PA = path.join(A, 'props');
     check(j.asset?.extras?.source?.package === 'studio/props' && j.asset.extras.source.export.format === 'glb', `${id}.glb: its source block names the package (${j.asset?.extras?.source?.package})`);
   }
   const crate = glbJson(new Uint8Array(read(path.join(PA, 'outputs', 'crate', 'crate.glb'))));
+  check(typeof crate.asset?.extras?.source === 'object' && cookedFor(path.join(PA, 'outputs', 'crate', 'crate.glb')) === 'studio/props',
+    'a Godot GLB keeps its source object and still names its owning package');
   const names = crate.nodes.map((n: any) => n.name);
   check(['crate_lod0', 'crate_lod1', 'handle'].every((n) => names.includes(n)) && crate.nodes.find((n: any) => n.name === 'handle').mesh === undefined && crate.images?.length === 1,
     `crate.glb: LOD pieces as sibling meshes, the socket as a node without a mesh, the decal embedded (${names.join(', ')})`);
@@ -183,7 +185,9 @@ section('incremental: changing a dep cooks exactly the outputs that list it');
   check(cookedIds(r.rep) === 'crate' && states(r.rep).crate === 'written', `inputs/decal.png: crate alone, the one that reads it (${stateText(r.rep)})`);
   editJson(path.join(PA, 'graphs', 'yard.json'), (g) => { g.nodes.panels.params.seed = 4; });
   r = await cookPkg(PA);
-  check(cookedIds(r.rep) === 'island,panels,props,scatter' && states(r.rep).crate === 'unchanged' && states(r.rep).panels === 'written', `graphs/yard.json: its outputs alone (their source block holds the graph's hash) (${stateText(r.rep)})`);
+  check(cookedIds(r.rep) === 'island,panels,props,scatter' && states(r.rep).crate === 'unchanged' && states(r.rep).panels === 'written', `graphs/yard.json: its outputs alone cook (${stateText(r.rep)})`);
+  check(states(r.rep).props === 'unchanged' && states(r.rep).scatter === 'unchanged',
+    `the changed seed in panels leaves the other files of graphs/yard.json unchanged (${stateText(r.rep)})`);
   editJson(path.join(PA, 'props.topo'), (m) => { m.description = 'Neutral props, described again.'; });
   r = await cookPkg(PA);
   check(cookedIds(r.rep) === 'crate,island,panels,props,scatter' && r.rep!.outputs.every((o) => o.state !== 'written'), `props.topo: every output cooks, to the same bytes (${stateText(r.rep)})`);

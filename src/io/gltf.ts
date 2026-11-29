@@ -96,6 +96,7 @@ import type { AnchorAttrib, ExportOptions } from './common.ts';
 import { DEFAULT_TRANSFER, expandPacked, flattenSource, packedFromMatrices, stripPacked, xform3 } from '../core/packed.ts';
 import { hasSplinesDeep, splinesToPolylinesDeep } from '../core/splines.ts';
 import { imageFromPNG, imageTextureData } from './textures.ts';
+import { canonicalJSON } from './source.ts';
 import { decodePNG, lfsPointerNote } from './png-decode.ts';
 import { encodePNG } from '../render/png.ts';
 import { zlibStored } from './heightmap.ts';
@@ -516,8 +517,13 @@ function onlyDefaults(a: Attribute): boolean {
   return true;
 }
 
+export interface GltfExportOptions extends ExportOptions {
+  /** Unreal's Interchange reads asset extras as strings. */
+  sourceAsString?: boolean;
+}
+
 /** Build a gltf-transform Document for the geometry (no IO yet). */
-export function gltfDocument(g: Geometry, o: ExportOptions = {}): Document {
+export function gltfDocument(g: Geometry, o: GltfExportOptions = {}): Document {
   if (hasSplinesDeep(g)) g = splinesToPolylinesDeep(g).geo; // Curves as polylines, NURBS surfaces as polygons, including packed sources.
   // scene empties become nodes, not POINTS
   const empties = sceneEmpties(g);
@@ -530,7 +536,7 @@ export function gltfDocument(g: Geometry, o: ExportOptions = {}): Document {
   const doc = new Document();
   doc.getRoot().getAsset().generator = 'topotopo';
   // how the export was made (io/source.ts): the graph, its vars and seeds, the frame, the version
-  if (o.source) doc.getRoot().getAsset().extras = { source: o.source };
+  if (o.source) doc.getRoot().getAsset().extras = { source: o.sourceAsString ? canonicalJSON(o.source) : o.source };
   const buffer = doc.createBuffer();
   const scene = doc.createScene('scene');
   doc.getRoot().setDefaultScene(scene);

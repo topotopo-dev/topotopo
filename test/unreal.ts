@@ -12,8 +12,11 @@ import { spawnSync } from 'node:child_process';
 import '../src/nodes/index.ts';
 import { cookCommand } from '../src/host/cook-command.ts';
 import { COOK_PROTOCOL, RECORD_SCHEMA } from '../src/host/cook.ts';
+import { engineSha256 } from '../src/host/engine-code.ts';
+import { cookedFor, glbJson } from '../src/host/godot.ts';
 import { GITIGNORE_LINES, PLUGIN_NAME, PLUGIN_SOURCE, REIMPORT_INI, UNREAL_EXCLUDES, assetName, contentPathOf, enableInUproject, isContentPath, missingExcludes, normalContentPath, unrealCommand, unrealPlan, unrealStatus, withExcludes } from '../src/host/unreal.ts';
 import { UNREAL_COMMANDS } from '../src/host/unreal-commands.ts';
+import { canonicalJSON } from '../src/io/source.ts';
 import { topicText } from '../src/mcp/docs.ts';
 import { packageOutputs } from '../src/packages/registry.ts';
 
@@ -98,6 +101,7 @@ section('unreal setup');
   check(ini.includes('!AutoReimportDirectorySettings=ClearArray') && ini.includes('(Wildcard="Localization/*",bInclude=False)'), "the ini replaces the engine's entry and keeps its wildcard");
   const ignore = fs.readFileSync(path.join(game, '.gitignore'), 'utf8');
   check(GITIGNORE_LINES.every((l) => ignore.includes(l)), '.gitignore holds the cook\'s lines');
+  check(ignore.split(/\r?\n/).includes('/Content/**/exports/'), '.gitignore ignores exports at any depth under Content/');
 
   // again: nothing changes, and what the build wrote stays
   write(path.join(copied, 'Binaries', 'Win64', 'built.dll'), 'x');
@@ -156,6 +160,22 @@ section('unreal setup');
 }
 
 // ----------------------------------------------------------------------------------------------------------- plan
+section('unreal setup --editor-only');
+{
+  const game = project('editoronly', false);
+  const file = path.join(game, 'editoronly.uproject');
+  const plugin = () => readJson(file).Plugins.find((p: any) => p.Name === PLUGIN_NAME);
+  const normal = await unreal(['setup', game]);
+  check(normal.code === 0 && plugin()?.TargetAllowList === undefined, 'setup leaves a new plugin entry available to every target by default');
+  const editor = await unreal(['setup', game, '--editor-only']);
+  check(editor.code === 0 && plugin()?.Enabled === true && JSON.stringify(plugin()?.TargetAllowList) === '["Editor"]',
+    `--editor-only restricts the enabled plugin to the Editor target (${editor.err || JSON.stringify(plugin()?.TargetAllowList)})`);
+  const saved = fs.readFileSync(file, 'utf8');
+  const again = await unreal(['setup', game]);
+  check(again.code === 0 && JSON.stringify(plugin()?.TargetAllowList) === '["Editor"]' && fs.readFileSync(file, 'utf8') === saved,
+    'setup without the flag preserves the Editor target allow list');
+}
+
 section('the plan: what each kind becomes');
 {
   const options = { folder: '/Game/p/outputs', instancing: 'packed' as const, per_output_folders: true, skip: [] };
@@ -177,6 +197,119 @@ section('the plan: what each kind becomes');
 }
 
 // ----------------------------------------------------------------------------------------------------------- cook
+section('output-specific engine cook files');
+{
+  const game = project('independent', false);
+  const dir = pkg(game, 'pair', {
+    left: { type: 'box', params: { size: ['=width', 1, 1] } },
+    right: { type: 'box', params: { size: ['=depth', 1, 1] } },
+  }, { left: { node: 'left', kind: 'mesh' }, right: { node: 'right', kind: 'mesh' } });
+  const file = path.join(dir, 'graphs', 'pair.json'), report = path.join(game, 'report.json');
+  const graph = { ...readJson(file), vars: { width: 1, depth: 2 } };
+  const save = () => write(file, JSON.stringify(graph));
+  const run = () => cook([dir, '--for', 'unreal', '--no-cache', '--report', report]);
+  const out = (id: string) => readJson(report).outputs.find((o: any) => o.id === id);
+  const bytes = (id: string): Buffer[] => out(id).files.map((f: string) => fs.readFileSync(path.join(game, f)));
+  save();
+  check((await run()).code === 0 && out('left').state === 'written' && out('right').state === 'written', 'both outputs are written on the first cook');
+  const right = bytes('right');
+  const encoded = glbJson(right[0])?.asset?.extras?.source;
+  const source = typeof encoded === 'string' ? JSON.parse(encoded) : encoded;
+  check(typeof encoded === 'string' && encoded === canonicalJSON(source), `Unreal stores the source as a canonical JSON string (got ${typeof encoded})`);
+  check(source?.engine_sha256 === engineSha256() && /^[a-f0-9]{64}$/.test(source.nodes_sha256)
+    && !Object.hasOwn(source, 'graph_sha256') && JSON.stringify(source.vars) === '{"depth":2}',
+    'the GLB records the engine and the output nodes and vars');
+  check(cookedFor(path.join(game, out('right').files[0])) === 'studio/pair', 'the cooked GLB names its owning package');
+  const again = await run();
+  check(again.code === 0 && out('right').state === 'unchanged' && !out('right').written.length && bytes('right')[0].equals(right[0]),
+    'the same Unreal GLB stays unchanged on a second cook');
+  graph.vars.width = 3;
+  save();
+  check(unrealStatus(game).packages[0].state === 'stale', 'an edit to the graph makes the record stale before cooking');
+  const changed = await run();
+  check(changed.code === 0 && out('left').state === 'written' && out('right').state === 'unchanged' && out('right').written.length === 0
+    && bytes('right').every((b, i) => b.equals(right[i])), `changing width writes only left (left: ${out('left').state}, right: ${out('right').state})`);
+  const left = bytes('left');
+  graph.export = 'glb';
+  save();
+  const target = await run();
+  check(target.code === 0 && out('left').state === 'unchanged' && out('right').state === 'unchanged'
+    && bytes('left').every((b, i) => b.equals(left[i])) && bytes('right').every((b, i) => b.equals(right[i])),
+    `setting an export target changes no engine output (left: ${out('left').state}, right: ${out('right').state})`);
+  check(unrealStatus(game).packages[0].state === 'ok', 'the cook refreshes the record after an export target edit');
+}
+
+section('engine source for a package that uses its own output');
+{
+  const game = project('ownoutput', false);
+  const dir = pkg(game, 'kit', {
+    shape: { type: 'box' },
+    reuse: { type: 'studio/kit/base' },
+  }, { base: { node: 'shape', kind: 'mesh' }, reuse: { node: 'reuse', kind: 'mesh' } });
+  const file = path.join(dir, 'graphs', 'kit.json'), report = path.join(game, 'report.json');
+  const run = () => cook([dir, '--for', 'unreal', '--report', report]);
+  const first = await run();
+  check(first.code === 0 && readJson(report).outputs.every((o: any) => o.state === 'written'), `using a local output cooks (${first.out})`);
+  write(file, JSON.stringify({ ...readJson(file), export: 'glb' }));
+  const edited = await run();
+  const outputs = readJson(report).outputs;
+  check(edited.code === 0 && outputs.every((o: any) => o.state === 'unchanged'),
+    `an export target leaves local output references unchanged (${outputs.map((o: any) => `${o.id}: ${o.state}`).join(', ')})`);
+}
+
+section('empty pinned scatter outputs');
+{
+  const game = project('emptygame', false);
+  const dir = pkg(game, 'scatter', {
+    field: { type: 'heightfield', params: { size: [4, 4], resolution: 1 } },
+    mask: { type: 'heightfield_layer', in: ['field'], params: { operation: 'fill', layer: 'mask', value: '=coverage' } },
+    scatter: { type: 'heightfield_scatter', in: ['mask'], params: { mask_layer: 'mask', count: 3, relax: false } },
+    box: { type: 'box' },
+    painted: { type: 'material', in: ['box'], params: { name: 'paint' } },
+    copy: { type: 'copy_to_points', in: ['painted', 'scatter'], params: { pack: true } },
+  }, { posts: { node: 'copy', kind: 'instances' }, sites: { node: 'scatter', kind: 'points' } });
+  const file = path.join(dir, 'graphs', 'scatter.json'), report = path.join(game, 'report.json');
+  const graph = { ...readJson(file), vars: { coverage: 1 } };
+  const save = () => write(file, JSON.stringify(graph));
+  const run = () => cook([dir, '--for', 'unreal', '--report', report]);
+  const out = (id: string) => readJson(report).outputs.find((o: any) => o.id === id);
+  save();
+  const first = await run();
+  check(first.code === 0 && Object.values(out('posts').instances).join() === '3',
+    `the first cook writes three packed instances (${out('posts').errors.map((e: any) => e.message).join(' | ') || out('posts').state})`);
+  graph.vars.coverage = 0;
+  save();
+  const changed = await run();
+  const posts = out('posts'), sites = out('sites');
+  check(changed.code === 0 && posts.kind === 'instances' && posts.state === 'written' && posts.import?.map((s: any) => s.as).join() === 'instances,points',
+    `zero coverage writes instances and points import steps (${posts.state}: ${posts.warnings.join(' | ')})`);
+  const readOutput = (o: any, suffix: string) => {
+    const f = o.files.find((f: string) => f.endsWith(suffix));
+    return f === undefined ? '' : fs.readFileSync(path.join(game, f), 'utf8');
+  };
+  const csv = readOutput(posts, '.instances.csv'), sidecar = JSON.parse(readOutput(posts, '.meshes.json') || '{}');
+  check(/^Name,[^\n]*,Mesh(?:,[^\n]*)?\n$/.test(csv) && sidecar.instances === 0 && sidecar.meshes?.length === 0
+    && posts.files.length === 2 && Object.keys(posts.instances).length === 0, 'the empty instance stream has only a header and no prototype meshes');
+  check(sites.kind === 'points' && sites.state === 'written' && sites.import?.map((s: any) => s.as).join() === 'points'
+    && /^Name,[^\n]*\n$/.test(readOutput(sites, '.points.csv')), `zero coverage writes a header-only points stream (${sites.state})`);
+  check([posts, sites].every((o) => o.warnings.length === 1 && /empty.*mask "mask" is 0 everywhere/.test(o.warnings[0])),
+    `each empty output explains its mask warning once (${posts.warnings.join(' | ')})`);
+  check((await run()).code === 0 && [out('posts'), out('sites')].every((o) => o.state === 'unchanged' && o.warnings.length === 1),
+    'the record keeps both empty outputs current');
+
+  const godot = path.join(tmp, 'emptygodot'), godotDir = path.join(godot, 'scatter');
+  write(path.join(godot, 'project.godot'), 'config_version=5\n');
+  copyDir(dir, godotDir);
+  const godotReport = path.join(godot, 'report.json');
+  const godotCook = await cook([godotDir, '--for', 'godot', '--report', godotReport]);
+  const emptyGLBs = readJson(godotReport).outputs;
+  check(godotCook.code === 0 && emptyGLBs.length === 2 && emptyGLBs.every((o: any) => {
+    if (o.state !== 'written' || o.files.length !== 1 || o.warnings.length !== 1) return false;
+    const glb = glbJson(fs.readFileSync(path.join(godot, o.files[0].slice('res://'.length))));
+    return !glb?.nodes?.length && !glb?.meshes?.length && !!glb?.asset?.extras?.source;
+  }), 'Godot writes an empty GLB for each pinned scatter output');
+}
+
 section('the cook');
 {
   const game = project('lampgame', false);
@@ -399,6 +532,10 @@ section('the commands: every list of them says them the same way');
     const missing = UNREAL_COMMANDS.filter((c) => !text.includes(`${prefix}${c.usage}`)).map((c) => c.usage);
     check(!missing.length, `${where} lists every command as UNREAL_COMMANDS says it${missing.length ? `: missing ${missing.join(' | ')}` : ''}`);
   }
+  const setup = UNREAL_COMMANDS.find((c) => c.usage.startsWith('unreal setup '))?.usage;
+  const pluginReadme = fs.readFileSync(path.join(PLUGIN_SOURCE, 'README.md'), 'utf8');
+  check(!!setup?.endsWith('[--no-enable] [--editor-only]') && pluginReadme.includes(`topotopo ${setup}`),
+    'the setup usage includes --editor-only and matches the plugin README');
 }
 
 // ------------------------------------------------------------------------------------------------------- the plugin

@@ -63,7 +63,7 @@
 //   node src/cli.ts godot status <godot project folder> [--strict] [--json]
 // A package's published outputs cooked for an Unreal project, and the Unreal plugin (src/host/unreal.ts, integrations/unreal/PROTOCOL.md):
 //   node src/cli.ts cook <.topo | package folder | folder>... --for unreal [--into </Game/folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
-//   node src/cli.ts unreal setup <unreal project folder or .uproject> [--no-enable] [--with-pcg]
+//   node src/cli.ts unreal setup <unreal project folder or .uproject> [--no-enable] [--editor-only]
 //   node src/cli.ts unreal status <unreal project folder or .uproject> [--strict] [--json]
 // Installed from npm the same commands are `topotopo …` (package.json bin → dist/cli.js, built by npm run build).
 import fs from 'node:fs';

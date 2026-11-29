@@ -155,11 +155,18 @@ export function publishedKind(o: Pick<OutputInfo, 'kind'>): Kind | null {
   }
 }
 
+/** A pinned scatter output is empty when it has no geometry and may still carry its materials. */
+export function emptyPinnedKind(pinned: string | undefined, o: OutputInfo): 'instances' | 'points' | null {
+  return (pinned === 'instances' || pinned === 'points') && (o.kind === 'empty' || o.kind === 'material') ? pinned : null;
+}
+
 /**
- * What an output whose author pinned its kind (graph.outputs[id].kind) says when it cooks to another kind or to
- * nothing (null: it is the kind pinned). Build and the viewer warn with it; publishing blocks.
+ * What a pinned output says when it cooks to another kind or is empty (null: it is the kind pinned).
+ * Build and the viewer warn with it. Publishing checks the cooked kind.
  */
 export function kindMismatch(pinned: string, o: OutputInfo): string | null {
+  const empty = emptyPinnedKind(pinned, o);
+  if (empty) return `it is empty (no ${empty})`;
   const k = publishedKind(o);
   if (k === pinned) return null;
   return `its "kind" is "${pinned}", and it cooks to ${k ? `${k} (${o.text})` : 'nothing'}: change what it cooks, or its "kind" in the graph's outputs`;

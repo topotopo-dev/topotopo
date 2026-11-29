@@ -1220,6 +1220,8 @@ section('the CLI: init, libraries, use, remove, packages, publish, search');
   check(/outside a workspace it finds packages in every registered library/.test(init.out), `init says where the package finds packages: ${init.out.split('\n')[1]}`);
   check(fs.readFileSync(path.join(CLI, '.gitattributes'), 'utf8') === 'versions/** -text\npackages/** -text\n' && /\npackages\/\.cache\.json\npackages\/\.lock\n$/.test(fs.readFileSync(path.join(CLI, '.gitignore'), 'utf8')),
     'init keeps versions/ and packages/ byte for byte (.gitattributes), and leaves the hash cache and the lock out (.gitignore)');
+  check(fs.readFileSync(path.join(CLI, '.gitignore'), 'utf8').split(/\r?\n/).includes('exports/'),
+    'init ignores the new package\'s exports/ folder');
   const PLAIN = path.join(dirs.repo, 'plainproj');
   write(path.join(PLAIN, '.gitattributes'), '*.png binary');
   json(path.join(PLAIN, 'graphs', 'scene.json'), { nodes: { b: { type: 'box' } }, output: 'b' });
@@ -1228,9 +1230,13 @@ section('the CLI: init, libraries, use, remove, packages, publish, search');
   check(plain.code === 0 && /graphs go in graphs\/ \(it shows "scene"\)/.test(plain.out) && readManifest(PLAIN).graph === 'scene' && !exists(PLAIN, 'graphs', 'main.json') && readManifest(PLAIN).name === undefined,
     `a folder with graphs shows one of them, and gets no starter graph: ${plain.out}`);
   check((await run('init', [CLI])).code === 1 && (await run('init', [path.join(CLI, 'inner')])).code === 1, 'init refuses a package (without --name), and a folder inside one');
+  const plainIgnore = path.join(PLAIN, '.gitignore');
+  const oldIgnore = fs.readFileSync(plainIgnore, 'utf8').replace(/^exports\/\r?\n/m, '');
+  write(plainIgnore, oldIgnore);
   const named = await run('init', [PLAIN, '--name', 'studio/plain']);
   check(named.code === 0 && /publishes as studio\/plain now/.test(named.out) && readManifest(PLAIN).name === 'studio/plain' && readManifest(PLAIN).graph === 'scene', `init --name on a package sets the name it publishes under: ${named.out}`);
   check(/publishes as studio\/plain already: a package keeps its name/.test((await run('init', [PLAIN, '--name', 'studio/other'])).err), 'and never renames one');
+  check(fs.readFileSync(plainIgnore, 'utf8') === oldIgnore, 'naming an existing package leaves its ignore rules as they were');
   const reserved = await run('init', [path.join(dirs.repo, 'reserved-init'), '--name', 'topotopo/rocks']);
   check(reserved.code === 1 && /the owner "topotopo" is reserved for TopoTopo's own packages/.test(reserved.err) && !exists(dirs.repo, 'reserved-init', 'reserved-init.topo'), `init refuses the owner "topotopo": ${reserved.err}`);
 

@@ -170,13 +170,14 @@ export function glbJson(bytes: Uint8Array): any {
   try { return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + len))); } catch { return null; }
 }
 
-/** The package a GLB's source block names (asset.extras.source.package), or null. */
+/** The package a GLB's source block names, whether stored as an object or a JSON string. */
 export function glbPackage(file: string): string | null {
   if (!/\.glb$/i.test(file)) return null;
-  let bytes: Uint8Array;
-  try { bytes = new Uint8Array(fs.readFileSync(file)); } catch { return null; }
-  const p = glbJson(bytes)?.asset?.extras?.source?.package;
-  return typeof p === 'string' ? p : null;
+  try {
+    const source = glbJson(fs.readFileSync(file))?.asset?.extras?.source;
+    const block = typeof source === 'string' ? JSON.parse(source) : source;
+    return typeof block?.package === 'string' ? block.package : null;
+  } catch { return null; }
 }
 
 /** The keyword of the tEXt chunk that names the package a cooked PNG was made for (PNG has no source block). */

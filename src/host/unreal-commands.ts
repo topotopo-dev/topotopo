@@ -7,8 +7,8 @@ export const UNREAL_COMMANDS: { usage: string; what: string }[] = [
     what: 'cook the published outputs of packages inside an Unreal project\'s Content/ into Saved/TopoTopo/, only what changed, with the record <package>/.topotopo/unreal.json; what the plugin imports them from; options come from <id>.topo.import and flags override them',
   },
   {
-    usage: 'unreal setup <unreal project folder or .uproject> [--no-enable]',
-    what: 'install and enable the TopoTopo plugin in Plugins/TopoTopo/. Setup removes earlier TopoTopo plugin installs, records the CLI location, configures Auto Reimport exclusions and updates .gitignore. Build the Editor target before running Unreal without a window',
+    usage: 'unreal setup <unreal project folder or .uproject> [--no-enable] [--editor-only]',
+    what: 'install and enable the TopoTopo plugin in Plugins/TopoTopo/. Setup removes earlier TopoTopo plugin installs, records the CLI location, configures Auto Reimport exclusions and updates .gitignore. Add --editor-only when enabling the plugin to restrict it to the Editor target. Convert placed TopoTopo Instances actors first with TopoTopo.BakeInstances or Convert to Plain Instanced Meshes on the actor. Build the Editor target before running Unreal without a window',
   },
   {
     usage: 'unreal status <unreal project folder or .uproject> [--strict] [--json]',
