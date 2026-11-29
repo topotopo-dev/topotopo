@@ -24,7 +24,9 @@ void ATopoTopoInstancesActor::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
     // the asset changed while the level was closed, or the asset was just set
-    const bool bStale = Instances ? BuiltFrom != Instances->ContentId || Components.IsEmpty() : !Components.IsEmpty();
+    const bool bStale = Instances
+        ? BuiltFrom != Instances->ContentId || (Components.IsEmpty() && Instances->NumInstances() > 0)
+        : !Components.IsEmpty();
     if (bStale && !IsTemplate()) { Rebuild(); }
 }
 
@@ -35,6 +37,7 @@ void ATopoTopoInstancesActor::Rebuild()
     {
         if (Component)
         {
+            Component->Modify();
             RemoveInstanceComponent(Component);
             Component->DestroyComponent();
         }
@@ -43,9 +46,15 @@ void ATopoTopoInstancesActor::Rebuild()
     BuiltFrom.Invalidate();
     if (!Instances) { return; }
     BuiltFrom = Instances->ContentId;
+    TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*> ByMesh;
     for (const FTopoTopoInstanceGroup& Group : Instances->Groups)
     {
         if (!Group.Mesh || Group.Transforms.IsEmpty()) { continue; }
+        if (UHierarchicalInstancedStaticMeshComponent* Existing = ByMesh.FindRef(Group.Mesh))
+        {
+            Existing->AddInstances(Group.Transforms, false, false);
+            continue;
+        }
         const FName Name = MakeUniqueObjectName(this, UHierarchicalInstancedStaticMeshComponent::StaticClass(), Group.Mesh->GetFName());
         UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name, RF_Transactional);
         AddInstanceComponent(Component);
@@ -55,5 +64,6 @@ void ATopoTopoInstancesActor::Rebuild()
         Component->RegisterComponent();
         Component->AddInstances(Group.Transforms, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ false);
         Components.Add(Component);
+        ByMesh.Add(Group.Mesh, Component);
     }
 }

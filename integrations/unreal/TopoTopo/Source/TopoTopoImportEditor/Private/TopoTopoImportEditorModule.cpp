@@ -330,7 +330,7 @@ public:
             TEXT("TopoTopo.CookAll [force]: import missing package assets and cook every package before the next command runs. Use force to ignore the record and cache."),
             FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateStatic(&CookAllPackages));
         Place = IConsoleManager::Get().RegisterConsoleCommand(TEXT("TopoTopo.PlaceTerrain"),
-            TEXT("TopoTopo.PlaceTerrain [package] [save]: place one package by asset name or path, or every package with terrain. Use save to save the level and new assets."),
+            TEXT("TopoTopo.PlaceTerrain [package] [save] places or updates terrain in the current level. Use an asset name or path, or omit it for all packages with terrain. Use save to save the level and placement assets."),
             FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateStatic(&PlaceTerrain));
     }
 

@@ -16,7 +16,7 @@ namespace TopoTopoImport
 // Dogfood finding 25 (2026-10-15): an imported scene in a fresh level showed a black sky and flat light. This adds the
 // four actors of Unreal's own "Basic" level, each only when the level has none of that kind, so it never doubles up a
 // lit level. The sun is the atmosphere sun light (it drives the sky colour), the sky light captures the sky in real time.
-int32 AddPreviewLighting(UWorld* World, bool bTransient)
+int32 AddPreviewLighting(UWorld* World, bool bTransient, const FString& Prefix)
 {
     if (!World) { return 0; }
     const auto Has = [World](UClass* Class) { return static_cast<bool>(TActorIterator<AActor>(World, Class)); };
@@ -29,7 +29,7 @@ int32 AddPreviewLighting(UWorld* World, bool bTransient)
         // late-morning sun from the south-east: long enough shadows to read the terrain, warm enough to look like day
         if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0, 0, 50000), FRotator(-38, 135, 0), Spawn))
         {
-            Sun->SetActorLabel(TEXT("TopoTopo_Sun"));
+            Sun->SetActorLabel(Prefix + TEXT("_Sun"));
             if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
             {
                 Light->SetMobility(EComponentMobility::Movable);
@@ -43,7 +43,7 @@ int32 AddPreviewLighting(UWorld* World, bool bTransient)
     {
         if (ASkyAtmosphere* Sky = World->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn))
         {
-            Sky->SetActorLabel(TEXT("TopoTopo_SkyAtmosphere"));
+            Sky->SetActorLabel(Prefix + TEXT("_SkyAtmosphere"));
             ++Added;
         }
     }
@@ -51,7 +51,7 @@ int32 AddPreviewLighting(UWorld* World, bool bTransient)
     {
         if (ASkyLight* SkyLight = World->SpawnActor<ASkyLight>(FVector(0, 0, 10000), FRotator::ZeroRotator, Spawn))
         {
-            SkyLight->SetActorLabel(TEXT("TopoTopo_SkyLight"));
+            SkyLight->SetActorLabel(Prefix + TEXT("_SkyLight"));
             if (USkyLightComponent* Light = SkyLight->GetLightComponent())
             {
                 Light->SetMobility(EComponentMobility::Movable);
@@ -64,7 +64,7 @@ int32 AddPreviewLighting(UWorld* World, bool bTransient)
     {
         if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn))
         {
-            Fog->SetActorLabel(TEXT("TopoTopo_HeightFog"));
+            Fog->SetActorLabel(Prefix + TEXT("_HeightFog"));
             if (UExponentialHeightFogComponent* F = Fog->GetComponent()) { F->SetFogDensity(0.005f); }
             ++Added;
         }

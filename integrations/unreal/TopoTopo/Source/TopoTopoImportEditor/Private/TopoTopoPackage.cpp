@@ -4,7 +4,6 @@
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Logging/MessageLog.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/Ticker.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Level.h"
@@ -142,20 +141,22 @@ void UTopoTopoPackage::PlaceTerrain(bool bSave)
     ULevel* Level = World->GetCurrentLevel();
     const TArray<UPackage*> ExternalBefore = bSave ? Level->GetLoadedExternalObjectPackages() : TArray<UPackage*>{};
     TSet<UPackage*> ToSave;
-    const IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
     const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
     int32 Landscapes = 0, Meshes = 0, Instances = 0;
     bool bSceneIncludesObjects = false;
+    TOptional<FScopedTransaction> Transaction;
+    Transaction.Emplace(NSLOCTEXT("TopoTopoImport", "PlaceTerrainTransaction", "Place TopoTopo outputs"));
     for (const FTopoTopoOutputStatus& Output : Outputs)
     {
         if (Output.Bundle.IsEmpty()) { continue; }
-        // TopoTopo.ImportScene wants an empty folder below /Game/TopoTopo/: every placement is a set of its own
-        const FString Base = FString::Printf(TEXT("/Game/TopoTopo/%s_%s"), *GetName(), *Output.Id);
-        FString Destination = Base;
-        for (int32 N = 2; Registry.HasAssets(FName(*Destination), true); N++) { Destination = FString::Printf(TEXT("%s_%d"), *Base, N); }
-        const FString Bundle = FPaths::GetPath(Project / Output.Bundle);
+        FTopoTopoLandscapePlacement Placement;
+        Placement.World = World;
+        Placement.Tag = PlacementTag(Output.Id);
+        Placement.Directory = FPaths::GetPath(Project / Output.Bundle);
+        Placement.Destination = PlacementDestination(Output.Id);
+        Placement.ToSave = bSave ? &ToSave : nullptr;
         FString Message;
-        if (!ImportLandscapeBundle.Execute(Bundle, Destination, bSave ? &ToSave : nullptr, Message))
+        if (!ImportLandscapeBundle.Execute(Placement, Message))
         {
             Warn(FString::Printf(TEXT("could not place %s: %s"), *Output.Id, *Message));
             continue;
@@ -167,7 +168,6 @@ void UTopoTopoPackage::PlaceTerrain(bool bSave)
     if (!bSceneIncludesObjects)
     {
         // Terrain bundles contain the ground. Place the separately imported assets so live cooks can update them.
-        const FScopedTransaction Transaction(NSLOCTEXT("TopoTopoImport", "PlaceTerrainTransaction", "Place TopoTopo outputs"));
         Level->Modify();
         FActorSpawnParameters Spawn;
         Spawn.ObjectFlags = RF_Transactional;
@@ -175,6 +175,23 @@ void UTopoTopoPackage::PlaceTerrain(bool bSave)
         for (const FTopoTopoOutputStatus& Output : Outputs)
         {
             if (!Output.Bundle.IsEmpty() || (Output.Kind != TEXT("mesh") && Output.Kind != TEXT("instances") && Output.Kind != TEXT("scene"))) { continue; }
+            const FName Tag = PlacementTag(Output.Id);
+            const FString Label = TEXT("Topo_") + Output.Id;
+            TArray<AStaticMeshActor*> ExistingMeshes;
+            TArray<ATopoTopoInstancesActor*> ExistingInstances;
+            bool bBakedInstances = false;
+            for (AActor* Actor : Level->Actors)
+            {
+                if (!IsValid(Actor)) { continue; }
+                const bool bTagged = Actor->ActorHasTag(Tag);
+                if (!bTagged && (Actor->GetActorLabel() != Label || Actor->Tags.ContainsByPredicate([](FName ExistingTag)
+                {
+                    return ExistingTag.ToString().StartsWith(TEXT("TopoTopo."));
+                }))) { continue; }
+                if (AStaticMeshActor* Mesh = Cast<AStaticMeshActor>(Actor)) { ExistingMeshes.Add(Mesh); }
+                else if (ATopoTopoInstancesActor* Instanced = Cast<ATopoTopoInstancesActor>(Actor)) { ExistingInstances.Add(Instanced); }
+                else if (bTagged && Actor->GetClass() == AActor::StaticClass()) { bBakedInstances = true; }
+            }
             TArray<UStaticMesh*> StaticMeshes;
             TSet<UStaticMesh*> Prototypes;
             for (const TSoftObjectPtr<UObject>& Asset : Output.Assets)
@@ -183,9 +200,28 @@ void UTopoTopoPackage::PlaceTerrain(bool bSave)
                 if (UTopoTopoInstances* Data = Cast<UTopoTopoInstances>(Object))
                 {
                     for (const FTopoTopoInstanceGroup& Group : Data->Groups) { Prototypes.Add(Group.Mesh.Get()); }
+                    if (bBakedInstances) { continue; }
+                    ATopoTopoInstancesActor** Match = ExistingInstances.FindByPredicate([&](const ATopoTopoInstancesActor* Actor)
+                    {
+                        return Actor->Instances == Data || Actor->ActorHasTag(Tag);
+                    });
+                    if (Match)
+                    {
+                        ATopoTopoInstancesActor* Actor = *Match;
+                        if (!Actor->ActorHasTag(Tag) || Actor->Instances != Data)
+                        {
+                            Actor->Modify();
+                            Actor->Tags.AddUnique(Tag);
+                            Actor->Instances = Data;
+                            Actor->Rebuild();
+                        }
+                        if (bSave && Actor->GetExternalPackage()) { ToSave.Add(Actor->GetExternalPackage()); }
+                        continue;
+                    }
                     if (ATopoTopoInstancesActor* Actor = World->SpawnActor<ATopoTopoInstancesActor>(Spawn))
                     {
-                        Actor->SetActorLabel(TEXT("Topo_") + Output.Id);
+                        Actor->Tags.Add(Tag);
+                        Actor->SetActorLabel(Label);
                         Actor->Instances = Data;
                         Actor->Rebuild();
                         Actor->MarkPackageDirty();
@@ -195,21 +231,46 @@ void UTopoTopoPackage::PlaceTerrain(bool bSave)
                 }
                 else if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object)) { StaticMeshes.Add(Mesh); }
             }
+            StaticMeshes.RemoveAll([&](UStaticMesh* Mesh) { return Prototypes.Contains(Mesh); });
+            StaticMeshes.RemoveAll([&](UStaticMesh* Mesh)
+            {
+                const int32 Index = ExistingMeshes.IndexOfByPredicate([Mesh](const AStaticMeshActor* Actor)
+                {
+                    return Actor->GetStaticMeshComponent()->GetStaticMesh() == Mesh;
+                });
+                if (Index == INDEX_NONE) { return false; }
+                AStaticMeshActor* Actor = ExistingMeshes[Index];
+                if (!Actor->ActorHasTag(Tag))
+                {
+                    Actor->Modify();
+                    Actor->Tags.Add(Tag);
+                    if (bSave && Actor->GetExternalPackage()) { ToSave.Add(Actor->GetExternalPackage()); }
+                }
+                ExistingMeshes.RemoveAtSwap(Index);
+                return true;
+            });
+            ExistingMeshes.RemoveAll([Tag](const AStaticMeshActor* Actor) { return !Actor->ActorHasTag(Tag); });
             for (UStaticMesh* Mesh : StaticMeshes)
             {
-                if (Prototypes.Contains(Mesh)) { continue; }
-                if (AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(Spawn))
+                AStaticMeshActor* Actor = ExistingMeshes.IsEmpty() ? nullptr : ExistingMeshes.Pop();
+                if (!Actor)
                 {
-                    Actor->SetActorLabel(TEXT("Topo_") + Output.Id);
-                    Actor->GetStaticMeshComponent()->SetStaticMesh(Mesh);
-                    Actor->MarkPackageDirty();
+                    Actor = World->SpawnActor<AStaticMeshActor>(Spawn);
+                    if (!Actor) { Warn(FString::Printf(TEXT("could not place %s"), *Mesh->GetName())); continue; }
+                    Actor->Tags.Add(Tag);
+                    Actor->SetActorLabel(Label);
                     ++Meshes;
                 }
-                else { Warn(FString::Printf(TEXT("could not place %s"), *Mesh->GetName())); }
+                Actor->Modify();
+                Actor->GetStaticMeshComponent()->Modify();
+                Actor->GetStaticMeshComponent()->SetStaticMesh(Mesh);
+                Actor->MarkPackageDirty();
+                if (bSave && Actor->GetExternalPackage()) { ToSave.Add(Actor->GetExternalPackage()); }
             }
         }
     }
-    UE_LOG(LogTopoTopo, Display, TEXT("TopoTopo: %s: placed %d Landscape output(s), %d separate mesh actor(s), and %d separate instances"), *GetPathName(), Landscapes, Meshes, Instances);
+    Transaction.Reset();
+    UE_LOG(LogTopoTopo, Display, TEXT("TopoTopo: %s: placed or updated %d Landscape output(s), added %d separate mesh actor(s) and %d separate instances"), *GetPathName(), Landscapes, Meshes, Instances);
     if (!bSave) { return; }
     // a level that was never saved would ask for a file name, which no one answers in an unattended editor
     if (FPackageName::IsTempPackage(Level->GetOutermost()->GetName()))

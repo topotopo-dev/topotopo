@@ -19,21 +19,26 @@ TopoTopo.ImportScene "<repository>/out/unreal_landscape/landscape" /Game/TopoTop
 `landscape=0` skips terrain (the default). `layers=1` and `material=1` default on when a Landscape is imported;
 `layers=0` skips weightmap decoding and layer-info creation, while `material=0` leaves the Landscape without
 an assigned material. `layers=1 material=0` imports the weights for your own material; `layers=0 material=1`
-creates a plain grass fallback. Layer/material options do nothing when `landscape=0`. `objects=0` skips
+creates a plain grass fallback. Set `material=/Game/<path>` to use an existing material and `layer_infos=/Game/<folder>`
+to reuse matching `LI_<Layer>` assets. Layer and material assignments apply when importing a Landscape. `objects=0` skips
 the ordinary objects (`objects_static.glb`, or `objects_expanded.glb` in bundles from before it existed);
 `objects=1` is the default. `lighting=1` adds a sun, sky atmosphere, real-time sky light and height fog where the level
-has none (default `lighting=0`). Unknown options and values other than `0`/`1` are errors.
+has none (default `lighting=0`). Set `prefix=<Name>` to label imported actors with your own prefix.
 The destination must be below `/Game/TopoTopo/` and contain no existing assets, including subfolders. To repeat
-an import, choose another set name; the utility does not overwrite assets or clear an earlier level import.
+an import with this command, choose another set name. To update placed package terrain, use **Place Terrain in Level** on
+the package asset. Cooks refresh its Landscape in the open editor map.
 
 ## What the command creates
 
 - **Meshes/**: each sidecar prototype GLB imports through Interchange as one named Static Mesh with its material slots. Without the sidecar, `meshes/*.glb` filenames supply the mesh names. Import is stopped if a prototype produces multiple meshes or loses its expected name. Exact `Mesh -> asset path` entries are printed in `LogTopoTopoImport`.
 - **Objects/**: Interchange imports `objects_static.glb` with mesh combination disabled. For older bundles with only `objects_expanded.glb`, the utility validates expected prototype names and places only ordinary meshes such as `road`.
-- **TopoTopo_PluginDemo**: one actor with a HISM component per prototype, populated from CSV world transforms. The demo has **1,418 instances** in **six prototype components** (pine 373, fir 333, oak 499, boulder 71, slab 63, stone 79). With `objects=1`, an additional component places the road at the identity transform.
+- **TopoTopo_PluginDemo**: a holder for CSV instances and ordinary meshes. The importer creates it when it has objects
+  to place. The demo has **1,418 instances** in **six prototype components** (pine 373, fir 333, oak 499, boulder 71,
+  slab 63, stone 79). With `objects=1`, an additional component places the road at the identity transform.
 - **TopoTopo_PluginDemo_Landscape** (optional): one Landscape from the 16-bit heightmap. It has 253 x 253 samples, 63 quads per section, 2 x 2 sections per component, and 2 x 2 components. The actor corner is `(-12600, -12600, 2006.4552)` cm, scale `(100, 100, 7.742521)`. Its XY extent is -12600 to +12600 cm. Use `(0, 0, 2006.4552)` as the centered location in the manual import panel.
 - **Landscape/LI_*** (`landscape=1 layers=1`): `ULandscapeLayerInfoObject` assets for every manifest layer,
   assigned to the Landscape with their PNG weights. The demo assigns `LI_rock`, `LI_grass`, and `LI_road` in that order.
+  Generated layer infos use Blend Method None, so painting a layer leaves the other layers' weights alone.
 - **Landscape/M_TopoTopo_PluginDemo** (`landscape=1 material=1`): generated material assigned to the
   Landscape. The final destination folder supplies the set name in `M_TopoTopo_<set>`; all four demo
   Landscape assets live under `/Game/TopoTopo/PluginDemo/Landscape/`.
@@ -92,7 +97,7 @@ peak import memory footprint. Large terrains have not been performance-tested ye
 The standard TopoTopo heightfield nodes enforce a 4097 x 4097 total-sample budget. The exporter uses dense source arrays
 and keeps both global and tiled output bytes in memory.
 
-Each tile has an independent `TopoTopo_<set>_Tile_<x>_<y>` actor, with a HISM component per used prototype.
+Each tile with instance rows has an independent `TopoTopo_<set>_Tile_<x>_<y>` actor, with a HISM component per used prototype.
 It reads that tile's CSV using the shared mesh mapping and preserves world transforms. The tile streams
 must contain the exact global stream's mesh/transform multiset and the declared per-tile counts. Actors
 are spatially loaded, with no Landscape references or parent attachment: they can stream independently

@@ -46,8 +46,17 @@ Run `topotopo unreal status <project> --strict` to check package freshness and A
 Right-click a package asset with a terrain output and choose **Place Terrain in Level**. The heightfield must fit
 Unreal's component grid. Common sizes are 127, 253, 505, 1009, 2017 or 4033 samples per side. Use `heightfield_resample`
 to fit the grid. The plugin imports height, paint weights and a starter material. When the package publishes terrain
-separately, placement also adds its mesh and instance outputs. Re-place the ground after its height or paint weights
-change. The [editor workflow](EDITOR_WORKFLOW.md) describes weight layers and tiled imports.
+separately, placement also adds its mesh and instance outputs. Package cooks update the placed ground and its paint weights
+in the open editor map. A change to the terrain resolution or sample spacing replaces the Landscape using the same
+label, folder, material and layer infos. Repeat **Place Terrain in Level** to update an existing placement in the current
+level. The mesh and instance actors stay in place and follow their imported assets, including when an instances output empties.
+
+A closed level keeps its old Landscape until you open it and run **Place Terrain in Level** again.
+
+To ship an instance placement using engine classes only, right-click its **TopoTopo Instances** actor in the level editor
+and choose **Convert to Plain Instanced Meshes**. The conversion is undoable. Converted actors keep their meshes and
+transforms and stop following cooks. Run `TopoTopo.BakeInstances [save]` to convert all TopoTopo Instances actors in the
+open map. Use `save` to save changes to an existing map.
 
 ## Without a window (CI)
 
@@ -65,9 +74,9 @@ UnrealEditor-Cmd.exe <project>.uproject <map> -unattended -nosplash -RenderOffsc
 
 `CookAll` reports each package and finishes all its cooks and imports before the next command runs, then prints the
 counts. `PlaceTerrain` accepts an asset name or a path such as `/Game/Terrain/terrain`. Omit the package to place all
-packages with terrain. `save` saves the level and the assets made by placement; the map must have been saved before.
-Place the terrain once: each `PlaceTerrain` adds a new set. On later starts `TopoTopo.CookAll` alone updates the placed
-road and instances; place the ground again only after its heights or paint weights change.
+packages with terrain. `save` saves the level and the placement assets. The map must have been saved before.
+On later starts `TopoTopo.CookAll` applies changed outputs in the open map. Use `TopoTopo.PlaceTerrain` to bring
+an existing placement up to date after its level was closed during a cook.
 
 Use `QUIT_EDITOR` to exit. `quit` hangs the offscreen editor. To run Python, use `-ExecCmds="py <file>"` with the
 Python Editor Script Plugin enabled. To change a graph's values before the next start, edit the values in the graph's
@@ -101,9 +110,20 @@ under `/Game/TopoTopo/`. Enable Landscape import to place terrain. The equivalen
 TopoTopo.ImportScene "<repository>/out/unreal_landscape/landscape" /Game/TopoTopo/PluginDemo landscape=1 layers=1 material=1 objects=1 lighting=1
 ```
 
-The plugin imports prototype meshes under `Meshes/` and uses the CSV to place instances. With `objects=1` it also places
-ordinary meshes such as the road. `lighting=1` adds preview lighting where the level is missing it. Review and save the
-assets and level. See [the editor workflow](EDITOR_WORKFLOW.md) for the import options and the World Partition path.
+The plugin imports prototype meshes under `Meshes/` and uses the CSV to place instances.
+
+- `landscape=0|1` controls terrain placement and defaults to `0`.
+- `layers=0|1` controls paint-weight import and defaults to `1`. New layer infos use **Blend Method None**.
+  Painting one of these layers leaves the weights of the other layers independent. The generated material still blends their appearance.
+- `material=0|1|/Game/<path>` leaves the material unassigned, generates one (the default), or assigns an existing
+  material asset. An invalid material path stops the import.
+- `layer_infos=/Game/<folder>` reuses matching `LI_<Layer>` assets from that folder and creates the missing layer infos in the destination.
+- `objects=0|1` skips or places ordinary meshes such as roads and defaults to `1`. The importer creates a holder only when
+  it has instances or ordinary meshes to put in it.
+- `lighting=0|1` adds preview lighting where the level is missing it when set to `1`. The default is `0`.
+- `prefix=<Name>` sets the label prefix for imported actors and defaults to `TopoTopo`.
+
+Review and save the assets and level. See [the editor workflow](EDITOR_WORKFLOW.md) for the World Partition path.
 
 ## Editor tests
 

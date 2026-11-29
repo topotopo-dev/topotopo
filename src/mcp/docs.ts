@@ -1416,7 +1416,7 @@ WHAT EACH KIND BECOMES (a report's outputs carry the steps as "import"):
               hierarchical instanced static meshes; <id>_Points, a PCG Data Asset whose attribute MeshPath names each mesh
   points      <id>_Points, a PCG Data Asset; every extra column an attribute
   textures    one Texture per image
-  terrain     the unreal_landscape bundle on disk. Choose Place Terrain in Level on the package asset to import it.
+  terrain     the unreal_landscape bundle on disk. Choose Place Terrain in Level on the package asset to place or update it.
   scene       with a heightfield as terrain, else as mesh and instances
   curves, material, volume   not imported yet: listed as skipped, with why
 Axes: Unreal X = x, Y = z, Z = y, in centimetres, for meshes (Interchange converts the GLB), rows and sockets.
@@ -1430,11 +1430,17 @@ OPTIONS come from <id>.topo.import [params] (the package asset's Import Options)
 REIMPORT: the .topo changing reimports through Auto Reimport (Editor Preferences > Loading & Saving). A change under graphs/, assets/,
 inputs/ or topotopo-packages/ (the viewer, an agent over MCP, by hand), and whatever changed while the editor was closed, cooks in the
 background and imports when the editor is free (Editor Preferences > Plugins > TopoTopo > Live Cook). Only outputs whose deps changed
-cook, only steps whose files' hashes changed import, assets update where they are, instance actors in open levels rebuild. A failed
+cook, only changed terrain bundles refresh their placed Landscapes in the open map, and instance actors rebuild from their
+imported rows. No rows clears the instance actor. Static Mesh actors use the reimported mesh assets. A failed
 output keeps its last good assets; the error is on the package asset and in Message Log > TopoTopo. An output no longer published
 leaves its assets; they are listed as orphans. Right-click the package asset: Reimport, Recook (everything again), Open in TopoTopo
 (the live viewer), Show Cook Report, Place Terrain in Level. TopoTopo.CookAll [force] imports missing package assets and cooks every package before the next command runs.
-TopoTopo.PlaceTerrain [package] [save] places terrain in the current level by asset name or path. Omit the package for all packages with terrain.
+TopoTopo.PlaceTerrain [package] [save] places or updates terrain in the current level by asset name or path. Omit the package for all packages with terrain.
+Open a level and run Place Terrain again to catch up on cooks it missed. Changing the terrain resolution or sample spacing replaces its Landscape.
+Convert to Plain Instanced Meshes on a selected TopoTopo Instances actor uses engine classes. TopoTopo.BakeInstances [save] converts all such actors in the open map.
+Converted actors keep their transforms and stop following cooks.
+TopoTopo.ImportScene accepts material=/Game/<path> for an existing Landscape material, layer_infos=/Game/<folder> to reuse LI_<Layer> assets,
+and prefix=<Name> for imported actor labels. The importer creates a holder only when there are objects to place.
 The unreal_landscape example publishes the landscape, road, trees and rocks separately (topotopo init --example unreal_landscape <folder>
 makes it a package). Its level_out node makes the combined bundle: topotopo graphs/main.json --node level_out --format unreal_landscape --export out/level
 

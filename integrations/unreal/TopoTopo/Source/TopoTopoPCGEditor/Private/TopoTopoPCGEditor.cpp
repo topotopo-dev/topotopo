@@ -6,8 +6,11 @@
 #include "Components/SceneComponent.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
+#include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
@@ -19,20 +22,25 @@
 #include "InterchangeManager.h"
 #include "InterchangeSourceData.h"
 #include "Landscape.h"
+#include "LandscapeInfo.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "ToolMenus.h"
 #include "TopoTopoStream.h"
 #include "TopoTopoAssetFolderPipeline.h"
 #include "TopoTopoLandscapeImport.h"
+#include "TopoTopoInstances.h"
 #include "TopoTopoPackage.h"
 #include "TopoTopoTileInstances.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -55,6 +63,9 @@ struct FOptions
 {
     FString Directory;
     FString Destination = TEXT("/Game/TopoTopo/PluginDemo");
+    FString Material;
+    FString LayerInfoFolder;
+    FString Prefix = TEXT("TopoTopo");
     bool bLandscape = false;
     bool bLayers = true;
     bool bMaterial = true;
@@ -135,7 +146,7 @@ bool ImportGLB(const FString& File, const FString& Folder, const FString& Protot
 }
 
 static UHierarchicalInstancedStaticMeshComponent* AddInstances(AActor* Actor, UStaticMesh* Mesh, const FString& Name,
-    const TArray<FTransform>& Transforms)
+    const TArray<FTransform>& Transforms, bool bWorldSpace = true)
 {
     UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor,
         MakeUniqueObjectName(Actor, UHierarchicalInstancedStaticMeshComponent::StaticClass(), FName(*ObjectTools::SanitizeObjectName(Name))), RF_Transactional);
@@ -144,11 +155,11 @@ static UHierarchicalInstancedStaticMeshComponent* AddInstances(AActor* Actor, US
     Component->SetStaticMesh(Mesh);
     Component->SetMobility(EComponentMobility::Static);
     Component->RegisterComponent();
-    Component->AddInstances(Transforms, false, true);
+    Component->AddInstances(Transforms, false, bWorldSpace);
     return Component;
 }
 
-static bool Run(FOptions Options, FString& Message)
+static bool Run(FOptions Options, FString& Message, const FTopoTopoLandscapePlacement* Placement = nullptr)
 {
     if (!GEditor || GEditor->PlayWorld)
     {
@@ -157,6 +168,29 @@ static bool Run(FOptions Options, FString& Message)
     }
     UWorld* World = GEditor->GetEditorWorldContext().World();
     if (!World) { Message = TEXT("Open an editor level before importing."); return false; }
+    FLandscapeImportOptions LandscapeOptions;
+    if (!Options.Material.IsEmpty())
+    {
+        FString Path = Options.Material;
+        if (!Path.Contains(TEXT("."))) { Path += TEXT(".") + FPaths::GetCleanFilename(Path); }
+        if (Path.StartsWith(TEXT("/Game/")))
+        {
+            LandscapeOptions.Material = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+        }
+        if (!LandscapeOptions.Material)
+        {
+            Message = TEXT("Landscape material not found: ") + Options.Material + TEXT(". Use an existing material path under /Game/.");
+            return false;
+        }
+    }
+    LandscapeOptions.LayerInfoFolder = Options.LayerInfoFolder;
+    FPaths::NormalizeDirectoryName(LandscapeOptions.LayerInfoFolder);
+    if (!LandscapeOptions.LayerInfoFolder.IsEmpty() && (!LandscapeOptions.LayerInfoFolder.StartsWith(TEXT("/Game/")) ||
+        !FPackageName::IsValidLongPackageName(LandscapeOptions.LayerInfoFolder)))
+    {
+        Message = TEXT("Use a content folder under /Game/ for layer_infos.");
+        return false;
+    }
     Options.Directory = TopoTopoStream::ResolveFilePath(Options.Directory);
     FPaths::NormalizeDirectoryName(Options.Directory);
     while (Options.Destination.EndsWith(TEXT("/"))) { Options.Destination.LeftChopInline(1); }
@@ -288,25 +322,39 @@ static bool Run(FOptions Options, FString& Message)
     }
     const FScopedTransaction Transaction(LOCTEXT("ImportTransaction", "Import TopoTopo scene"));
     World->Modify();
+    World->GetCurrentLevel()->Modify();
     FActorSpawnParameters Spawn;
     Spawn.ObjectFlags = RF_Transactional;
     Spawn.OverrideLevel = World->GetCurrentLevel();
-    AActor* Actor = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn);
-    if (!Actor) { Message = TEXT("Failed to create instance actor; imported assets remain unsaved."); return false; }
-    Actor->SetActorLabel(TEXT("TopoTopo_") + FPaths::GetCleanFilename(Options.Destination));
-    USceneComponent* Root = NewObject<USceneComponent>(Actor, TEXT("Root"), RF_Transactional);
-    Actor->SetRootComponent(Root);
-    Actor->AddInstanceComponent(Root);
-    Root->SetMobility(EComponentMobility::Static);
-    Root->RegisterComponent();
+    const FString Label = Options.Prefix + TEXT("_") + FPaths::GetCleanFilename(Options.Destination);
+    ExpandedMeshes.RemoveAll([&](const UStaticMesh* Mesh) { return !bStaticObjects && SanitizedNames.Contains(Mesh->GetFName()); });
+    AActor* Actor = nullptr;
+    if (!ExpandedMeshes.IsEmpty() || (!bTiledBundle && !Transforms.IsEmpty()))
+    {
+        Actor = World->SpawnActor<AActor>(Spawn);
+        if (!Actor) { Message = TEXT("Failed to create instance actor; imported assets remain unsaved."); return false; }
+        Actor->SetActorLabel(Label);
+        if (Placement) { Actor->Tags.Add(Placement->Tag); }
+        USceneComponent* Root = NewObject<USceneComponent>(Actor, TEXT("Root"), RF_Transactional);
+        Actor->SetRootComponent(Root);
+        Actor->AddInstanceComponent(Root);
+        Root->SetMobility(EComponentMobility::Static);
+        Root->RegisterComponent();
+        Actor->MarkPackageDirty();
+    }
     int32 InstanceCount = 0;
     int32 InstanceGroupCount = 0;
+    int32 TileActorCount = 0;
     if (bTiledBundle)
     {
         for (const FTileInstances& Tile : TileInstances)
         {
-            AActor* TileActor = SpawnTileInstances(World, Tile, Prototypes, Actor->GetActorLabel(), false, Message);
+            if (Tile.Stream.Rows.IsEmpty()) { continue; }
+            AActor* TileActor = SpawnTileInstances(World, Tile, Prototypes, Label, false, Message);
             if (!TileActor) { return false; }
+            if (Placement) { TileActor->Tags.Add(Placement->Tag); }
+            if (!Actor) { Actor = TileActor; }
+            ++TileActorCount;
             InstanceCount += Tile.Stream.Rows.Num();
             TArray<UHierarchicalInstancedStaticMeshComponent*> Components;
             TileActor->GetComponents(Components);
@@ -325,39 +373,37 @@ static bool Run(FOptions Options, FString& Message)
             }
         }
     }
-    int32 ObjectCount = 0;
     for (UStaticMesh* Mesh : ExpandedMeshes)
     {
-        // objects_static.glb has only ordinary meshes: place them all. Expanded per-name trees/rocks are reference
-        // meshes: from that file only names absent from the stream (e.g. road) are placed.
-        if (bStaticObjects || !SanitizedNames.Contains(Mesh->GetFName()))
-        {
-            AddInstances(Actor, Mesh, Mesh->GetName(), {FTransform::Identity});
-            ++ObjectCount;
-        }
+        AddInstances(Actor, Mesh, Mesh->GetName(), {FTransform::Identity});
     }
     if (Options.bLandscape)
     {
-        ALandscape* Landscape = ImportLandscape(World, LandscapeData, Options.Destination, Options.bMaterial, false, Message);
+        ALandscape* Landscape = ImportLandscape(World, LandscapeData, Options.Destination, Options.bMaterial, false, Message, LandscapeOptions);
         if (!Landscape) { return false; }
-        Landscape->SetActorLabel(Actor->GetActorLabel() + TEXT("_Landscape"));
+        Landscape->SetActorLabel(Label + TEXT("_Landscape"));
+        if (Placement) { TagLandscapePlacement(Landscape, LandscapeData, Options.Destination, Placement->Tag); }
+        if (!Actor) { Actor = Landscape; }
     }
-    const int32 LightCount = Options.bLighting ? AddPreviewLighting(World) : 0;
-    Actor->MarkPackageDirty();
-    GEditor->SelectNone(false, true);
-    GEditor->SelectActor(Actor, true, true);
+    const int32 LightCount = Options.bLighting ? AddPreviewLighting(World, false, Options.Prefix) : 0;
+    if (Actor)
+    {
+        GEditor->SelectNone(false, true);
+        GEditor->SelectActor(Actor, true, true);
+    }
     GEditor->RedrawLevelEditingViewports();
     Message = FString::Printf(TEXT("Imported %d instances in %d mesh groups, %d ordinary objects%s into %s. Assets and level are unsaved."),
-        InstanceCount, InstanceGroupCount, ObjectCount, Options.bLandscape ? TEXT(" and one Landscape") : TEXT(""), *Options.Destination);
+        InstanceCount, InstanceGroupCount, ExpandedMeshes.Num(), Options.bLandscape ? TEXT(" and one Landscape") : TEXT(""), *Options.Destination);
     if (bTiledBundle)
     {
-        Message += FString::Printf(TEXT(" Tiles: %d independent instance actors%s."), TileInstances.Num(),
+        Message += FString::Printf(TEXT(" Tiles: %d independent instance actors%s."), TileActorCount,
             Options.bLandscape && World->IsPartitionedWorld() ? TEXT(" and one streaming proxy per tile") : TEXT(""));
     }
     if (Options.bLandscape)
     {
-        Message += FString::Printf(TEXT(" Landscape: %d weight layers; generated material %s."),
-            LandscapeData.WeightLayers.Num(), Options.bMaterial ? TEXT("assigned") : TEXT("disabled"));
+        Message += FString::Printf(TEXT(" Landscape: %d weight layers. %s"), LandscapeData.WeightLayers.Num(),
+            LandscapeOptions.Material ? TEXT("Existing material assigned.") :
+            Options.bMaterial ? TEXT("Generated material assigned.") : TEXT("No material assigned."));
     }
     if (Options.bLighting)
     {
@@ -366,6 +412,190 @@ static bool Run(FOptions Options, FString& Message)
     }
     UE_LOG(LogTopoTopoImport, Display, TEXT("%s"), *Message);
     return true;
+}
+
+static bool PlaceLandscape(const FTopoTopoLandscapePlacement& Placement, FString& Message)
+{
+    TArray<TPair<ALandscape*, FString>> Landscapes;
+    for (TActorIterator<ALandscape> It(Placement.World); It; ++It)
+    {
+        if (!Placement.bUpdateOnly && It->GetLevel() != Placement.World->GetCurrentLevel()) { continue; }
+        if (It->ActorHasTag(Placement.Tag)) { Landscapes.Emplace(*It, FString()); }
+        else
+        {
+            FString LegacyDestination = FindLegacyLandscapeDestination(*It, Placement.Directory, Placement.Destination);
+            if (!LegacyDestination.IsEmpty()) { Landscapes.Emplace(*It, MoveTemp(LegacyDestination)); }
+        }
+    }
+    if (!Landscapes.IsEmpty())
+    {
+        FLandscapeData Data;
+        if (!ReadLandscape(Placement.Directory, Data, Message)) { return false; }
+        bool bUpdatedAll = true;
+        const auto CollectExternalPackages = [&Placement](ALandscape* Ground)
+        {
+            if (!Placement.ToSave) { return; }
+            if (ULandscapeInfo* Info = Ground->GetLandscapeInfo())
+            {
+                Info->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
+                {
+                    if (UPackage* External = Proxy->GetExternalPackage()) { Placement.ToSave->Add(External); }
+                    return true;
+                });
+            }
+        };
+        for (const auto& Pair : Landscapes)
+        {
+            ALandscape* Landscape = Pair.Key;
+            if (!Pair.Value.IsEmpty() && !TagLegacyLandscapePlacement(Landscape, Pair.Value, Placement.Tag))
+            {
+                Message = TEXT("Load the placed Landscape's components before updating it.");
+                bUpdatedAll = false;
+                continue;
+            }
+            CollectExternalPackages(Landscape);
+            FString Error;
+            if (!UpdateLandscapePlacement(Landscape, Data, Error))
+            {
+                Message = Error;
+                bUpdatedAll = false;
+                continue;
+            }
+            if (Placement.ToSave)
+            {
+                CollectExternalPackages(Landscape);
+                for (const auto& Target : Landscape->GetTargetLayers())
+                {
+                    if (Target.Value.LayerInfoObj) { Placement.ToSave->Add(Target.Value.LayerInfoObj->GetPackage()); }
+                }
+            }
+        }
+        GEditor->RedrawLevelEditingViewports();
+        return bUpdatedAll;
+    }
+    if (Placement.bUpdateOnly) { return true; }
+
+    FOptions Options;
+    Options.Directory = Placement.Directory;
+    Options.Destination = Placement.Destination;
+    IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+    for (int32 N = 2; Registry.HasAssets(FName(*Options.Destination), true); ++N)
+    {
+        Options.Destination = FString::Printf(TEXT("%s_%d"), *Placement.Destination, N);
+    }
+    Options.bLandscape = true;
+    if (!Run(Options, Message, &Placement)) { return false; }
+    if (Placement.ToSave)
+    {
+        TArray<FAssetData> Assets;
+        Registry.GetAssetsByPath(FName(*Options.Destination), Assets, true);
+        for (const FAssetData& Entry : Assets)
+        {
+            if (UPackage* Package = FindPackage(nullptr, *Entry.PackageName.ToString())) { Placement.ToSave->Add(Package); }
+        }
+    }
+    return true;
+}
+
+static AActor* BakeInstancesActor(ATopoTopoInstancesActor* Source)
+{
+    UWorld* World = Source->GetWorld();
+    ULevel* Level = Source->GetLevel();
+    const FTransform ActorTransform = Source->GetActorTransform();
+    TArray<UHierarchicalInstancedStaticMeshComponent*> Components;
+    Source->GetComponents(Components);
+    TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
+    for (const UHierarchicalInstancedStaticMeshComponent* Component : Components)
+    {
+        UStaticMesh* Mesh = Component->GetStaticMesh();
+        if (!Mesh || Component->GetInstanceCount() == 0) { continue; }
+        TArray<FTransform>& Transforms = ByMesh.FindOrAdd(Mesh);
+        const FTransform ToActor = Component->GetComponentTransform().GetRelativeTransform(ActorTransform);
+        for (int32 Index = 0; Index < Component->GetInstanceCount(); ++Index)
+        {
+            FTransform Transform;
+            if (Component->GetInstanceTransform(Index, Transform, false)) { Transforms.Add(Transform * ToActor); }
+        }
+    }
+    Level->Modify();
+    FActorSpawnParameters Spawn;
+    Spawn.ObjectFlags = RF_Transactional;
+    Spawn.OverrideLevel = Level;
+    AActor* Baked = World->SpawnActor<AActor>(Spawn);
+    if (!Baked) { return nullptr; }
+    USceneComponent* Root = NewObject<USceneComponent>(Baked, TEXT("Root"), RF_Transactional);
+    Baked->SetRootComponent(Root);
+    Baked->AddInstanceComponent(Root);
+    Root->SetMobility(EComponentMobility::Static);
+    Root->SetRelativeTransform(ActorTransform);
+    Root->RegisterComponent();
+    for (const auto& Pair : ByMesh) { AddInstances(Baked, Pair.Key, Pair.Key->GetName(), Pair.Value, false); }
+    Baked->SetFolderPath(Source->GetFolderPath());
+    Baked->Tags = Source->Tags; // Keep the placement identity so Place Terrain will not add the same output again.
+    const FString Label = Source->GetActorLabel();
+    if (!World->EditorDestroyActor(Source, true))
+    {
+        World->EditorDestroyActor(Baked, true);
+        return nullptr;
+    }
+    Baked->SetActorLabel(Label);
+    Baked->MarkPackageDirty();
+    return Baked;
+}
+
+static TArray<ATopoTopoInstancesActor*> SelectedInstances()
+{
+    TArray<ATopoTopoInstancesActor*> Actors;
+    if (GEditor && !GEditor->PlayWorld)
+    {
+        GEditor->GetSelectedActors()->GetSelectedObjects<ATopoTopoInstancesActor>(Actors);
+    }
+    return Actors;
+}
+
+static void BakeInstances(const TArray<ATopoTopoInstancesActor*>& Actors, bool bSave)
+{
+    if (Actors.IsEmpty())
+    {
+        UE_LOG(LogTopoTopoImport, Display, TEXT("No TopoTopo Instances actors to convert."));
+        return;
+    }
+    TSet<UPackage*> ToSave;
+    int32 Converted = 0;
+    {
+        const FScopedTransaction Transaction(LOCTEXT("BakeInstancesTransaction", "Convert to Plain Instanced Meshes"));
+        for (ATopoTopoInstancesActor* Actor : Actors)
+        {
+            UPackage* OldExternal = Actor->GetExternalPackage();
+            const FString Label = Actor->GetActorLabel();
+            const bool bSelected = Actor->IsSelected();
+            if (AActor* Baked = BakeInstancesActor(Actor))
+            {
+                ++Converted;
+                if (bSelected) { GEditor->SelectActor(Baked, true, false); }
+                if (UPackage* External = Baked->GetExternalPackage()) { ToSave.Add(External); }
+                if (OldExternal) { ToSave.Add(OldExternal); }
+                ToSave.Add(Baked->GetLevel()->GetOutermost());
+            }
+            else { UE_LOG(LogTopoTopoImport, Warning, TEXT("Could not convert %s to plain instanced meshes."), *Label); }
+        }
+    }
+    GEditor->NoteSelectionChange();
+    GEditor->RedrawLevelEditingViewports();
+    UE_LOG(LogTopoTopoImport, Display, TEXT("Converted %d TopoTopo Instances actor(s) to plain instanced meshes."), Converted);
+    if (!bSave || !Converted) { return; }
+    for (const UPackage* Package : ToSave)
+    {
+        if (FPackageName::IsTempPackage(Package->GetName()))
+        {
+            UE_LOG(LogTopoTopoImport, Warning, TEXT("Save the level before using TopoTopo.BakeInstances save."));
+            return;
+        }
+    }
+    if (!UEditorLoadingAndSavingUtils::SavePackages(ToSave.Array(), true))
+    {
+        UE_LOG(LogTopoTopoImport, Warning, TEXT("Could not save the converted instances. Save the level in the editor."));
+    }
 }
 
 static void OpenDialog()
@@ -418,30 +648,13 @@ class FTopoTopoPCGEditorModule : public IModuleInterface
 public:
     virtual void StartupModule() override
     {
-        UTopoTopoPackage::ImportLandscapeBundle.BindLambda([](const FString& Directory, const FString& Destination, TSet<UPackage*>* ToSave, FString& Message)
-        {
-            TopoTopoImport::FOptions Options;
-            Options.Directory = Directory;
-            Options.Destination = Destination;
-            Options.bLandscape = true;
-            if (!TopoTopoImport::Run(Options, Message)) { return false; }
-            if (ToSave)
-            {
-                TArray<FAssetData> Assets;
-                FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().GetAssetsByPath(FName(*Destination), Assets, true);
-                for (const FAssetData& Entry : Assets)
-                {
-                    if (UPackage* Package = FindPackage(nullptr, *Entry.PackageName.ToString())) { ToSave->Add(Package); }
-                }
-            }
-            return true;
-        });
+        UTopoTopoPackage::ImportLandscapeBundle.BindStatic(&TopoTopoImport::PlaceLandscape);
         UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FTopoTopoPCGEditorModule::RegisterMenus));
         Command = MakeUnique<FAutoConsoleCommand>(TEXT("TopoTopo.ImportScene"),
-            TEXT("TopoTopo.ImportScene \"absolute bundle directory\" /Game/TopoTopo/NewSet [landscape=0|1] [objects=0|1] [layers=0|1] [material=0|1] [lighting=0|1]. Imports into the current editor level, without saving."),
+            TEXT("TopoTopo.ImportScene \"absolute bundle directory\" /Game/TopoTopo/NewSet [landscape=0|1] [objects=0|1] [layers=0|1] [material=0|1|/Game/<path>] [layer_infos=/Game/<folder>] [lighting=0|1] [prefix=<Name>]. Imports into the current editor level, without saving."),
             FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
             {
-                if (Args.Num() < 2) { UE_LOG(LogTopoTopoImport, Error, TEXT("Usage: TopoTopo.ImportScene \"bundle directory\" /Game/TopoTopo/NewSet [landscape=1] [objects=1] [layers=1] [material=1] [lighting=1]")); return; }
+                if (Args.Num() < 2) { UE_LOG(LogTopoTopoImport, Error, TEXT("Usage: TopoTopo.ImportScene \"bundle directory\" /Game/TopoTopo/NewSet [landscape=0|1] [objects=0|1] [layers=0|1] [material=0|1|/Game/<path>] [layer_infos=/Game/<folder>] [lighting=0|1] [prefix=<Name>]")); return; }
                 TopoTopoImport::FOptions Options;
                 Options.Directory = Args[0];
                 Options.Destination = Args[1];
@@ -451,8 +664,14 @@ public:
                     else if (Args[I] == TEXT("landscape=0")) { Options.bLandscape = false; }
                     else if (Args[I] == TEXT("layers=0")) { Options.bLayers = false; }
                     else if (Args[I] == TEXT("layers=1")) { Options.bLayers = true; }
-                    else if (Args[I] == TEXT("material=0")) { Options.bMaterial = false; }
-                    else if (Args[I] == TEXT("material=1")) { Options.bMaterial = true; }
+                    else if (Args[I] == TEXT("material=0") || Args[I] == TEXT("material=1"))
+                    {
+                        Options.bMaterial = Args[I] == TEXT("material=1");
+                        Options.Material.Reset();
+                    }
+                    else if (Args[I].StartsWith(TEXT("material=")) && Args[I].Len() > 9) { Options.Material = Args[I].Mid(9); }
+                    else if (Args[I].StartsWith(TEXT("layer_infos=")) && Args[I].Len() > 12) { Options.LayerInfoFolder = Args[I].Mid(12); }
+                    else if (Args[I].StartsWith(TEXT("prefix=")) && Args[I].Len() > 7) { Options.Prefix = Args[I].Mid(7); }
                     else if (Args[I] == TEXT("objects=0")) { Options.bExpandedObjects = false; }
                     else if (Args[I] == TEXT("objects=1")) { Options.bExpandedObjects = true; }
                     else if (Args[I] == TEXT("lighting=0")) { Options.bLighting = false; }
@@ -462,18 +681,39 @@ public:
                 FString Message;
                 if (!TopoTopoImport::Run(Options, Message)) { UE_LOG(LogTopoTopoImport, Error, TEXT("%s"), *Message); }
             }));
+        BakeCommand = MakeUnique<FAutoConsoleCommand>(TEXT("TopoTopo.BakeInstances"),
+            TEXT("TopoTopo.BakeInstances [save] converts every TopoTopo Instances actor in the open level to plain instanced meshes. Use save to save the level."),
+            FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+            {
+                if (Args.Num() > 1 || (Args.Num() == 1 && Args[0] != TEXT("save")))
+                {
+                    UE_LOG(LogTopoTopoImport, Error, TEXT("Usage: TopoTopo.BakeInstances [save]"));
+                    return;
+                }
+                UWorld* World = GEditor && !GEditor->PlayWorld ? GEditor->GetEditorWorldContext().World() : nullptr;
+                if (!World)
+                {
+                    UE_LOG(LogTopoTopoImport, Warning, TEXT("Open an editor level outside Play/Simulate mode before converting instances."));
+                    return;
+                }
+                TArray<ATopoTopoInstancesActor*> Actors;
+                for (TActorIterator<ATopoTopoInstancesActor> It(World); It; ++It) { Actors.Add(*It); }
+                TopoTopoImport::BakeInstances(Actors, !Args.IsEmpty());
+            }));
     }
 
     virtual void ShutdownModule() override
     {
         UTopoTopoPackage::ImportLandscapeBundle.Unbind();
         Command.Reset();
+        BakeCommand.Reset();
         UToolMenus::UnRegisterStartupCallback(this);
         UToolMenus::UnregisterOwner(this);
     }
 
 private:
     TUniquePtr<FAutoConsoleCommand> Command;
+    TUniquePtr<FAutoConsoleCommand> BakeCommand;
     void RegisterMenus()
     {
         FToolMenuOwnerScoped Owner(this);
@@ -481,12 +721,67 @@ private:
         Menu->FindOrAddSection(TEXT("TopoTopo")).AddMenuEntry(TEXT("TopoTopoImportScene"),
             LOCTEXT("Menu", "Import TopoTopo scene"), LOCTEXT("Tip", "Import a TopoTopo bundle into the current level."),
             FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(&TopoTopoImport::OpenDialog)));
+        UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.ActorContextMenu"))->FindOrAddSection(TEXT("TopoTopo"))
+            .AddDynamicEntry(TEXT("TopoTopoInstancesActions"), FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+            {
+                if (TopoTopoImport::SelectedInstances().IsEmpty()) { return; }
+                Section.AddMenuEntry(TEXT("TopoTopoBakeInstances"), LOCTEXT("BakeInstances", "Convert to Plain Instanced Meshes"),
+                    LOCTEXT("BakeInstancesTip", "Convert the selected TopoTopo Instances actors to engine components. Converted actors no longer follow package cooks."),
+                    FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([]()
+                    {
+                        TopoTopoImport::BakeInstances(TopoTopoImport::SelectedInstances(), false);
+                    })));
+            }));
     }
 };
 
 IMPLEMENT_MODULE(FTopoTopoPCGEditorModule, TopoTopoPCGEditor)
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTopoTopoInstancesBakeTest, "TopoTopo.Editor.Instances.Bake",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTopoTopoInstancesBakeTest::RunTest(const FString& Parameters)
+{
+    const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("TopoTopoBakeTestWorld"));
+    UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, WorldName, GetTransientPackage());
+    if (!TestNotNull(TEXT("Test world"), World)) { return false; }
+    ON_SCOPE_EXIT { World->DestroyWorld(false); World->RemoveFromRoot(); };
+    UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if (!TestNotNull(TEXT("Engine mesh"), Mesh)) { return false; }
+    FActorSpawnParameters Spawn;
+    Spawn.ObjectFlags = RF_Transactional;
+    const FVector Location(123, 456, 789);
+    ATopoTopoInstancesActor* Source = World->SpawnActor<ATopoTopoInstancesActor>(Location, FRotator(0, 45, 0), Spawn);
+    if (!TestNotNull(TEXT("Source actor"), Source)) { return false; }
+    Source->SetActorLabel(TEXT("Test rocks"));
+    Source->SetFolderPath(TEXT("Scattered objects"));
+    Source->Instances = NewObject<UTopoTopoInstances>();
+    const FTransform Offset(FVector(80, 90, 100));
+    Source->Instances->Groups.Add({Mesh, {FTransform::Identity, Offset}});
+    Source->Rebuild();
+    const FTransform ActorTransform = Source->GetActorTransform();
+    AActor* Result = TopoTopoImport::BakeInstancesActor(Source);
+    if (!TestNotNull(TEXT("Baked actor"), Result)) { return false; }
+    TestFalse(TEXT("Source actor removed"), static_cast<bool>(TActorIterator<ATopoTopoInstancesActor>(World)));
+    TestTrue(TEXT("Actor is exactly the engine AActor class"), Result->GetClass() == AActor::StaticClass());
+    TestTrue(TEXT("Root is exactly the engine scene component class"), Result->GetRootComponent()->GetClass() == USceneComponent::StaticClass());
+    TestTrue(TEXT("Actor transform retained"), Result->GetActorTransform().Equals(ActorTransform));
+    TestEqual(TEXT("Label retained"), Result->GetActorLabel(), FString(TEXT("Test rocks")));
+    TestEqual(TEXT("Folder retained"), Result->GetFolderPath(), FName(TEXT("Scattered objects")));
+    TArray<UHierarchicalInstancedStaticMeshComponent*> Components;
+    Result->GetComponents(Components);
+    if (!TestEqual(TEXT("Baked mesh component count"), Components.Num(), 1)) { return false; }
+    TestTrue(TEXT("Component is exactly the engine HISM class"), Components[0]->GetClass() == UHierarchicalInstancedStaticMeshComponent::StaticClass());
+    TestTrue(TEXT("Baked mesh retained"), Components[0]->GetStaticMesh() == Mesh);
+    TestEqual(TEXT("Baked instance count"), Components[0]->GetInstanceCount(), 2);
+    FTransform Actual;
+    TestTrue(TEXT("Baked instance transform retained"), Components[0]->GetInstanceTransform(1, Actual, true) &&
+        Actual.Equals(Offset * ActorTransform));
+    if (!HasAnyErrors()) { AddInfo(TEXT("Bake preserved the actor and instance transforms using only engine classes.")); }
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTopoTopoLandscapeManifestCompatibilityTest,
     "TopoTopo.Editor.LandscapeManifestCompatibility",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -5,6 +5,7 @@
 #include "TopoTopoLandscapeLayers.h"
 
 class ALandscape;
+class UMaterialInterface;
 class UWorld;
 
 namespace TopoTopoImport
@@ -35,13 +36,26 @@ struct FLandscapeData
     TArray<FLandscapeTile> Tiles;
 };
 
+struct FLandscapeImportOptions
+{
+    UMaterialInterface* Material = nullptr;
+    FString LayerInfoFolder;
+    ALandscape* Previous = nullptr;
+    const FTransform* Transform = nullptr;
+};
+
 // Validate/decode everything before creating assets or touching a level. layers=0 bypasses the weight files.
 bool ReadLandscape(const FString& Directory, FLandscapeData& Out, FString& Error, bool bLayers = true,
     bool bDecodeHeightmap = true);
 
 // Shared by the scene command and the isolated editor acceptance test. Transient mode registers/saves no assets.
 ALandscape* ImportLandscape(UWorld* World, const FLandscapeData& Data, const FString& Destination,
-    bool bMaterial, bool bTransient, FString& Error);
+    bool bMaterial, bool bTransient, FString& Error, const FLandscapeImportOptions& Options = {});
+
+void TagLandscapePlacement(ALandscape* Landscape, const FLandscapeData& Data, const FString& Destination, FName Tag);
+FString FindLegacyLandscapeDestination(const ALandscape* Landscape, const FString& Directory, const FString& Base);
+bool TagLegacyLandscapePlacement(ALandscape* Landscape, const FString& Destination, FName Tag);
+bool UpdateLandscapePlacement(ALandscape*& Landscape, const FLandscapeData& Data, FString& Error);
 
 // Imports one glTF/GLB through Interchange into Folder. With PrototypeName, the static mesh is named after it and
 // stays at Folder/<PrototypeName>; materials and textures go to Folder/Materials and Folder/Textures.
@@ -50,5 +64,5 @@ bool ImportGLB(const FString& File, const FString& Folder, const FString& Protot
 
 // Sun (atmosphere sun light), sky atmosphere, real-time sky light and height fog, each only when the level has none of
 // that kind (the "lighting=1" import option). Returns how many actors were added.
-int32 AddPreviewLighting(UWorld* World, bool bTransient = false);
+int32 AddPreviewLighting(UWorld* World, bool bTransient = false, const FString& Prefix = TEXT("TopoTopo"));
 }

@@ -757,7 +757,36 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
             const FStep Step(*(*Steps)[S]->AsObject());
             if (Step.As == TEXT("landscape"))
             {
+                const TArray<FString> Files = Strings(O, TEXT("files"));
+                bool bStale = !Previous || Previous->Bundle != Step.File;
+                for (const FString& File : Files)
+                {
+                    const FString* Now = Hashes.Find(File);
+                    const FString* Was = Package->ImportedFiles.Find(File);
+                    bStale |= Now && (!Was || *Now != *Was);
+                }
+                FString Error;
+                const bool bHaveBundle = FPaths::FileExists(ProjectFile(Step.File));
+                if (bStale && bHaveBundle && !Package->UpdatePlacedLandscape(Output.Id, Step.File, Error))
+                {
+                    Output.State = TEXT("failed");
+                    Output.Errors.Add(Error);
+                    if (Previous) { Output.Bundle = Previous->Bundle; }
+                    for (const FString& File : Files)
+                    {
+                        if (const FString* Hash = Package->ImportedFiles.Find(File)) { Imported.Add(File, *Hash); }
+                    }
+                    continue;
+                }
                 Output.Bundle = Step.File;
+                for (const FString& File : Files)
+                {
+                    if (const FString* Hash = bHaveBundle ? Hashes.Find(File) : Package->ImportedFiles.Find(File))
+                    {
+                        Imported.Add(File, *Hash);
+                    }
+                }
+                bChanged |= bStale && bHaveBundle;
                 continue;
             }
             const TArray<FString> Files = Step.Files();

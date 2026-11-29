@@ -6,8 +6,19 @@
 #include "TopoTopoPackage.generated.h"
 
 class UAssetImportData;
+class UWorld;
 
-DECLARE_DELEGATE_RetVal_FourParams(bool, FTopoTopoPlaceLandscape, const FString&, const FString&, TSet<UPackage*>*, FString&);
+struct FTopoTopoLandscapePlacement
+{
+    UWorld* World = nullptr;
+    FString Directory;
+    FString Destination;
+    FName Tag;
+    bool bUpdateOnly = false;
+    TSet<UPackage*>* ToSave = nullptr;
+};
+
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FTopoTopoPlaceLandscape, const FTopoTopoLandscapePlacement&, FString&);
 
 UENUM()
 enum class ETopoTopoInstanceMode : uint8
@@ -131,12 +142,13 @@ public:
     UFUNCTION(CallInEditor, Category = "TopoTopo")
     void ShowCookReport();
 
-    /** Place the package's terrain outputs in the open level. */
+    /** Place or update the package's terrain outputs in the open level. */
     UFUNCTION(CallInEditor, Category = "TopoTopo")
     void PlaceTerrainInLevel();
 
     bool HasTerrain() const;
     void PlaceTerrain(bool bSave);
+    bool UpdatePlacedLandscape(const FString& OutputId, const FString& Bundle, FString& Error) const;
 
     /** Bound by the scene importer, which also handles landscape bundle placement. */
     static FTopoTopoPlaceLandscape ImportLandscapeBundle;
@@ -148,6 +160,8 @@ public:
     virtual void PostEditUndo() override;
 
 private:
+    FName PlacementTag(const FString& OutputId) const;
+    FString PlacementDestination(const FString& OutputId) const;
     /** Write the import options for the cook, and cook on the next tick. */
     void OptionsChanged();
     bool bCookPending = false;
