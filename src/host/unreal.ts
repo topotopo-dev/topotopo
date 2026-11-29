@@ -1,7 +1,7 @@
 // The Unreal flavour of the engine cook (src/host/cook.ts) and the Unreal plugin's commands (the plugin is
 // integrations/unreal/TopoTopo, the contract integrations/unreal/PROTOCOL.md):
 //   topotopo cook <.topo | package folder | folder>... --for unreal [options]   cook packages inside Content/ (cook-command.ts)
-//   topotopo unreal setup <project> [--no-enable]                               install the plugin into a project
+//   topotopo unreal setup <project> [--no-enable] [--editor-only]               install the plugin into a project
 //   topotopo unreal status <project> [--strict] [--json]                        what is current, for people and CI
 // A package lives in the project's Content/ (or a plugin's); what a level uses are the .uasset files the plugin makes, and
 // those are what a repository commits. So the cooked files are the plugin's intermediate files, kept out of Content/ under
@@ -10,7 +10,8 @@
 //   mesh           <id>.glb, one static mesh; _lod<n> pieces go to <id>_lod<n>.glb (its LODs), sockets to <id>.sockets.json;
 //                  -convcolonly / -colonly pieces are renamed UCX_<mesh>_<nn>, its convex collision
 //   instances      one GLB per packed source in <id>_meshes/, the rows as <id>.instances.csv (Unreal centimetres, the
-//                  PCG columns), plus <id>.glb when it also has plain meshes; with instancing expand one GLB
+//                  PCG columns), plus <id>.glb when it also has plain meshes; with instancing expand one GLB.
+//                  An empty instances output writes the CSV header and a meshes sidecar with no meshes.
 //   points         <id>.points.csv (the PCG columns)
 //   textures       one PNG per image
 //   terrain        the unreal_landscape bundle of src/io/unreal.ts, which the plugin places in a level if it fits
@@ -32,12 +33,12 @@ import { sceneEmpties } from '../core/scene.ts';
 import { m4fromQuat } from '../core/math.ts';
 import { exportGeometryAsync } from '../io/export.ts';
 import { exportFilesAsync } from '../io/files.ts';
-import { exportCSV, instanceMeshesJSON, unrealRotator } from '../io/points.ts';
+import { exportCSV, instanceMeshesJSON, instancePoints, unrealRotator } from '../io/points.ts';
 import { exportSource } from '../io/source.ts';
 import { resolvedExportOptions } from '../io/targets.ts';
 import { texturesExport } from '../io/textures.ts';
 import { baseOf, packedSourceNames } from '../io/common.ts';
-import type { ExportOptions } from '../io/common.ts';
+import type { GltfExportOptions } from '../io/gltf.ts';
 import { manifestAt, program, writeAtomic } from '../package.ts';
 import { unrealSees } from '../engines.ts';
 import { setInstall } from '../config.ts';
@@ -82,8 +83,8 @@ const HIDDEN_FOLDERS = ['graphs', 'assets', 'inputs', 'exports', 'versions', 'pa
 export const REIMPORT_INI = 'Config/DefaultEditorPerProjectUserSettings.ini';
 const REIMPORT_SECTION = '[/Script/UnrealEd.EditorLoadingSavingSettings]';
 const DEFAULT_WILDCARD = 'Localization/*';
-/** What a project's .gitignore gets: a cook's files being written, its lock, and the cooked files. */
-export const GITIGNORE_LINES = ['*.topotopo-part', '**/.topotopo/cook.lock', `${COOKED_DIR}/`];
+/** What a project's .gitignore gets: cook intermediates and the exports derived from packages. */
+export const GITIGNORE_LINES = ['*.topotopo-part', '**/.topotopo/cook.lock', `${COOKED_DIR}/`, '/Content/**/exports/'];
 
 const posix = (p: string) => p.split(path.sep).join('/');
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -369,10 +370,10 @@ export function unrealFlavour(project: string): Flavour {
         return { files: bundle.files.map((f) => ({ name: f.path.replace(/^bundle\//, ''), bytes: f.bytes })), warnings };
       }
       const glb = async (g: Geometry, instancing: 'packed' | 'expand'): Promise<Uint8Array> => {
-        const opts: ExportOptions = {
+        const opts: GltfExportOptions = {
           upAxis: 'y', scale: 1, splitByName: true, custom: false, materials: true, vertexColors: false, materialColorWins: true, compress: 'none', quantize: false, tangents: 'auto',
-          instancing, instanceColors: false, deflate, readFile, warn, source: sourceFor('glb'),
-        } as ExportOptions;
+          instancing, instanceColors: false, deflate, readFile, warn, source: sourceFor('glb'), sourceAsString: true,
+        };
         const bytes = await exportGeometryAsync(g, 'glb', opts);
         const required: string[] = glbJson(bytes)?.extensionsRequired ?? [];
         const unread = required.filter((e) => !UNREAL_GLTF_EXTENSIONS.includes(e));
@@ -391,13 +392,15 @@ export function unrealFlavour(project: string): Flavour {
         files.push({ name: `${x.id}.points.csv`, bytes: new TextEncoder().encode(exportCSV(geo, { pcg: true, scale: 100, warn })) });
         return { files, warnings };
       }
-      if (geo.hasPacked() && x.options.instancing === 'packed') {
+      const emptyInstances = x.kind === 'instances' && !geo.numPrims;
+      if (emptyInstances || (geo.hasPacked() && x.options.instancing === 'packed')) {
+        const instances = emptyInstances ? instancePoints(geo).pts : geo;
         const stream = `${x.id}.instances.csv`, meshDir = `${x.id}_meshes`;
-        files.push({ name: stream, bytes: new TextEncoder().encode(exportCSV(geo, { pcg: true, scale: 100, warn })) });
-        files.push({ name: `${x.id}.instances.meshes.json`, bytes: new TextEncoder().encode(instanceMeshesJSON(geo, { meshDir, stream, source: sourceFor('csv') })) });
-        const names = packedSourceNames(geo);
-        for (let s = 0; s < geo.packedSources.length; s++) files.push({ name: `${meshDir}/${names[s]}.glb`, bytes: await glb(flattenSource(geo.packedSources[s]), 'expand') });
-        const plain = stripPacked(geo);
+        files.push({ name: stream, bytes: new TextEncoder().encode(exportCSV(instances, { pcg: true, scale: 100, warn })) });
+        files.push({ name: `${x.id}.instances.meshes.json`, bytes: new TextEncoder().encode(instanceMeshesJSON(instances, { meshDir, stream, source: sourceFor('csv') })) });
+        const names = packedSourceNames(instances);
+        for (let s = 0; s < instances.packedSources.length; s++) files.push({ name: `${meshDir}/${names[s]}.glb`, bytes: await glb(flattenSource(instances.packedSources[s]), 'expand') });
+        const plain = stripPacked(instances);
         if (plain.numPrims) await addMesh(plain, 'expand');
         return { files, warnings };
       }
@@ -644,7 +647,7 @@ export function enableInUproject(text: string, name: string, platforms?: string[
 }
 
 /** Update the plugin list and drop references to the old TopoTopo folders setup removes. */
-function updateUproject(text: string, name: string | undefined, platforms: string[] | undefined, retired: string[]): { text: string | null; enabled: boolean } {
+function updateUproject(text: string, name: string | undefined, platforms: string[] | undefined, retired: string[], editorOnly = false): { text: string | null; enabled: boolean } {
   let raw: any;
   try { raw = JSON.parse(text.replace(/^﻿/, '')); } catch (e: any) { throw new SetupError(`the .uproject is no JSON: ${e.message}`); }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SetupError('the .uproject is no JSON object');
@@ -657,9 +660,13 @@ function updateUproject(text: string, name: string | undefined, platforms: strin
     const have = next.find((p) => key(p) === name.toLowerCase());
     // Match the descriptor's platforms to avoid a startup warning in Unreal 5.8.
     const samePlatforms = !platforms || JSON.stringify(have?.SupportedTargetPlatforms) === JSON.stringify(platforms);
-    if (have?.Enabled !== true || !samePlatforms) {
-      if (have) { have.Enabled = true; if (platforms) have.SupportedTargetPlatforms = platforms; }
-      else next.push({ Name: name, Enabled: true, ...(platforms ? { SupportedTargetPlatforms: platforms } : {}) });
+    const sameTargets = !editorOnly || JSON.stringify(have?.TargetAllowList) === '["Editor"]';
+    if (have?.Enabled !== true || !samePlatforms || !sameTargets) {
+      const entry = have ?? { Name: name };
+      entry.Enabled = true;
+      if (platforms) entry.SupportedTargetPlatforms = platforms;
+      if (editorOnly) entry.TargetAllowList = ['Editor'];
+      if (!have) next.push(entry);
       enabled = true;
     }
   }
@@ -689,6 +696,8 @@ function isLegacyInstall(folder: string, name: string): boolean {
 export interface UnrealSetupOptions {
   /** enable the plugin in the .uproject (default true) */
   enable?: boolean;
+  /** enable the plugin only for the Editor target */
+  editorOnly?: boolean;
   /** the plugin to copy (default: the one this TopoTopo carries) */
   plugin?: string;
   /** what the install record names (default: this node and this CLI) */
@@ -715,7 +724,7 @@ export function unrealSetup(project: string, o: UnrealSetupOptions = {}): string
   }
   const enable = o.enable !== false;
   const projectUpdate = enable || retired.length
-    ? updateUproject(fs.readFileSync(uproject, 'utf8'), enable ? PLUGIN_NAME : undefined, pluginPlatforms(descriptor), retired)
+    ? updateUproject(fs.readFileSync(uproject, 'utf8'), enable ? PLUGIN_NAME : undefined, pluginPlatforms(descriptor), retired, o.editorOnly)
     : null;
   const n = copyPlugin(source, path.join(plugins, PLUGIN_NAME));
   said.push(`copied the plugin (${n} files) into Plugins/${PLUGIN_NAME}/`);
@@ -751,9 +760,9 @@ export async function unrealCommand(argv: string[], io: Io): Promise<number> {
   const [sub, ...rest] = argv;
   try {
     if (sub === 'setup') {
-      const { set, rest: pos } = parseArgs(rest, [], ['--no-enable'], usage);
+      const { set, rest: pos } = parseArgs(rest, [], ['--no-enable', '--editor-only'], usage);
       if (pos.length !== 1) throw new SetupError(`unreal setup needs the Unreal project folder\n${usage()}`);
-      for (const l of unrealSetup(pos[0], { enable: !set.has('--no-enable') })) io.out(l);
+      for (const l of unrealSetup(pos[0], { enable: !set.has('--no-enable'), editorOnly: set.has('--editor-only') })) io.out(l);
       return 0;
     }
     if (sub === 'status') {

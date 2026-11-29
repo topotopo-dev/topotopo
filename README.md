@@ -511,8 +511,9 @@ output and node, frame and fps, every var after overrides, the seeds the graph s
 TopoTopo version; the options are every one the format reads, the defaults included, so a later default change does not
 change what a record replays. Heightmaps (`png16`, `r16`) keep it in their `.json` sidecar, instance rows in `<name>.meshes.json`
 and the Unreal Landscape bundle in `landscape.json`; every other export writes `<file>.source.json` next to the file (a
-`textures` folder gets `source.json` inside it), and glTF also carries it in `asset.extras.source`. The same graph,
-values and options give the same bytes, so the manifest is enough to make the export again: pass its output
+`textures` folder gets `source.json` inside it), and glTF also carries it as an object in `asset.extras.source`. GLBs
+cooked for Unreal store that field as a canonical JSON string for Interchange. The same graph, values and options
+give the same bytes, so the manifest is enough to make the export again: pass its output
 (`--output`) or node (`--node`), `--frame`, `--fps`, one `--var name=<value as JSON>` per var, `--format` and every
 option as its flag (`--up-axis z`, `--custom-attribs` / `--no-custom-attribs`, `--layers a,b`; help topic `export`).
 
@@ -535,7 +536,7 @@ Only what changed cooks and imports again, assets update where they are, and a f
 The `.uasset` files and the record `<package>/.topotopo/unreal.json` are committed; cooked files stay in `Saved/TopoTopo/`.
 
 ```text
-topotopo unreal setup <unreal project folder or .uproject> [--no-enable]
+topotopo unreal setup <unreal project folder or .uproject> [--no-enable] [--editor-only]
 topotopo unreal status <unreal project folder or .uproject> [--strict] [--json]
 topotopo cook <.topo | package folder | folder>... --for unreal [--into </Game/folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
 ```

@@ -29,9 +29,9 @@ import { Engine } from '../graph/engine.ts';
 import type { Issue } from '../graph/engine.ts';
 import type { Kind } from '../graph/outputs.ts';
 import type { GraphSpec } from '../graph/types.ts';
-import { packagesNamedIn, packagesUsed } from '../graph/packages.ts';
+import { packagesNamedIn, packagesUsed, upstreamOf } from '../graph/packages.ts';
 import type { Geometry } from '../core/geometry.ts';
-import { kindMismatch, outputKind, publishedKind } from '../io/kinds.ts';
+import { emptyPinnedKind, kindMismatch, outputKind, publishedKind } from '../io/kinds.ts';
 import { packedSourceNames } from '../io/common.ts';
 import { PackageUses, contentSha, loadPackage, packageOutputs } from '../packages/registry.ts';
 import type { InvalidOutput, PackageOutput } from '../packages/registry.ts';
@@ -728,15 +728,21 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
             if (signal.aborted || r.stopped) errors = [issue(`the cook timed out after ${job.timeout} s`, 'raise the timeout (cook_timeout in the editor settings, --timeout)', r.stopped ?? '')];
             else if (!r.ok || !r.geo) errors = r.errors.length ? issues(r.errors) : [issue('it cooks to no geometry')];
             else {
-              const info = outputKind(r.geo), kind = publishedKind(info);
-              const warnings = r.warnings.map((w) => `[${w.node}] ${w.message}`);
+              const info = outputKind(r.geo), empty = emptyPinnedKind(x.kind, info);
+              const kind = empty ?? publishedKind(info);
+              const nodeWarnings = r.warnings.map((w) => `[${w.node}] ${w.message}`);
               const pinned = x.kind ? kindMismatch(x.kind, info) : null;
-              if (pinned) warnings.push(pinned);
+              const warnings = empty ? [[pinned, ...nodeWarnings].join('. ')] : nodeWarnings;
+              if (pinned && !empty) warnings.push(pinned);
               if (!kind) errors = [issue('it cooks to nothing: no polygons, curves, points, instances, heightfields, images, materials or volumes')];
               else {
                 cooked = { geo: r.geo, kind, warnings };
                 if (!flavour.skipKind(kind)) {
-                  written = await flavour.write(r.geo, { id: x.id, output: x, kind, options, packageName: pkgName, packages: packagesUsed(e, spec, e.root), host: e.host });
+                  const nodes = Object.fromEntries(upstreamOf(spec, x.node).map((n) => [n, spec.nodes[n]]));
+                  const packages = packagesUsed(e, { ...spec, nodes }, e.root);
+                  // The cook's own package is already named in the source. Its working hash covers unrelated graphs.
+                  delete packages[`${pkgName}@working`];
+                  written = await flavour.write(r.geo, { id: x.id, output: x, kind, options, packageName: pkgName, packages, host: e.host });
                 }
               }
             }

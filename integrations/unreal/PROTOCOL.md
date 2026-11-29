@@ -18,7 +18,7 @@ user's config (`~/.topotopo/config.json`, or the file `TOPOTOPO_CONFIG` names), 
 ```text
 topotopo cook <.topo | package folder | folder>... --for unreal [--into </Game/folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
 topotopo cook --jobs <jobs.json> [--force] [--no-cache] [--progress json]
-topotopo unreal setup <unreal project folder or .uproject> [--no-enable]
+topotopo unreal setup <unreal project folder or .uproject> [--no-enable] [--editor-only]
 topotopo unreal status <unreal project folder or .uproject> [--strict] [--json]
 ```
 
@@ -64,9 +64,8 @@ The GLB is y up, in metres, with materials and embedded images, and uncompressed
 Interchange does not read fails that output and writes nothing. Prims named `<x>-convcolonly` or `<x>-colonly` are renamed
 `UCX_<mesh>_<nn>`, numbered in order, where `<mesh>` is the first other prim name (or the output id, which unnamed prims
 then take): Interchange makes them the mesh's convex collision. A `-colonly` piece adds a warning, since it becomes convex.
-Interchange logs `Json Value of type 'Object' used as a 'String'` once per GLB, because it keeps `asset.extras` as strings
-and the GLB's `asset.extras.source` is an object; the import is not affected, and the cook reads that block to know its
-files, so it stays. The CSVs have the PCG columns in Unreal axes and centimetres:
+GLBs cooked for Unreal store the source block in `asset.extras.source` as a canonical JSON string for Interchange.
+The cook reads the block to identify the package that owns the GLB. The CSVs have the PCG columns in Unreal axes and centimetres:
 X = x, Y = z, Z = y, with rotation as a rotator. Sockets use the same axes:
 
 ```json
@@ -133,7 +132,8 @@ The `.topo` is the source file of its package asset, so Auto Reimport reimports 
 folders from Auto Reimport, so the plugin watches `Content/` itself: a change under a package's `graphs/`, `assets/` or `inputs/`
 waits 0.5 s for quiet, then cooks that package in the background; a change in `topotopo-packages/` or the workspace file does so
 for every package. When the cook ends, its steps run once no Play session, dialog, save, other import or open transaction is in
-the way. The same runs for every package at startup. One cook runs at a time: Recook, Reimport or a changed import option ends a
-background cook (that package cooks again later) instead of waiting for it, and a cook that runs past Cook Timeout and 30 s is
-ended by the plugin. A changed import option cooks on the next tick, outside the property edit's undo step, and undoing it
-writes the option back to `<id>.topo.import`.
+the way. The same runs for every package at startup. In an interactive editor, Recook, an import option change and a
+`.topo` import or reimport run in the background like Live Cook, with a Cancel button in the notification. A cook a person
+starts takes priority over queued Live Cook changes. Changes made while a cook runs stay queued and cook after it.
+Cancel ends the cook process and keeps the last good assets. `TopoTopo.CookAll` and unattended editors cook synchronously.
+Undoing an import option writes it back to `<id>.topo.import`.

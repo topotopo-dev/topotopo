@@ -1209,8 +1209,8 @@ its own copy of each, and of the packages those use, flat: packages/<owner>/<nam
 packages/lock.json (each copy's hash, where it came from, its own uses). The copies are committed with the package,
 so it cooks anywhere without the libraries, and what it uses never changes by itself; a copy edited by hand is warned
 about, and the warning goes once the copy is restored. init writes a .gitattributes that keeps versions/ and packages/
-byte for byte, and a .gitignore for packages/.cache.json (the hashes of the copies' files, kept between runs) and
-packages/.lock (held while a command, the viewer or an MCP server writes the manifest and the lock).
+byte for byte, and a new package's .gitignore covers exports/ (files the graph can make again), packages/.cache.json
+(the hashes of the copies' files, kept between runs) and packages/.lock (held while package commands write).
 IN A WORKSPACE (a folder tree with a .topows file; CLI: topotopo workspace init): its packages share one copy
 of each package version, in topotopo-packages/ beside that file, whose "uses" names the version the whole workspace uses.
 A first use in any of its packages adds the package there; Update compares every place every package uses it and
@@ -1371,7 +1371,10 @@ A graph naming a package it does not use, an unavailable copy or an edited copy 
 The GLB: TopoTopo's glTF defaults (y up, metres, materials with embedded images, no compression or quantization),
 node names as authored (sockets from scene_null, _lod0/_lod1 pieces, Godot's -col/-colonly suffixes), packed instances
 as EXT_mesh_gpu_instancing (MultiMeshInstance3D in Godot; the instances' Cd as _COLOR), every required extension one
-Godot 4.7 reads, the source block in asset.extras.source with "package". No .source.json beside it.
+Godot 4.7 reads, the source block as an object in asset.extras.source with "package". No .source.json beside it.
+GLBs cooked for Unreal store that field as a canonical JSON string for Interchange.
+The source block tracks the output's nodes and vars, so unrelated graph edits and export targets leave its files
+unchanged. An output pinned as instances or points with nothing scattered cooks as an empty GLB with a warning.
 
 OPTIONS come from <id>.topo.import [params] (the Import dock), and the flags override them:
   outputs/folder "outputs" (relative to the package, or res://…)        --into <folder>
@@ -1420,6 +1423,8 @@ WHAT EACH KIND BECOMES (a report's outputs carry the steps as "import"):
   scene       with a heightfield as terrain, else as mesh and instances
   curves, material, volume   not imported yet: listed as skipped, with why
 Axes: Unreal X = x, Y = z, Z = y, in centimetres, for meshes (Interchange converts the GLB), rows and sockets.
+GLBs cooked for Unreal store the source block in asset.extras.source as a canonical JSON string for Interchange.
+An output pinned as instances or points with nothing scattered writes an empty stream, so reimport clears its rows.
 
 OPTIONS come from <id>.topo.import [params] (the package asset's Import Options), and the flags override them:
   outputs/folder "outputs" (relative to the package, or /Game/...)      --into </Game/folder>
@@ -1432,7 +1437,7 @@ inputs/ or topotopo-packages/ (the viewer, an agent over MCP, by hand), and what
 background and imports when the editor is free (Editor Preferences > Plugins > TopoTopo > Live Cook). Import, Reimport, Recook and
 import-option changes also cook in the background in the interactive editor. The notification shows progress and has a Cancel button.
 Recook ignores the record and cache. Only outputs whose deps changed cook, and only steps whose files' hashes changed import unless
-forced. Assets, materials and embedded textures update in place. Changed terrain bundles refresh their placed Landscapes in the open map,
+forced; an unrelated slider or a viewer export target leaves an output's files unchanged. Assets, materials and embedded textures update in place. Changed terrain bundles refresh their placed Landscapes in the open map,
 and instance actors rebuild from their imported rows; no rows clears the instance actor. A failed output keeps its last good assets,
 with the error on the package asset and in Message Log > TopoTopo. Unpublished outputs leave assets listed as orphans. The package's
 right-click menu also opens the live viewer, the cook report, or places terrain in the level.
@@ -1455,6 +1460,7 @@ SHARED FOLDERS: each package needs output folders of its own; a file another pac
 folder whose outputs would make two assets of one name fails the second.
 AUTO REIMPORT skips folders named graphs, assets, inputs, exports, versions, packages, attachments, .topotopo or topotopo-packages
 anywhere under Content/ (the exclusions setup writes): a folder of yours with such a name is imported by hand.
+Setup also adds a project .gitignore rule for exports/ folders at any depth under Content/.
 CI: topotopo unreal status <project> --strict exits 1 when a package is stale, failed or never cooked or Auto Reimport still sees its folders.
 OFFSCREEN: Build the Editor target first, then use UnrealEditor-Cmd.exe <project>.uproject <map> -unattended -nosplash -RenderOffscreen -ExecCmds="TopoTopo.CookAll,TopoTopo.PlaceTerrain <package> save,QUIT_EDITOR"
 Use QUIT_EDITOR to exit and -ExecCmds="py <file>" for Python. Edit the graph's vars block to change the result before the next launch.
@@ -1779,7 +1785,8 @@ SOURCE: every export (export tool, export targets and the viewer's Export and Do
   version), engine_sha256 (SHA-256 of the engine's own code: its src/ or dist/ tree, kernels, fonts and package.json)}. png16 / r16 carry it in their .json sidecar, csv / points.json
   instance rows in <name>.meshes.json, unreal_landscape in landscape.json; every other export writes <file>.source.json
   next to the file ({format:"topotopo-export-source", version, files, source}; a textures folder: source.json inside
-  it), and glb / gltf also carry it in asset.extras.source. Nothing in it depends on the time or the machine: the same
+  it), and glb / gltf also carry it as an object in asset.extras.source. GLBs cooked for Unreal store that field as a
+  canonical JSON string for Interchange. Nothing in it depends on the time or the machine: the same
   graph, values and options give the same bytes, and a later version changing a default does not change what the
   record replays. Replay on the command line: topotopo <graph>.json --output <output> (or --node <node>) --frame <frame>
   --fps <fps>, one --follow <package> per followed package, one --var <name>=<value as JSON> per var, --format <format>, every option as its flag (up_axis "z" →

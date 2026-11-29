@@ -8,12 +8,16 @@ Install Node.js 22.18 or newer, TopoTopo (`npm install -g topotopo`) and the Vis
 Close the editor and run:
 
 ```text
-topotopo unreal setup <project folder or .uproject>
+topotopo unreal setup <unreal project folder or .uproject> [--no-enable] [--editor-only]
 ```
 
 Setup copies the plugin source to `Plugins/TopoTopo/`, enables it for Win64, and configures Auto Reimport and `.gitignore`.
 It removes earlier plugin installs made by TopoTopo and their project entries. Open the project and let Unreal build the
 plugin when prompted. PCG and Interchange are plugin dependencies. Run setup again after updating TopoTopo.
+Add `--editor-only` to enable the plugin only for the Editor target and leave it out of game builds. Convert placed
+TopoTopo Instances actors first with `TopoTopo.BakeInstances` or **Convert to Plain Instanced Meshes** on the actor.
+Setup without the flag preserves an existing target allow list. The project's `.gitignore` covers each package's
+`exports/` folder under `Content/`.
 
 ## Import a `.topo` package
 
@@ -35,7 +39,9 @@ In a PCG graph, use **Load Data Asset** to load an imported `<id>_Points` asset.
 Auto Reimport tracks changes to `.topo`. **Editor Preferences > Plugins > TopoTopo > Live Cook** also tracks graphs,
 inputs and assets while the editor is open. Import, **Reimport**, **Recook**, and import-option changes cook in the
 background. The cook notification shows progress and lets you cancel. **Recook** ignores the cook record and cache.
-Unreal imports the results, including updated materials and embedded textures, when the editor is free. A failed or
+Unreal imports the results, including updated materials and embedded textures, when the editor is free. Only import steps whose files change
+re-import: changing an unrelated slider or a viewer export target leaves the other outputs' files as they were.
+An empty output pinned as instances or points re-imports an empty stream to clear its previous rows. A failed or
 cancelled cook keeps its last good assets and reports the outcome on the package and in the TopoTopo Message Log.
 
 Edit **Output Folder**, **Per Output Folders**, **Skip Outputs** and **Instance Mode** on the package asset. Commit the

@@ -346,8 +346,8 @@ function addLines(file: string, lines: string[]) {
 }
 
 /** A package's .gitignore and .gitattributes, made or completed. */
-export function packageRepoFiles(dir: string) {
-  addLines(path.join(dir, '.gitignore'), IGNORED);
+export function packageRepoFiles(dir: string, newPackage = true) {
+  addLines(path.join(dir, '.gitignore'), newPackage ? ['exports/', ...IGNORED] : IGNORED);
   addLines(path.join(dir, '.gitattributes'), ATTRIBUTES);
 }
 
@@ -392,7 +392,7 @@ export function initPackage(dir: string, o: { name?: string; title?: string; mai
     if (m.name) throw new Error(`package ${at.id} publishes as ${m.name} already: a package keeps its name (to publish it under another name, change "name" in ${at.file} yourself)`);
     m.name = o.name;
     writeManifest(abs, m);
-    packageRepoFiles(abs);
+    packageRepoFiles(abs, false);
     return { dir: abs, id: at.id, manifest: m, said: `package ${at.id} → ${abs} publishes as ${m.name} now` };
   }
   const old = oldManifest(abs);

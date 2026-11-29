@@ -29,21 +29,25 @@
 //   engine_sha256  SHA-256 of the engine's own code that wrote it (src/host/engine-code.ts: its src/ or dist/ tree,
 //                  kernels, fonts and package.json), as a source checkout keeps one version through many changes;
 //                  the Node host records it, and an export is never kept as unchanged without it
+// Engine cooks omit graph_sha256 and scope vars, seeds and package references to the output. The working package
+// is named by package without its whole-package hash. An edit to another output or an export target should leave
+// this output's bytes alone. The cook record still tracks the graph file.
 // Formats that write a sidecar or manifest carry the block there (png16 / r16: <name>.json; csv / points.json instance
 // rows: <name>.meshes.json; unreal_landscape: its landscape.json); every other export gets <file>.source.json next to
-// it (textures, a folder: source.json inside it), and glb / gltf also carry it in asset.extras.source. Nothing in the
-// block depends on the time or the machine: the same graph and values give the same bytes. Pure: no file system.
+// it (textures, a folder: source.json inside it), and glb / gltf also carry it in asset.extras.source. Unreal cooks
+// store that GLB field as a canonical JSON string for Interchange. Nothing in the block depends on the time or the
+// machine: the same graph and values give the same bytes. Pure: no file system.
 import { isGraph } from '../graph/types.ts';
 import type { GraphSpec } from '../graph/types.ts';
 import { norm } from '../graph/params.ts';
-import { varsRead } from '../graph/packages.ts';
+import { upstreamOf, varsRead } from '../graph/packages.ts';
 import { sha256Hex } from '../core/sha256.ts';
 import { pickVars } from '../core/usercode.ts';
 import { dirOf } from './common.ts';
 
 export interface ExportSource {
   graph: string;
-  graph_sha256: string;
+  graph_sha256?: string;
   nodes_sha256: string;
   /** the package files the cook may read (absent for a graph in no package) */
   files_sha256?: string;
@@ -115,11 +119,12 @@ export function graphSha256(spec: GraphSpec): string {
 
 
 /** The seed params a graph sets (param names compared as the engine does), by node path, keys sorted. */
-export function graphSeeds(spec: GraphSpec): Record<string, unknown> {
+export function graphSeeds(spec: GraphSpec, node?: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  const walk = (g: GraphSpec, prefix: string, depth: number) => {
+  const walk = (g: GraphSpec, prefix: string, depth: number, names = Object.keys(g.nodes ?? {})) => {
     if (depth > 64) return;
-    for (const [name, node] of Object.entries(g.nodes ?? {})) {
+    for (const name of names) {
+      const node = g.nodes[name];
       if (!node || typeof node !== 'object' || !node.params || typeof node.params !== 'object') continue;
       for (const [k, v] of Object.entries(node.params)) {
         if (norm(k) === 'seed') out[prefix + name] = v;
@@ -127,7 +132,7 @@ export function graphSeeds(spec: GraphSpec): Record<string, unknown> {
       }
     }
   };
-  walk(spec, '', 0);
+  walk(spec, '', 0, node === undefined ? undefined : upstreamOf(spec, node));
   return sorted(out);
 }
 
@@ -138,17 +143,18 @@ const followedIn = (packages: Record<string, string> | undefined) =>
 /** The source block of an export. */
 export function exportSource(i: SourceInput): ExportSource {
   const spec = i.spec;
+  const vars = spec.vars ?? {};
   return {
     graph: i.graph,
-    graph_sha256: sha256Hex(canonicalJSON(spec)),
+    ...(i.package ? {} : { graph_sha256: graphSha256(spec) }),
     nodes_sha256: nodesSha256(spec, i.node),
     ...(i.files ? { files_sha256: i.files } : {}),
     output: i.output ?? null,
     node: i.node,
     frame: i.frame ?? 1,
     fps: i.fps ?? 24,
-    vars: sorted(spec.vars ?? {}),
-    seeds: graphSeeds(spec),
+    vars: sorted(i.package ? pickVars(vars, varsRead(spec, i.node)) : vars),
+    seeds: graphSeeds(spec, i.package ? i.node : undefined),
     ...(i.packages && Object.keys(i.packages).length ? { packages: sorted(i.packages) } : {}),
     ...(followedIn(i.packages).length ? { followed: followedIn(i.packages) } : {}),
     export: { format: i.format, options: sorted(i.options ?? {}) },
