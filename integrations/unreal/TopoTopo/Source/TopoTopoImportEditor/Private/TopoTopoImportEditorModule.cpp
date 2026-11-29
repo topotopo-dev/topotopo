@@ -90,7 +90,7 @@ namespace
     void OnContentChanged(const TArray<FFileChangeData>& Changes)
     {
         if (!LiveCookIsOn()) { return; }
-        bool bEveryPackage = false;
+        TSet<FString> SharedFiles;
         for (const FFileChangeData& Change : Changes)
         {
             FString File = FPaths::ConvertRelativePathToFull(Change.Filename);
@@ -99,15 +99,19 @@ namespace
             // a workspace's shared packages feed every package of it; the cook of one that did not change is quick
             if (File.Contains(TEXT("/topotopo-packages/")) || File.EndsWith(TEXT("topotopo-workspace.json")))
             {
-                bEveryPackage = true;
+                SharedFiles.Add(File);
                 continue;
             }
             const FString Topo = PackageOfWorkingFile(File);
-            if (!Topo.IsEmpty()) { TopoTopo::CookLater(Topo); }
+            if (!Topo.IsEmpty()) { TopoTopo::CookLater(Topo, File); }
         }
-        if (bEveryPackage)
+        if (!SharedFiles.IsEmpty())
         {
-            for (const UTopoTopoPackage* Package : TopoTopo::AllPackages()) { TopoTopo::CookLater(Package->SourceFile()); }
+            for (const UTopoTopoPackage* Package : TopoTopo::AllPackages())
+            {
+                const FString Topo = Package->SourceFile();
+                for (const FString& File : SharedFiles) { TopoTopo::CookLater(Topo, File); }
+            }
         }
     }
 
@@ -224,7 +228,8 @@ namespace
         {
             UTopoTopoPackage* Package = Packages[I].Get();
             const bool bImported = I >= NumExisting;
-            const TopoTopo::FCookResult Result = TopoTopo::CookNow(Package, bForce);
+            const TopoTopo::FCookResult Result = TopoTopo::CookSynchronously(Package, bForce,
+                bImported ? TopoTopo::ECookReason::FirstImport : TopoTopo::ECookReason::CookAll);
             const TopoTopo::ECookState State = TopoTopo::ReportCommandCook(Package, Result, bImported);
             if (State == TopoTopo::ECookState::Failed) { ++Failed; }
             else if (bImported) { ++NumImported; }
@@ -294,7 +299,7 @@ namespace
                     for (UTopoTopoPackage* Package : Context->LoadSelectedObjects<UTopoTopoPackage>()) { (Package->*Action)(); }
                 })));
             };
-            Add(TEXT("TopoTopoRecook"), LOCTEXT("Recook", "Recook"), LOCTEXT("RecookTip", "Cook every output again, ignoring the record and the cache, and import them all."), &UTopoTopoPackage::Recook);
+            Add(TEXT("TopoTopoRecook"), LOCTEXT("Recook", "Recook"), LOCTEXT("RecookTip", "Cook every output again in the background, ignoring the record and the cache, and import them all."), &UTopoTopoPackage::Recook);
             Add(TEXT("TopoTopoOpen"), LOCTEXT("Open", "Open in TopoTopo"), LOCTEXT("OpenTip", "Open the package in TopoTopo's viewer, in the browser."), &UTopoTopoPackage::OpenInTopoTopo);
             Add(TEXT("TopoTopoReport"), LOCTEXT("Report", "Show Cook Report"), LOCTEXT("ReportTip", "Open the TopoTopo message log."), &UTopoTopoPackage::ShowCookReport);
             Add(TEXT("TopoTopoTerrain"), LOCTEXT("Terrain", "Place Terrain in Level"), LOCTEXT("TerrainTip", "Place the package's terrain outputs in the open level."), &UTopoTopoPackage::PlaceTerrainInLevel);

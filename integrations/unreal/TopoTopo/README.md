@@ -33,9 +33,10 @@ In a PCG graph, use **Load Data Asset** to load an imported `<id>_Points` asset.
 `MeshPath` to choose the mesh. To turn a placed Instances actor into a Blueprint, use **Convert Selection to Blueprint Class**.
 
 Auto Reimport tracks changes to `.topo`. **Editor Preferences > Plugins > TopoTopo > Live Cook** also tracks graphs,
-inputs and assets while the editor is open. Right-click the package to **Reimport** or **Recook**, or run `TopoTopo.CookAll`
-in the console to import missing package assets and start a cook for each package. A failed output keeps its last good
-assets and reports the error on the package and in the TopoTopo Message Log.
+inputs and assets while the editor is open. Import, **Reimport**, **Recook**, and import-option changes cook in the
+background. The cook notification shows progress and lets you cancel. **Recook** ignores the cook record and cache.
+Unreal imports the results, including updated materials and embedded textures, when the editor is free. A failed or
+cancelled cook keeps its last good assets and reports the outcome on the package and in the TopoTopo Message Log.
 
 Edit **Output Folder**, **Per Output Folders**, **Skip Outputs** and **Instance Mode** on the package asset. Commit the
 package, `.uasset` files and `<package>/.topotopo/unreal.json`. Keep the intermediate files in `Saved/TopoTopo/` local.
@@ -72,8 +73,10 @@ Put the package folder under `Content/` and use an existing map, such as `/Game/
 UnrealEditor-Cmd.exe <project>.uproject <map> -unattended -nosplash -RenderOffscreen -ExecCmds="TopoTopo.CookAll,TopoTopo.PlaceTerrain <package> save,QUIT_EDITOR"
 ```
 
-`CookAll` reports each package and finishes all its cooks and imports before the next command runs, then prints the
-counts. `PlaceTerrain` accepts an asset name or a path such as `/Game/Terrain/terrain`. Omit the package to place all
+`CookAll` imports missing package assets and finishes all its cooks and imports before the next command runs, then
+prints the counts. Use `TopoTopo.CookAll force` to ignore the cook record and cache. An unchanged package's line includes
+the time and reason for its last import in this editor session, if available.
+`PlaceTerrain` accepts an asset name or a path such as `/Game/Terrain/terrain`. Omit the package to place all
 packages with terrain. `save` saves the level and the placement assets. The map must have been saved before.
 On later starts `TopoTopo.CookAll` applies changed outputs in the open map. Use `TopoTopo.PlaceTerrain` to bring
 an existing placement up to date after its level was closed during a cook.

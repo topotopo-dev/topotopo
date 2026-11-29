@@ -87,7 +87,7 @@ void UTopoTopoPackage::OptionsChanged()
 
 void UTopoTopoPackage::Recook()
 {
-    TopoTopo::CookNow(this, true);
+    TopoTopo::RequestCook(this, TopoTopo::ECookReason::Recook, true);
 }
 
 void UTopoTopoPackage::OpenInTopoTopo()

@@ -43,10 +43,14 @@ UObject* UTopoTopoPackageFactory::FactoryCreateFile(UClass* InClass, UObject* In
 
     GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, TEXT("topo"));
     UTopoTopoPackage* Package = FindObject<UTopoTopoPackage>(InParent, *InName.ToString());
+    const bool bNewPackage = !Package;
     if (!Package) { Package = NewObject<UTopoTopoPackage>(InParent, InClass, InName, Flags | RF_Transactional); }
     Package->AssetImportData->Update(Topo);
     TopoTopo::ReadImportOptions(Package);
-    if (bCookOnImport) { TopoTopo::CookNow(Package, false); }
+    if (bCookOnImport)
+    {
+        TopoTopo::RequestCook(Package, bNewPackage ? TopoTopo::ECookReason::FirstImport : TopoTopo::ECookReason::Reimport);
+    }
     GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Package);
     return Package;
 }
@@ -76,5 +80,6 @@ EReimportResult::Type UTopoTopoPackageFactory::Reimport(UObject* Obj)
     // the hash of the source, which Auto Reimport compares against
     Package->AssetImportData->Update(Package->SourceFile());
     TopoTopo::ReadImportOptions(Package);
-    return TopoTopo::CookNow(Package, false).State == TopoTopo::ECookState::Failed ? EReimportResult::Failed : EReimportResult::Succeeded;
+    const TOptional<TopoTopo::FCookResult> Result = TopoTopo::RequestCook(Package, TopoTopo::ECookReason::Reimport);
+    return Result.IsSet() && Result->State == TopoTopo::ECookState::Failed ? EReimportResult::Failed : EReimportResult::Succeeded;
 }

@@ -1429,12 +1429,15 @@ OPTIONS come from <id>.topo.import [params] (the package asset's Import Options)
 
 REIMPORT: the .topo changing reimports through Auto Reimport (Editor Preferences > Loading & Saving). A change under graphs/, assets/,
 inputs/ or topotopo-packages/ (the viewer, an agent over MCP, by hand), and whatever changed while the editor was closed, cooks in the
-background and imports when the editor is free (Editor Preferences > Plugins > TopoTopo > Live Cook). Only outputs whose deps changed
-cook, only changed terrain bundles refresh their placed Landscapes in the open map, and instance actors rebuild from their
-imported rows. No rows clears the instance actor. Static Mesh actors use the reimported mesh assets. A failed
-output keeps its last good assets; the error is on the package asset and in Message Log > TopoTopo. An output no longer published
-leaves its assets; they are listed as orphans. Right-click the package asset: Reimport, Recook (everything again), Open in TopoTopo
-(the live viewer), Show Cook Report, Place Terrain in Level. TopoTopo.CookAll [force] imports missing package assets and cooks every package before the next command runs.
+background and imports when the editor is free (Editor Preferences > Plugins > TopoTopo > Live Cook). Import, Reimport, Recook and
+import-option changes also cook in the background in the interactive editor. The notification shows progress and has a Cancel button.
+Recook ignores the record and cache. Only outputs whose deps changed cook, and only steps whose files' hashes changed import unless
+forced. Assets, materials and embedded textures update in place. Changed terrain bundles refresh their placed Landscapes in the open map,
+and instance actors rebuild from their imported rows; no rows clears the instance actor. A failed output keeps its last good assets,
+with the error on the package asset and in Message Log > TopoTopo. Unpublished outputs leave assets listed as orphans. The package's
+right-click menu also opens the live viewer, the cook report, or places terrain in the level.
+TopoTopo.CookAll [force] imports missing package assets and finishes every cook and import before the next command runs. Unchanged
+packages show when and why they were last imported in this editor session, if available.
 TopoTopo.PlaceTerrain [package] [save] places or updates terrain in the current level by asset name or path. Omit the package for all packages with terrain.
 Open a level and run Place Terrain again to catch up on cooks it missed. Changing the terrain resolution or sample spacing replaces its Landscape.
 Convert to Plain Instanced Meshes on a selected TopoTopo Instances actor uses engine classes. TopoTopo.BakeInstances [save] converts all such actors in the open map.
