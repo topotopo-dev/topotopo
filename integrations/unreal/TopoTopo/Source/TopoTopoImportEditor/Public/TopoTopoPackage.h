@@ -6,6 +6,7 @@
 #include "TopoTopoPackage.generated.h"
 
 class UAssetImportData;
+class UStaticMesh;
 class UWorld;
 
 struct FTopoTopoLandscapePlacement
@@ -47,6 +48,10 @@ struct FTopoTopoOutputStatus
     /** ok, or failed (its last good assets are kept). */
     UPROPERTY(VisibleAnywhere, Category = "Output")
     FString State;
+
+    /** The last good mesh cook was empty. Its asset is kept and can be placed again when geometry returns. */
+    UPROPERTY()
+    bool bEmptyMesh = false;
 
     /** One per error: [node] message (hint: hint). */
     UPROPERTY(VisibleAnywhere, Category = "Output")
@@ -148,6 +153,7 @@ public:
 
     bool HasTerrain() const;
     void PlaceTerrain(bool bSave);
+    bool UpdatePlacedMesh(const FString& OutputId, UStaticMesh* Mesh) const;
     bool UpdatePlacedLandscape(const FString& OutputId, const FString& Bundle, FString& Error) const;
 
     /** Bound by the scene importer, which also handles landscape bundle placement. */

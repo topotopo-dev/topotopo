@@ -310,6 +310,82 @@ section('empty pinned scatter outputs');
   }), 'Godot writes an empty GLB for each pinned scatter output');
 }
 
+section('empty mesh outputs');
+{
+  const game = project('meshgame', false);
+  const dir = pkg(game, 'track', {
+    box: { type: 'box' },
+    no_road: { type: 'merge' },
+    road_out: { type: 'switch', in: ['no_road', 'box'], params: { index: '=road' } },
+  }, { road: { node: 'road_out', kind: 'mesh' }, shoulder: { node: 'road_out' } });
+  const file = path.join(dir, 'graphs', 'track.json'), report = path.join(game, 'report.json');
+  const graph = { ...readJson(file), vars: { road: 1 } };
+  const save = () => write(file, JSON.stringify(graph));
+  const run = () => cook([dir, '--for', 'unreal', '--report', report]);
+  const outputs = () => readJson(report).outputs;
+  save();
+  const first = await run();
+  const meshes = outputs();
+  check(first.code === 0 && readJson(report).protocol === COOK_PROTOCOL && meshes.length === 2
+    && meshes.every((o: any) => o.kind === 'mesh' && o.state === 'written' && o.import?.[0]?.as === 'static_mesh'),
+    'the first cook writes the pinned and inferred meshes');
+  graph.vars.road = 0;
+  save();
+  const changed = await run();
+  check(changed.code === 0 && readJson(report).protocol === COOK_PROTOCOL && outputs().length === 2
+    && outputs().every((o: any) => o.kind === 'mesh' && o.state === 'written' && o.empty === true
+      && !o.files.length && !o.written.length && Array.isArray(o.import) && !o.import.length && o.warnings.join() === 'it is empty (no mesh)'),
+    `turning the mesh off writes an empty output (${changed.err.trim() || outputs().map((o: any) => o.state).join(', ')})`);
+  const oldFiles = meshes.flatMap((o: any) => o.files);
+  const record = readJson(path.join(dir, '.topotopo', 'unreal.json'));
+  check(oldFiles.length === 2 && oldFiles.every((f: string) => record.orphans[f] && fs.existsSync(path.join(game, f)))
+    && Object.values(record.outputs).every((o: any) => o.state === 'ok' && Object.keys(o.files).length === 0),
+    'the empty cook clears the recorded files and keeps the old GLBs as orphans');
+  check((await run()).code === 0 && readJson(report).protocol === COOK_PROTOCOL && outputs().length === 2
+    && outputs().every((o: any) => o.state === 'unchanged' && o.empty === true && o.warnings.join() === 'it is empty (no mesh)'),
+    'the next cook reports both empty meshes unchanged');
+
+  const freshGame = project('freshmeshgame', false), freshDir = path.join(freshGame, 'Content', 'track');
+  write(path.join(freshDir, 'track.topo'), fs.readFileSync(path.join(dir, 'track.topo'), 'utf8'));
+  write(path.join(freshDir, 'graphs', 'track.json'), fs.readFileSync(file, 'utf8'));
+  const freshReport = path.join(freshGame, 'report.json');
+  const fresh = await cook([freshDir, '--for', 'unreal', '--report', freshReport]);
+  const freshOutputs = readJson(freshReport).outputs;
+  check(fresh.code === 1 && freshOutputs.find((o: any) => o.id === 'road')?.empty === true
+    && freshOutputs.find((o: any) => o.id === 'shoulder')?.errors[0]?.message.startsWith('it cooks to nothing:'),
+    'without a record only the pinned empty mesh succeeds');
+
+  const godot = path.join(tmp, 'meshgodot'), godotDir = path.join(godot, 'track');
+  write(path.join(godot, 'project.godot'), 'config_version=5\n');
+  write(path.join(godotDir, 'track.topo'), fs.readFileSync(path.join(dir, 'track.topo'), 'utf8'));
+  write(path.join(godotDir, 'graphs', 'track.json'), JSON.stringify({ ...graph, vars: { road: 1 } }));
+  const godotReport = path.join(godot, 'report.json');
+  const runGodot = () => cook([godotDir, '--for', 'godot', '--report', godotReport]);
+  check((await runGodot()).code === 0, 'Godot first cooks the two meshes');
+  write(path.join(godotDir, 'graphs', 'track.json'), JSON.stringify(graph));
+  const godotCook = await runGodot();
+  check(godotCook.code === 0 && readJson(godotReport).outputs.every((o: any) => {
+    if (o.state !== 'written' || o.files.length !== 1 || o.empty || o.warnings.join() !== 'it is empty (no mesh)') return false;
+    const glb = glbJson(fs.readFileSync(path.join(godot, o.files[0].slice('res://'.length))));
+    return !glb?.nodes?.length && !glb?.meshes?.length && !!glb?.asset?.extras?.source;
+  }), 'Godot writes an empty GLB for each known mesh output');
+}
+
+{
+  const game = project('warnmeshgame', false);
+  const dir = pkg(game, 'masked', {
+    field: { type: 'heightfield', params: { size: [4, 4], resolution: 1 } },
+    mask: { type: 'heightfield_layer', in: ['field'], params: { operation: 'fill', layer: 'mask', value: 0 } },
+    scatter: { type: 'heightfield_scatter', in: ['mask'], params: { mask_layer: 'mask', count: 3, relax: false } },
+  }, { mesh: { node: 'scatter', kind: 'mesh' } });
+  const report = path.join(game, 'report.json');
+  const result = await cook([dir, '--for', 'unreal', '--report', report]);
+  const [output] = readJson(report).outputs;
+  check(result.code === 0 && output?.empty === true && output.warnings.length === 2
+    && output.warnings[0] === 'it is empty (no mesh)' && /^\[scatter\] mask "mask" is 0 everywhere/.test(output.warnings[1]),
+    'an empty mesh includes its own warning and the warning from its node');
+}
+
 section('the cook');
 {
   const game = project('lampgame', false);

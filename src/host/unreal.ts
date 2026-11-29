@@ -9,6 +9,7 @@
 // still current (cook.ts freshness, localOutputs). The flavour:
 //   mesh           <id>.glb, one static mesh; _lod<n> pieces go to <id>_lod<n>.glb (its LODs), sockets to <id>.sockets.json;
 //                  -convcolonly / -colonly pieces are renamed UCX_<mesh>_<nn>, its convex collision
+//                  An empty mesh output has no file and sets empty: true in the report.
 //   instances      one GLB per packed source in <id>_meshes/, the rows as <id>.instances.csv (Unreal centimetres, the
 //                  PCG columns), plus <id>.glb when it also has plain meshes; with instancing expand one GLB.
 //                  An empty instances output writes the CSV header and a meshes sidecar with no meshes.
@@ -338,13 +339,16 @@ export function unrealFlavour(project: string): Flavour {
     for: 'unreal',
     project: proj,
     localOutputs: true,
+    filelessEmptyMesh: true,
     skipKind: unrealSkipKind,
     outputDir: (o, id) => path.join(proj, ...cookedFolder(o, id).split('/')),
     recordPath: (abs) => posix(path.relative(proj, abs)),
     absolutePath: (rec) => path.join(proj, ...rec.split('/')),
     ownerOf: cookedFor,
     placedByOther: (abs, job) => placedByOther(proj, abs, job),
-    assets: (o, options) => unrealPlan(o, options).filter((s) => s.as !== 'landscape').map((s) => `${s.folder}/${s.name}`),
+    assets: (o, options) => o.kind === 'mesh' && !o.files.length
+      ? [`${assetFolder(options, o.id)}/${assetName(o.id)}`]
+      : unrealPlan(o, options).filter((s) => s.as !== 'landscape').map((s) => `${s.folder}/${s.name}`),
     exposed: (dir) => unrealExposed(proj, dir),
     plan: (o, options) => unrealPlan(o, options),
     async write(geo: Geometry, x) {

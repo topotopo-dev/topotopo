@@ -1375,6 +1375,7 @@ Godot 4.7 reads, the source block as an object in asset.extras.source with "pack
 GLBs cooked for Unreal store that field as a canonical JSON string for Interchange.
 The source block tracks the output's nodes and vars, so unrelated graph edits and export targets leave its files
 unchanged. An output pinned as instances or points with nothing scattered cooks as an empty GLB with a warning.
+An empty output pinned or previously cooked as a mesh also writes an empty GLB and warns that it has no mesh.
 
 OPTIONS come from <id>.topo.import [params] (the Import dock), and the flags override them:
   outputs/folder "outputs" (relative to the package, or res://…)        --into <folder>
@@ -1425,6 +1426,8 @@ WHAT EACH KIND BECOMES (a report's outputs carry the steps as "import"):
 Axes: Unreal X = x, Y = z, Z = y, in centimetres, for meshes (Interchange converts the GLB), rows and sockets.
 GLBs cooked for Unreal store the source block in asset.extras.source as a canonical JSON string for Interchange.
 An output pinned as instances or points with nothing scattered writes an empty stream, so reimport clears its rows.
+An empty output pinned or previously cooked as a mesh writes no file and reports "empty": true. Unreal keeps the asset,
+clears the mesh from actors tagged for the output, and restores the mesh when geometry returns.
 
 OPTIONS come from <id>.topo.import [params] (the package asset's Import Options), and the flags override them:
   outputs/folder "outputs" (relative to the package, or /Game/...)      --into </Game/folder>

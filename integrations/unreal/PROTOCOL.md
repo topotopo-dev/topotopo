@@ -52,7 +52,7 @@ folder under `Saved/TopoTopo/`. Everything there belongs to the cook. For the op
 
 | kind | files |
 |---|---|
-| mesh | `<id>.glb`; prims named `*_lod<n>` split into `<id>.glb` and `<id>_lod<i>.glb`, without the suffix inside; `<id>.sockets.json` when it has `scene_null` points |
+| mesh | `<id>.glb`; prims named `*_lod<n>` split into `<id>.glb` and `<id>_lod<i>.glb`, without the suffix inside; `<id>.sockets.json` when it has `scene_null` points. An empty mesh output has no files |
 | instances | `<id>.instances.csv`, `<id>.instances.meshes.json`, `<id>_meshes/<source>.glb`, and `<id>.glb` for any plain meshes beside them |
 | points | `<id>.points.csv` |
 | textures | one PNG per image |
@@ -99,6 +99,13 @@ A step runs when a file it names has another hash in the record than when it las
 An output whose `state` is `failed` runs no steps: its assets stay. A step the plugin does not know fails that output and asks
 for `topotopo unreal setup`. The package asset is saved only when the cook changed it (its outputs, status or the hashes it
 imported), so the cook of every package at startup writes nothing when nothing changed.
+
+When a mesh output cooks to nothing, it is still a mesh if its kind is pinned as `mesh` or the cook record knows it as a
+mesh. The output sets `empty: true`, with empty `files`, `written` and `import` arrays, the warning `it is empty (no mesh)`
+and any node warnings. It is `written` when it becomes empty and `unchanged` on a repeat. The record drops its file hashes
+and retains any old intermediate files as orphans. The plugin keeps the Static Mesh asset and clears the mesh component on
+actors tagged for that output in open levels. When geometry returns, the plugin reimports the asset and assigns it to the
+tagged actors again. Place Terrain in Level skips the output while it is empty.
 
 The writing rules are Godot's, with two differences. A file below `Saved/TopoTopo/` that the package's record does not list is
 taken over, unless another package placed it: its record lists the file, or the GLB or PNG names it. Then the output fails with

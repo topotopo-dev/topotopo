@@ -821,7 +821,13 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
         {
             // its last good files and assets stay as they are
             Output.State = TEXT("failed");
-            if (Previous) { Output.Assets = Previous->Assets; Output.Bundle = Previous->Bundle; Output.Materials = Previous->Materials; }
+            if (Previous)
+            {
+                Output.Assets = Previous->Assets;
+                Output.Bundle = Previous->Bundle;
+                Output.Materials = Previous->Materials;
+                Output.bEmptyMesh = Previous->bEmptyMesh;
+            }
             for (const FString& File : Strings(O, TEXT("files")))
             {
                 if (const FString* Hash = Package->ImportedFiles.Find(File)) { Imported.Add(File, *Hash); }
@@ -833,6 +839,16 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
         Output.State = TEXT("ok");
         bCooked |= State != TEXT("unchanged");
         if (Previous) { Output.Materials = Previous->Materials; }
+        if (Output.Kind == TEXT("mesh") && O.TryGetBoolField(TEXT("empty"), Output.bEmptyMesh) && Output.bEmptyMesh)
+        {
+            if (Previous) { Output.Assets = Previous->Assets; }
+            const bool bCleared = Package->UpdatePlacedMesh(Output.Id, nullptr);
+            if (bCleared || !Previous || !Previous->bEmptyMesh) { NumUpdated++; }
+            else { NumSame++; }
+            Package->Outputs.Add(MoveTemp(Output));
+            continue;
+        }
+        const bool bRestoringMesh = Previous && Previous->bEmptyMesh && Output.Kind == TEXT("mesh");
         bool bChanged = false;
         const TArray<TSharedPtr<FJsonValue>>* Steps = nullptr;
         O.TryGetArrayField(TEXT("import"), Steps);
@@ -900,7 +916,7 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
                     bChanged = true;
                 }
             }
-            else if (!Asset)
+            else if (!Asset || (bRestoringMesh && bStale))
             {
                 Error = FString::Printf(TEXT("%s is not here (a checkout without cooked files): use Recook"), *Step.File);
             }
@@ -921,8 +937,20 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
                 if (const FString* Now = Hashes.Find(File)) { Imported.Add(File, *Now); }
             }
             if (Asset) { Output.Assets.Add(TSoftObjectPtr<UObject>(Asset)); }
+            if (bRestoringMesh && Step.As == TEXT("static_mesh"))
+            {
+                if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset)) { bChanged |= Package->UpdatePlacedMesh(Output.Id, Mesh); }
+            }
         }
-        if (Output.State == TEXT("failed")) { NumFailed++; }
+        if (Output.State == TEXT("failed"))
+        {
+            if (bRestoringMesh)
+            {
+                Output.bEmptyMesh = true;
+                Output.Assets = Previous->Assets;
+            }
+            NumFailed++;
+        }
         else if (bChanged) { NumUpdated++; }
         else { NumSame++; }
         Package->Outputs.Add(MoveTemp(Output));
