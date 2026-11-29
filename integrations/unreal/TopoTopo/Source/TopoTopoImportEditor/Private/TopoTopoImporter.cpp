@@ -10,11 +10,14 @@
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Engine/StaticMeshSocket.h"
 #include "EngineUtils.h"
 #include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeGenericAssetsPipeline.h"
@@ -33,8 +36,10 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Nodes/InterchangeFactoryBaseNode.h"
 #include "PCGCommon.h"
 #include "PCGDataAsset.h"
+#include "Serialization/Archive.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -155,6 +160,45 @@ namespace
     template <typename T>
     T* LoadQuiet(const FString& Path) { return LoadObject<T>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet); }
 
+    bool IsImportedTexture(UTexture* Texture, const FString& File, const FString& Folder)
+    {
+        const UInterchangeAssetImportData* Data = Cast<UInterchangeAssetImportData>(Texture->AssetImportData);
+        if (!Data || !FPaths::IsSamePath(Data->GetFirstFilename(), File)) { return false; }
+        const UInterchangeFactoryBaseNode* Node = Data->GetStoredFactoryNode(Data->NodeUniqueID);
+        if (!Node) { return false; }
+        FSoftObjectPath Original;
+        if (Node->GetCustomReferenceObject(Original) && !Original.IsNull())
+        {
+            return Original == FSoftObjectPath(Texture);
+        }
+        // Import data can be copied with the texture. Only the asset at the factory's destination belongs to this GLB.
+        return Texture->GetOutermost()->GetName() == (Folder / TEXT("Textures") / Node->GetAssetName());
+    }
+
+    void ReimportGlbAsset(UObject* Asset, UAssetImportData* ImportData, const FString& File, FGlbPipelines& Pipelines, FSession* Session)
+    {
+        if (UInterchangeAssetImportData* Data = Cast<UInterchangeAssetImportData>(ImportData))
+        {
+            TArray<UObject*> Stored = Data->GetPipelines();
+            for (UObject* Stage : Stored)
+            {
+                if (UInterchangeGenericAssetsPipeline* Assets = Cast<UInterchangeGenericAssetsPipeline>(Stage))
+                {
+                    Assets->ReimportStrategy = EReimportStrategyFlags::ApplyPipelineProperties;
+                }
+            }
+            Data->SetPipelines(Stored);
+        }
+        Pipelines.Parameters.ReimportAsset = Asset;
+        TArray<UObject*> Reimported;
+        if (!UInterchangeManager::GetInterchangeManager().ReimportAsset(Asset, Pipelines.Parameters, Reimported))
+        {
+            UE_LOG(LogTopoTopo, Warning, TEXT("TopoTopo: %s was not reimported from %s"), *Asset->GetPathName(), *File);
+            return;
+        }
+        for (UObject* Object : Reimported) { if (Session) { Session->Touched(Object); } }
+    }
+
     /**
      * A GLB into a static mesh in Folder. Materials (null: none are imported) holds the materials this plugin's imports made
      * from the file before, and gets the ones made now.
@@ -179,40 +223,37 @@ namespace
         }
         if (!Mesh) { Error = FString::Printf(TEXT("Interchange made no static mesh from %s"), *File); return nullptr; }
         if (!bMaterials) { return Mesh; }
-        // an import over a mesh leaves the materials it already has as they were, so a changed material would never come
-        // through: the materials this plugin's imports made from this GLB are reimported from it, whether or not a slot
-        // still uses them. Only those, by the list the package keeps: a copy of one (Ctrl+D) has the same source file and
-        // is someone's own. They belong to the package, so they take all of its values (a reimport runs with the pipelines
-        // stored on the asset); an artist's choice is a material assigned to a slot or an actor, which stays
+        // Interchange can keep existing dependencies when importing the mesh. Refresh the materials recorded by the
+        // package, then follow their texture parameters to the texture assets the same GLB originally created.
+        Pipelines.Assets->ReimportStrategy = EReimportStrategyFlags::ApplyPipelineProperties;
         TArray<FSoftObjectPath> Ours;
         for (UObject* Object : Imported)
         {
             if (Cast<UMaterialInterface>(Object)) { Ours.AddUnique(FSoftObjectPath(Object)); }
         }
+        TSet<UTexture*> Textures;
         for (const FSoftObjectPath& Path : *Materials)
         {
             UMaterialInterface* Material = LoadQuiet<UMaterialInterface>(Path.ToString());
             if (!Material || !Material->AssetImportData || !FPaths::IsSamePath(Material->AssetImportData->GetFirstFilename(), File)) { continue; }
             Ours.AddUnique(Path);
-            if (UInterchangeAssetImportData* Data = Cast<UInterchangeAssetImportData>(Material->AssetImportData))
+            ReimportGlbAsset(Material, Material->AssetImportData, File, Pipelines, Session);
+            TArray<FMaterialParameterInfo> Params;
+            TArray<FGuid> Ids;
+            Material->GetAllTextureParameterInfo(Params, Ids);
+            for (const FMaterialParameterInfo& Param : Params)
             {
-                TArray<UObject*> Stored = Data->GetPipelines();
-                for (UObject* Stage : Stored)
+                UTexture* Texture = nullptr;
+                if (Material->GetTextureParameterValue(Param, Texture) && Texture && !Textures.Contains(Texture)
+                    && IsImportedTexture(Texture, File, Folder))
                 {
-                    if (UInterchangeGenericAssetsPipeline* Assets = Cast<UInterchangeGenericAssetsPipeline>(Stage)) { Assets->ReimportStrategy = EReimportStrategyFlags::ApplyPipelineProperties; }
+                    Textures.Add(Texture);
                 }
-                Data->SetPipelines(Stored);
             }
-            FGlbPipelines Again;
-            if (!Again.Make(Name, true, bNanite, Error)) { return nullptr; }
-            Again.Parameters.ReimportAsset = Material;
-            TArray<UObject*> Reimported;
-            if (!UInterchangeManager::GetInterchangeManager().ReimportAsset(Material, Again.Parameters, Reimported))
-            {
-                UE_LOG(LogTopoTopo, Warning, TEXT("TopoTopo: %s was not reimported from %s"), *Material->GetPathName(), *File);
-                continue;
-            }
-            for (UObject* Object : Reimported) { if (Session) { Session->Touched(Object); } }
+        }
+        for (UTexture* Texture : Textures)
+        {
+            ReimportGlbAsset(Texture, Texture->AssetImportData, File, Pipelines, Session);
         }
         *Materials = MoveTemp(Ours);
         return Mesh;
@@ -275,22 +316,48 @@ namespace
     }
 
     /** Whether a GLB has collision pieces: nodes named UCX_ (the cook's name for -convcolonly / -colonly pieces). */
-    bool HasCollisionPieces(const FString& File)
+    TSharedPtr<FJsonObject> ReadGlbJson(const FString& File)
     {
+        TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*File));
+        constexpr int32 HeaderSize = 20;
+        uint8 Header[HeaderSize] = {};
+        if (!Reader || Reader->TotalSize() < HeaderSize) { return nullptr; }
+        Reader->Serialize(Header, HeaderSize);
+        const uint32 Length = Header[12] | (Header[13] << 8) | (Header[14] << 16) | (uint32(Header[15]) << 24);
+        if (Reader->IsError() || Length == 0 || Length > MAX_int32 || HeaderSize + int64(Length) > Reader->TotalSize()
+            || FMemory::Memcmp(Header, "glTF", 4) != 0 || FMemory::Memcmp(Header + 16, "JSON", 4) != 0) { return nullptr; }
         TArray<uint8> Bytes;
-        if (!FFileHelper::LoadFileToArray(Bytes, *File) || Bytes.Num() < 20) { return false; }
-        const uint32 Length = Bytes[12] | (Bytes[13] << 8) | (Bytes[14] << 16) | (uint32(Bytes[15]) << 24);
-        if (20 + int64(Length) > Bytes.Num()) { return false; }
-        const FString Text = FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + 20), Length));
+        Bytes.SetNumUninitialized(Length);
+        Reader->Serialize(Bytes.GetData(), Length);
+        if (Reader->IsError()) { return nullptr; }
+        const FString Text = FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Length));
         TSharedPtr<FJsonObject> Root;
+        FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root);
+        return Root;
+    }
+
+    bool HasCollisionPieces(const TSharedPtr<FJsonObject>& Root)
+    {
         const TArray<TSharedPtr<FJsonValue>>* Nodes = nullptr;
-        if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root || !Root->TryGetArrayField(TEXT("nodes"), Nodes)) { return false; }
+        if (!Root || !Root->TryGetArrayField(TEXT("nodes"), Nodes)) { return false; }
         for (const TSharedPtr<FJsonValue>& Node : *Nodes)
         {
             FString Name;
             if (Node->AsObject() && Node->AsObject()->TryGetStringField(TEXT("name"), Name) && Name.StartsWith(TEXT("UCX_"), ESearchCase::CaseSensitive)) { return true; }
         }
         return false;
+    }
+
+    bool HasBlendMaterials(const TSharedPtr<FJsonObject>& Root)
+    {
+        const TArray<TSharedPtr<FJsonValue>>* Materials = nullptr;
+        if (!Root || !Root->TryGetArrayField(TEXT("materials"), Materials)) { return false; }
+        return Materials->ContainsByPredicate([](const TSharedPtr<FJsonValue>& Value)
+        {
+            const TSharedPtr<FJsonObject>* Material = nullptr;
+            FString Mode;
+            return Value->TryGetObject(Material) && (*Material)->TryGetStringField(TEXT("alphaMode"), Mode) && Mode == TEXT("BLEND");
+        });
     }
 
     /**
@@ -314,7 +381,9 @@ namespace
         // a GLB with collision pieces owns the mesh's simple collision: the old hulls go first, or Interchange copies the new
         // ones over them (an engine ensure) and keeps a hull Unreal generated before there were pieces; they come back if
         // the import fails
-        UStaticMesh* Old = HasCollisionPieces(File) ? LoadQuiet<UStaticMesh>(Step.ObjectPath()) : nullptr;
+        const TSharedPtr<FJsonObject> Glb = ReadGlbJson(File);
+        const bool bNanite = Step.Lods.IsEmpty() && !HasBlendMaterials(Glb);
+        UStaticMesh* Old = HasCollisionPieces(Glb) ? LoadQuiet<UStaticMesh>(Step.ObjectPath()) : nullptr;
         UBodySetup* Body = Old ? Old->GetBodySetup() : nullptr;
         FKAggregateGeom Hulls;
         const bool bWasDirty = Old && Old->GetPackage()->IsDirty();
@@ -333,7 +402,7 @@ namespace
             (Material->AssetImportData && FPaths::IsSamePath(Material->AssetImportData->GetFirstFilename(), File) ? Made : Others).Add(Path);
         }
         FSession Own;
-        UStaticMesh* Mesh = ImportGlb(File, Step.Folder, Step.Name, &Made, Step.Lods.IsEmpty(), &Own, Error);
+        UStaticMesh* Mesh = ImportGlb(File, Step.Folder, Step.Name, &Made, bNanite, &Own, Error);
         if (!Mesh)
         {
             if (Body)
@@ -355,6 +424,8 @@ namespace
             UE_LOG(LogTopoTopo, Log, TEXT("TopoTopo: %s had %d LODs, the cook has %d"), *Step.ObjectPath(), Mesh->GetNumSourceModels(), Lods.Num() + 1);
             Mesh->SetNumSourceModels(Lods.Num() + 1);
         }
+        // Interchange can preserve a mesh's edited Nanite setting on reimport.
+        if (!bNanite) { Mesh->GetNaniteSettings().bEnabled = false; }
         SetSockets(Mesh, Step.Sockets);
         Mesh->PostEditChange();
         Mesh->MarkPackageDirty();
@@ -619,7 +690,7 @@ namespace
     }
 
     /** What the cook did, in the message log; errors also as a notification. */
-    void ShowOutcome(const UTopoTopoPackage* Package, const TArray<FString>& PackageErrors)
+    void ShowOutcome(const UTopoTopoPackage* Package, const TArray<FString>& PackageErrors, bool bNotify)
     {
         FMessageLog Log(TopoTopo::MessageLogName);
         const FString Name = Package->GetName();
@@ -650,7 +721,7 @@ namespace
         const FString Line = FString::Printf(TEXT("TopoTopo: %s: %s"), *Name, *Package->Status);
         UE_LOG(LogTopoTopo, Log, TEXT("%s"), *Line);
         Log.Info(FText::FromString(Line));
-        if (FApp::IsUnattended()) { return; }
+        if (!bNotify || FApp::IsUnattended() || IsRunningCommandlet() || !FSlateApplication::IsInitialized()) { return; }
         if (bErrors) { Log.Notify(FText::FromString(Line), EMessageSeverity::Error, true); }
         else
         {
@@ -661,7 +732,21 @@ namespace
     }
 }
 
-TopoTopo::FCookResult TopoTopo::FailCook(UTopoTopoPackage* Package, const FString& Why)
+#if WITH_DEV_AUTOMATION_TESTS
+UStaticMesh* TopoTopo::ImportMeshForTest(FString File, const FString& Folder, const FString& Name, TArray<FSoftObjectPath>& Materials, FString& Error)
+{
+    const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+    FPaths::MakePathRelativeTo(File, *Project);
+    FJsonObject Json;
+    Json.SetStringField(TEXT("file"), File);
+    Json.SetStringField(TEXT("folder"), Folder);
+    Json.SetStringField(TEXT("name"), Name);
+    FSession Session;
+    return Cast<UStaticMesh>(ImportMeshStep(FStep(Json), Materials, Session, Error));
+}
+#endif
+
+TopoTopo::FCookResult TopoTopo::FailCook(UTopoTopoPackage* Package, const FString& Why, bool bNotify)
 {
     if (Package->Status != Why)
     {
@@ -670,23 +755,23 @@ TopoTopo::FCookResult TopoTopo::FailCook(UTopoTopoPackage* Package, const FStrin
         Package->MarkPackageDirty();
         SaveSoon(Package);
     }
-    ShowOutcome(Package, { Why });
+    ShowOutcome(Package, { Why }, bNotify);
     return { ECookState::Failed, Why };
 }
 
-TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitCode, const FString& ReportFile, const FString& Errors, bool bForce)
+TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitCode, const FString& ReportFile, const FString& Errors, bool bForce, bool bNotify)
 {
     const TSharedPtr<FJsonObject> Report = ReadJson(ReportFile);
     if (!Report)
     {
         const FString Said = Errors.TrimStartAndEnd();
-        return FailCook(Package, Said.IsEmpty() ? FString::Printf(TEXT("the cook ended with code %d and wrote no report"), ExitCode) : Said);
+        return FailCook(Package, Said.IsEmpty() ? FString::Printf(TEXT("the cook ended with code %d and wrote no report"), ExitCode) : Said, bNotify);
     }
     int32 Spoken = 0;
     Report->TryGetNumberField(TEXT("protocol"), Spoken);
     if (Spoken != Protocol)
     {
-        return FailCook(Package, FString::Printf(TEXT("this plugin speaks protocol %d and TopoTopo %d: run topotopo unreal setup on this project"), Protocol, Spoken));
+        return FailCook(Package, FString::Printf(TEXT("this plugin speaks protocol %d and TopoTopo %d: run topotopo unreal setup on this project"), Protocol, Spoken), bNotify);
     }
 
     // the asset is saved only when the cook changed it: every package cooks at editor start, and an unchanged one must not
@@ -822,8 +907,8 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
         Package->MarkPackageDirty();
         SaveSoon(Package);
     }
-    ShowOutcome(Package, PackageErrors);
-    if (!PackageErrors.IsEmpty()) { return { ECookState::Failed, PackageErrors[0] }; }
+    ShowOutcome(Package, PackageErrors, bNotify);
+    if (!PackageErrors.IsEmpty()) { return { ECookState::Failed, PackageErrors[0], NumUpdated > 0 }; }
     if (NumFailed)
     {
         const FTopoTopoOutputStatus* Failed = Package->Outputs.FindByPredicate([](const FTopoTopoOutputStatus& Output)
@@ -831,9 +916,9 @@ TopoTopo::FCookResult TopoTopo::ApplyCook(UTopoTopoPackage* Package, int32 ExitC
             return Output.State == TEXT("failed");
         });
         const FString Reason = Failed && !Failed->Errors.IsEmpty() ? Failed->Id + TEXT(": ") + Failed->Errors[0] : Package->Status;
-        return { ECookState::Failed, Reason };
+        return { ECookState::Failed, Reason, NumUpdated > 0 };
     }
-    return { bCooked || NumUpdated ? ECookState::Cooked : ECookState::Unchanged, FString() };
+    return { bCooked || NumUpdated ? ECookState::Cooked : ECookState::Unchanged, FString(), NumUpdated > 0 };
 }
 
 void TopoTopo::SaveSoon(UObject* Asset)

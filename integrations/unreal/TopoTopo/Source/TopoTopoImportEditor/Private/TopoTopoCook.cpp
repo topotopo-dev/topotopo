@@ -117,18 +117,36 @@ namespace
         return FString();
     }
 
-    /** Whether a node is 22.18 or newer, which TopoTopo needs. */
-    bool NodeIsNewEnough(const FString& Node, FString& OutVersion)
+    bool ResolveTools(TopoTopo::FTools& OutTools, FString& OutError)
     {
-        int32 Code = -1;
-        FString Out, Err;
-        if (!FPlatformProcess::ExecProcess(*Node, TEXT("--version"), &Code, &Out, &Err) || Code != 0) { return false; }
-        OutVersion = Out.TrimStartAndEnd();
+        OutTools.Cli = FindCli();
+        if (OutTools.Cli.IsEmpty())
+        {
+            OutError = TEXT("TopoTopo was not found. Install it (npm install -g topotopo), run topotopo unreal setup on this project, or set its path in Editor Preferences > Plugins > TopoTopo.");
+            return false;
+        }
+        OutTools.Node = FindNode();
+        if (OutTools.Node.IsEmpty())
+        {
+            OutError = TEXT("Node.js was not found. Install Node.js 22.18 or newer, or set its path in Editor Preferences > Plugins > TopoTopo.");
+            return false;
+        }
+        return true;
+    }
+
+    bool NodeIsNewEnough(const FString& Version)
+    {
         TArray<FString> Parts;
-        OutVersion.Replace(TEXT("v"), TEXT("")).ParseIntoArray(Parts, TEXT("."));
+        Version.Replace(TEXT("v"), TEXT("")).ParseIntoArray(Parts, TEXT("."));
         const int32 Major = Parts.Num() > 0 ? FCString::Atoi(*Parts[0]) : 0;
         const int32 Minor = Parts.Num() > 1 ? FCString::Atoi(*Parts[1]) : 0;
         return Major > 22 || (Major == 22 && Minor >= 18);
+    }
+
+    FString NodeVersionError(const FString& Node, const FString& Version)
+    {
+        return FString::Printf(TEXT("TopoTopo needs Node.js 22.18 or newer, and %s is %s. Update it, or set another one in Editor Preferences > Plugins > TopoTopo."),
+            *Node, Version.IsEmpty() ? TEXT("not usable") : *Version);
     }
 
     FString Quoted(const FString& S) { return TEXT("\"") + S + TEXT("\""); }
@@ -136,22 +154,14 @@ namespace
 
 bool TopoTopo::FindTools(FTools& OutTools, FString& OutError)
 {
-    OutTools.Cli = FindCli();
-    if (OutTools.Cli.IsEmpty())
+    if (!ResolveTools(OutTools, OutError)) { return false; }
+    int32 Code = -1;
+    FString Version, Errors;
+    if (!FPlatformProcess::ExecProcess(*OutTools.Node, TEXT("--version"), &Code, &Version, &Errors) || Code != 0) { Version.Reset(); }
+    Version.TrimStartAndEndInline();
+    if (!NodeIsNewEnough(Version))
     {
-        OutError = TEXT("TopoTopo was not found. Install it (npm install -g topotopo), run topotopo unreal setup on this project, or set its path in Editor Preferences > Plugins > TopoTopo.");
-        return false;
-    }
-    OutTools.Node = FindNode();
-    if (OutTools.Node.IsEmpty())
-    {
-        OutError = TEXT("Node.js was not found. Install Node.js 22.18 or newer, or set its path in Editor Preferences > Plugins > TopoTopo.");
-        return false;
-    }
-    FString Version;
-    if (!NodeIsNewEnough(OutTools.Node, Version))
-    {
-        OutError = FString::Printf(TEXT("TopoTopo needs Node.js 22.18 or newer, and %s is %s. Update it, or set another one in Editor Preferences > Plugins > TopoTopo."), *OutTools.Node, Version.IsEmpty() ? TEXT("not usable") : *Version);
+        OutError = NodeVersionError(OutTools.Node, Version);
         return false;
     }
     return true;
@@ -159,24 +169,45 @@ bool TopoTopo::FindTools(FTools& OutTools, FString& OutError)
 
 TopoTopo::FCookProcess::~FCookProcess()
 {
-    if (Proc.IsValid() && FPlatformProcess::IsProcRunning(Proc)) { FPlatformProcess::TerminateProc(Proc, true); }
-    Close();
+    Cancel();
 }
 
 void TopoTopo::FCookProcess::Close()
 {
-    if (Proc.IsValid()) { FPlatformProcess::CloseProc(Proc); }
+    if (Proc.IsValid()) { FPlatformProcess::CloseProc(Proc); Proc.Reset(); }
     if (OutRead || OutWrite) { FPlatformProcess::ClosePipe(OutRead, OutWrite); OutRead = OutWrite = nullptr; }
     if (ErrRead || ErrWrite) { FPlatformProcess::ClosePipe(ErrRead, ErrWrite); ErrRead = ErrWrite = nullptr; }
 }
 
 bool TopoTopo::FCookProcess::Start(const FString& InTopo, bool bForce, FString& OutError)
 {
-    FTools Tools;
-    if (!FindTools(Tools, OutError)) { return false; }
+    if (!ResolveTools(Tools, OutError)) { return false; }
     TopoFile = InTopo;
+    bForceCook = bForce;
+    Timeout = GetDefault<UTopoTopoImportSettings>()->CookTimeout;
+    Limit = Timeout + 30.0;
+    bCheckingNode = true;
+    if (Launch(TEXT("--version"))) { return true; }
+    OutError = NodeVersionError(Tools.Node, FString());
+    return false;
+}
+
+bool TopoTopo::FCookProcess::Launch(const FString& Args)
+{
+    if (FPlatformProcess::CreatePipe(OutRead, OutWrite) && FPlatformProcess::CreatePipe(ErrRead, ErrWrite))
+    {
+        const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+        Proc = FPlatformProcess::CreateProc(*Tools.Node, *Args, false, true, true, nullptr, 0, *Project, OutWrite, nullptr, ErrWrite);
+    }
+    if (!Proc.IsValid()) { Close(); return false; }
+    Started = FPlatformTime::Seconds();
+    return true;
+}
+
+bool TopoTopo::FCookProcess::StartCook(FString& OutError)
+{
     const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-    const FString Stem = FPaths::GetBaseFilename(InTopo) + TEXT("-") + FMD5::HashAnsiString(*InTopo).Left(8);
+    const FString Stem = FPaths::GetBaseFilename(TopoFile) + TEXT("-") + FMD5::HashAnsiString(*TopoFile).Left(8);
     const FString Dir = Project / TEXT("Saved/TopoTopo/reports");
     IFileManager::Get().MakeDirectory(*Dir, true);
     Report = Dir / Stem + TEXT(".json");
@@ -191,9 +222,9 @@ bool TopoTopo::FCookProcess::Start(const FString& InTopo, bool bForce, FString& 
         W->WriteValue(TEXT("protocol"), Protocol);
         W->WriteArrayStart(TEXT("jobs"));
         W->WriteObjectStart();
-        W->WriteValue(TEXT("package"), InTopo);
+        W->WriteValue(TEXT("package"), TopoFile);
         W->WriteValue(TEXT("report"), Report);
-        W->WriteValue(TEXT("timeout"), GetDefault<UTopoTopoImportSettings>()->CookTimeout);
+        W->WriteValue(TEXT("timeout"), Timeout);
         W->WriteObjectEnd();
         W->WriteArrayEnd();
         W->WriteObjectEnd();
@@ -205,21 +236,14 @@ bool TopoTopo::FCookProcess::Start(const FString& InTopo, bool bForce, FString& 
         return false;
     }
 
-    FPlatformProcess::CreatePipe(OutRead, OutWrite);
-    FPlatformProcess::CreatePipe(ErrRead, ErrWrite);
     FString Args = Quoted(Tools.Cli) + TEXT(" cook --jobs ") + Quoted(Jobs) + TEXT(" --progress json");
-    if (bForce) { Args += TEXT(" --force --no-cache"); }
-    UE_LOG(LogTopoTopo, Log, TEXT("TopoTopo: cooking %s: %s %s"), *InTopo, *Tools.Node, *Args);
-    Proc = FPlatformProcess::CreateProc(*Tools.Node, *Args, false, true, true, nullptr, 0, *Project, OutWrite, nullptr, ErrWrite);
-    if (!Proc.IsValid())
+    if (bForceCook) { Args += TEXT(" --force --no-cache"); }
+    UE_LOG(LogTopoTopo, Log, TEXT("TopoTopo: cooking %s: %s %s"), *TopoFile, *Tools.Node, *Args);
+    if (!Launch(Args))
     {
-        Close();
         OutError = FString::Printf(TEXT("%s could not be started"), *Tools.Node);
         return false;
     }
-    // the CLI ends a cook at the timeout itself; the grace covers its start and the writing of the report
-    Started = FPlatformTime::Seconds();
-    Limit = GetDefault<UTopoTopoImportSettings>()->CookTimeout + 30.0;
     return true;
 }
 
@@ -227,6 +251,7 @@ void TopoTopo::FCookProcess::Read()
 {
     Buffer += FPlatformProcess::ReadPipe(OutRead);
     Err += FPlatformProcess::ReadPipe(ErrRead);
+    if (bCheckingNode) { return; }
     int32 At = INDEX_NONE;
     while (Buffer.FindChar(TEXT('\n'), At))
     {
@@ -262,12 +287,27 @@ bool TopoTopo::FCookProcess::Poll()
     Read();
     FPlatformProcess::GetProcReturnCode(Proc, &Code);
     Close();
+    if (bCheckingNode)
+    {
+        bCheckingNode = false;
+        const FString Version = Code == 0 ? Buffer.TrimStartAndEnd() : FString();
+        Buffer.Reset();
+        Err.Reset();
+        Code = -1;
+        if (!NodeIsNewEnough(Version))
+        {
+            Err = NodeVersionError(Tools.Node, Version);
+            return false;
+        }
+        return StartCook(Err);
+    }
     return false;
 }
 
 void TopoTopo::FCookProcess::Cancel()
 {
     if (Proc.IsValid() && FPlatformProcess::IsProcRunning(Proc)) { FPlatformProcess::TerminateProc(Proc, true); }
+    Close();
 }
 
 // ---------------------------------------------------------------------------------------------------------- viewers

@@ -6,6 +6,12 @@ Install **TopoTopo** with `topotopo unreal setup` and open the editor. The plugi
 In the `.uproject` `Plugins` array, use `{"Name":"TopoTopo","Enabled":true,"SupportedTargetPlatforms":["Win64"]}`.
 Setup writes this entry by default. Close the editor before replacing the plugin.
 
+For a `.topo` package under `Content/`, import the package asset from the Content Browser. The first cook runs in the
+background, as do **Reimport**, **Recook**, import-option changes, and **Live Cook**. Use **Cancel** in the cook notification
+to keep the last good assets. When the editor is free, a completed cook updates the existing mesh, materials and embedded
+textures. **Recook** ignores the cook record and cache. `TopoTopo.CookAll [force]` waits for all cooks and imports and shows
+when and why unchanged packages were last imported in the current session, if available.
+
 Run `npm run export:demo` in the repository to export `examples/unreal_landscape.json` into `out/unreal_landscape/landscape/`. This folder contains `instances.csv`, `instances.meshes.json`, six `meshes/*.glb` prototypes, `objects_static.glb`, `heightmap.png`, `landscape.json`, and three `layers/*.png` weightmaps.
 
 Open an empty level and choose a fresh destination such as `/Game/TopoTopo/PluginDemo`. In the Tools dialog, paste the absolute path to `out/unreal_landscape/landscape`, set the destination, and optionally select Landscape import. Its weight-layer and generated-material checkboxes default on and become available when Landscape import is selected. The bundle path may also be relative to the Unreal project directory.
