@@ -131,9 +131,11 @@ try {
     Install
     Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package') 'prior default handler preserved'
     Check ((Get-Item -LiteralPath "$classes\.topo\OpenWithProgids").GetValueNames() -contains 'TopoTopo.Desktop.Package') 'registered Open With option'
+    [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topo\OpenWithProgids','Other.Package','')
     [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topows','','Other.Workspace')
     Uninstall $dir
     Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package' -and (Get-Item -LiteralPath "$classes\.topows").GetValue('') -eq 'Other.Workspace') 'prior and newly chosen handlers preserved'
+    Check ((Get-Item -LiteralPath "$classes\.topo\OpenWithProgids").GetValueNames() -contains 'Other.Package') 'other Open With option preserved'
     Set-Content -LiteralPath (Join-Path $PSScriptRoot 'passed.txt') -Value 'passed'
 } catch {
     Write-Output $_.Exception.Message

@@ -54,8 +54,9 @@
     DeleteRegValue HKCU "${TOPO_CLASSES}\${EXT}" ""
   ${EndIf}
   DeleteRegValue HKCU "${TOPO_CLASSES}\${EXT}\OpenWithProgids" "${PROGID}"
-  DeleteRegKey /ifempty HKCU "${TOPO_CLASSES}\${EXT}\OpenWithProgids"
-  DeleteRegKey /ifempty HKCU "${TOPO_CLASSES}\${EXT}"
+  # The shell retains keys containing any values, including another app's unnamed default.
+  System::Call 'shlwapi::SHDeleteEmptyKeyW(p 0x80000001, w "${TOPO_CLASSES}\${EXT}\OpenWithProgids")'
+  System::Call 'shlwapi::SHDeleteEmptyKeyW(p 0x80000001, w "${TOPO_CLASSES}\${EXT}")'
   DeleteRegKey HKCU "${TOPO_CLASSES}\${PROGID}"
 !macroend
 
@@ -85,7 +86,7 @@
       DeleteRegValue HKCU "${TOPO_DISCOVERY}" "Node"
       DeleteRegValue HKCU "${TOPO_DISCOVERY}" "Cli"
       DeleteRegValue HKCU "${TOPO_DISCOVERY}" "Version"
-      DeleteRegKey /ifempty HKCU "${TOPO_DISCOVERY}"
+      System::Call 'shlwapi::SHDeleteEmptyKeyW(p 0x80000001, w "${TOPO_DISCOVERY}")'
     ${EndIf}
   ${EndIf}
 !macroend
