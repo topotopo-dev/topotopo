@@ -29,9 +29,11 @@ if (!$InTestProfile) {
         Set-Acl -LiteralPath $stage -AclObject $acl
         $credential = [pscredential]::new("$env:COMPUTERNAME\$name",$password)
         $argsPS = '-NoLogo -NoProfile -NonInteractive -File "' + (Join-Path $stage 'test-install.ps1') + '" -InTestProfile'
-        $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $argsPS -Credential $credential -LoadUserProfile -WorkingDirectory $stage -PassThru -Wait
+        $errors = Join-Path $stage 'errors.txt'
+        $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $argsPS -Credential $credential -LoadUserProfile -WorkingDirectory $stage -RedirectStandardError $errors -PassThru -Wait
         $log = Join-Path $stage 'acceptance.log'
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+        if ($child.ExitCode -ne 0 -and (Test-Path -LiteralPath $errors)) { Get-Content -LiteralPath $errors }
         Check ($child.ExitCode -eq 0) 'standard-user acceptance'
     } finally { Remove-LocalUser -SID $account.SID }
     return
@@ -45,8 +47,8 @@ try {
     $profilePath = [Environment]::GetFolderPath('UserProfile')
     Check ($profilePath.Contains([char]0x010d)) 'non-ASCII Windows user profile'
     $env:USERPROFILE = $profilePath
-    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData','Create')
+    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData','Create')
     $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
     $env:TMP = $env:TEMP
     [void][IO.Directory]::CreateDirectory($env:TEMP)
@@ -88,9 +90,9 @@ try {
     }
     $version = (Get-Content -Raw -LiteralPath (Join-Path $dir 'resources\engine\package.json') | ConvertFrom-Json).version
     Check ($version -eq $paths.Version) 'registered engine version'
-    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'TopoTopo.lnk'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'TopoTopo.lnk'
     Check (Test-Path -LiteralPath $shortcut) 'Start menu shortcut'
-    Check (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'TopoTopo.lnk'))) 'desktop shortcut omitted'
+    Check (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('DesktopDirectory','Create')) 'TopoTopo.lnk'))) 'desktop shortcut omitted'
     $apps = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object DisplayName -eq 'TopoTopo')
     Check ($apps.Count -eq 1) 'Settings Apps entry'
     foreach ($entry in @{ '.topo'='TopoTopo.Desktop.Package'; '.topows'='TopoTopo.Desktop.Workspace' }.GetEnumerator()) {
@@ -124,4 +126,8 @@ try {
     [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topows','','Other.Workspace')
     Uninstall $dir
     Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package' -and (Get-Item -LiteralPath "$classes\.topows").GetValue('') -eq 'Other.Workspace') 'prior and newly chosen handlers preserved'
+} catch {
+    Write-Output $_.Exception.Message
+    Write-Output $_.ScriptStackTrace
+    throw
 } finally { Stop-Transcript }
