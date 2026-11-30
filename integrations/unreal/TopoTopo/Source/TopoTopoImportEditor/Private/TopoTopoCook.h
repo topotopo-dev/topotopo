@@ -72,7 +72,7 @@ namespace TopoTopo
         double Limit = 0.0;
     };
 
-    /** The viewer on a package: `edit <dir> --json`, which says its URL on its first line. One per package; they end with the editor. */
+    /** Open a package in the desktop app, falling back to a browser viewer. Browser viewers end with the editor. */
     void OpenViewer(const FString& Topo);
     void PollViewers();
     void StopViewers();

@@ -167,7 +167,7 @@ namespace
         OutTools.Cli = FindCli();
         if (OutTools.Cli.IsEmpty())
         {
-            OutError = TEXT("TopoTopo was not found. Install it (npm install -g topotopo), run topotopo unreal setup on this project, or set its path in Editor Preferences > Plugins > TopoTopo.");
+            OutError = TEXT("TopoTopo was not found. Install the Windows desktop app or TopoTopo with npm, or set its path in Editor Preferences > Plugins > TopoTopo.");
             return false;
         }
         OutTools.Node = FindNode();
