@@ -1,0 +1,49 @@
+name: Windows installer
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - 'assets/icons/**'
+      - '.github/workflows/windows-installer.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'assets/icons/**'
+      - '.github/workflows/windows-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - name: Build with the official Windows Node distribution
+        shell: pwsh
+        run: |
+          $version = node -p process.version
+          $name = "node-$version-win-x64"
+          $url = "https://nodejs.org/dist/$version"
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "$url/$name.zip" -OutFile $archive
+          $sums = (Invoke-WebRequest "$url/SHASUMS256.txt").Content
+          $expected = [regex]::Match($sums, "(?m)^([a-f0-9]{64})\s+\*?$([regex]::Escape($name)).zip\s*$").Groups[1].Value
+          if ((Get-FileHash $archive).Hash -ne $expected) { throw 'Official Node checksum mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          npm --prefix desktop run installer -- "$env:RUNNER_TEMP\$name" "$env:RUNNER_TEMP\topotopo-setup"
+      - name: Install, cook and uninstall as a fresh standard user
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem "$env:RUNNER_TEMP\topotopo-setup\app\TopoTopo-Setup-*-x64.exe")
+          if ($setup.Count -ne 1) { throw 'Expected one x64 setup executable' }
+          ./desktop/test-install.ps1 -Installer $setup[0].FullName

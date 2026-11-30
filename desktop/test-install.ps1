@@ -1,0 +1,127 @@
+# Runs on a disposable Windows CI machine. The installer and cook run as a standard user.
+param([string]$Installer, [switch]$InTestProfile)
+$ErrorActionPreference = 'Stop'
+$name = 'TopoTopo-' + [char]0x010d
+
+function Check($condition, [string]$description) {
+    if (!$condition) { throw $description }
+    Write-Output "Passed $description"
+}
+
+if (!$InTestProfile) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+        throw 'Run this test on a disposable GitHub-hosted Windows runner.'
+    }
+    $stage = Join-Path $env:PUBLIC ('TopoTopo-test-' + [guid]::NewGuid())
+    [void](New-Item -ItemType Directory -Path $stage)
+    Copy-Item -LiteralPath $Installer -Destination (Join-Path $stage 'setup.exe')
+    Copy-Item -LiteralPath $PSCommandPath -Destination $stage
+    Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot '../test/data/cook/props') -Destination $stage
+    $password = ConvertTo-SecureString ('Aa!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+    $account = New-LocalUser -Name $name -Password $password
+    try {
+        $users = Get-LocalGroup -SID 'S-1-5-32-545'
+        if (!(Get-LocalGroupMember $users | Where-Object { $_.SID -eq $account.SID })) {
+            Add-LocalGroupMember -Group $users -Member $account
+        }
+        $acl = Get-Acl -LiteralPath $stage
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit, ObjectInherit','None','Allow'))
+        Set-Acl -LiteralPath $stage -AclObject $acl
+        $credential = [pscredential]::new("$env:COMPUTERNAME\$name",$password)
+        $argsPS = '-NoLogo -NoProfile -NonInteractive -File "' + (Join-Path $stage 'test-install.ps1') + '" -InTestProfile'
+        $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $argsPS -Credential $credential -LoadUserProfile -WorkingDirectory $stage -PassThru -Wait
+        $log = Join-Path $stage 'acceptance.log'
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+        Check ($child.ExitCode -eq 0) 'standard-user acceptance'
+    } finally { Remove-LocalUser -SID $account.SID }
+    return
+}
+
+Start-Transcript -LiteralPath (Join-Path $PSScriptRoot 'acceptance.log')
+try {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    Check ($identity.Name -ieq "$env:COMPUTERNAME\$name" -and !$principal.IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)) 'disposable non-administrator identity'
+    $profilePath = [Environment]::GetFolderPath('UserProfile')
+    Check ($profilePath.Contains([char]0x010d)) 'non-ASCII Windows user profile'
+    $env:USERPROFILE = $profilePath
+    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+    $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+    $env:TMP = $env:TEMP
+    [void][IO.Directory]::CreateDirectory($env:TEMP)
+    $key = 'HKCU:\Software\TopoTopo'
+    $classes = 'HKCU:\Software\Classes'
+    Check (!(Test-Path -LiteralPath $key)) 'clean discovery key'
+    $userPath = [Environment]::GetEnvironmentVariable('Path','User')
+    $project = Join-Path $profilePath 'Studio'
+    $content = Join-Path $project 'Content'
+    [void][IO.Directory]::CreateDirectory($content)
+    Set-Content -LiteralPath (Join-Path $project 'Studio.uproject') -Value '{"FileVersion":3,"EngineAssociation":"5.8"}'
+    Copy-Item -Recurse -LiteralPath (Join-Path $PSScriptRoot 'props') -Destination $content
+    $package = Join-Path $content 'props\props.topo'
+    $original = (Get-FileHash -LiteralPath $package).Hash
+    $shared = Join-Path $profilePath '.topotopo'
+    [void][IO.Directory]::CreateDirectory($shared)
+    $prefs = Join-Path $shared 'keep.txt'
+    Set-Content -LiteralPath $prefs -Value 'preserve'
+
+    function Install {
+        $p = Start-Process -FilePath (Join-Path $PSScriptRoot 'setup.exe') -ArgumentList '/S' -PassThru -Wait
+        Check ($p.ExitCode -eq 0) 'installer exit code'
+    }
+    function Uninstall([string]$dir) {
+        $file = @(Get-ChildItem -LiteralPath $dir -Filter 'Uninstall*.exe')
+        Check ($file.Count -eq 1) 'one uninstaller'
+        $p = Start-Process -FilePath $file[0].FullName -ArgumentList '/S' -PassThru -Wait
+        Check ($p.ExitCode -eq 0) 'uninstaller exit code'
+        $end = (Get-Date).AddSeconds(60)
+        while ((Test-Path -LiteralPath $dir) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 250 }
+        Check (!(Test-Path -LiteralPath $dir)) 'program directory removed'
+    }
+    Install
+    $paths = Get-ItemProperty -LiteralPath $key
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\TopoTopo'
+    foreach ($entry in @{ App='TopoTopo.exe'; Node='resources\engine\node.exe'; Cli='resources\engine\dist\cli.js' }.GetEnumerator()) {
+        $actual = $paths.($entry.Key)
+        Check ($actual -ieq (Join-Path $dir $entry.Value) -and (Test-Path -LiteralPath $actual -PathType Leaf)) "installed $($entry.Key)"
+    }
+    $version = (Get-Content -Raw -LiteralPath (Join-Path $dir 'resources\engine\package.json') | ConvertFrom-Json).version
+    Check ($version -eq $paths.Version) 'registered engine version'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'TopoTopo.lnk'
+    Check (Test-Path -LiteralPath $shortcut) 'Start menu shortcut'
+    Check (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'TopoTopo.lnk'))) 'desktop shortcut omitted'
+    $apps = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object DisplayName -eq 'TopoTopo')
+    Check ($apps.Count -eq 1) 'Settings Apps entry'
+    foreach ($entry in @{ '.topo'='TopoTopo.Desktop.Package'; '.topows'='TopoTopo.Desktop.Workspace' }.GetEnumerator()) {
+        $ext = Join-Path $classes $entry.Key
+        Check ((Get-Item -LiteralPath $ext).GetValue('') -eq $entry.Value) "$($entry.Key) association"
+        $open = (Get-Item -LiteralPath (Join-Path $classes ($entry.Value + '\shell\open\command'))).GetValue('')
+        Check ($open -eq ('"' + $paths.App + '" "%1"')) "quoted $($entry.Key) open command"
+    }
+    Check (!(Get-Process TopoTopo -ErrorAction SilentlyContinue)) 'desktop closed before cook'
+    $report = Join-Path $project 'report.json'
+    & $paths.Node $paths.Cli cook $package --for unreal --report $report
+    Check ($LASTEXITCODE -eq 0 -and (Get-Content -Raw $report | ConvertFrom-Json).ok) 'installed engine cooked Unreal fixture'
+    Check (@(Get-ChildItem -LiteralPath (Join-Path $project 'Saved\TopoTopo') -Recurse -Filter '*.glb').Count -gt 0) 'cooked meshes on disk'
+    $appDataDir = Join-Path $env:APPDATA 'TopoTopo'
+    [void][IO.Directory]::CreateDirectory($appDataDir)
+    Set-Content -LiteralPath (Join-Path $appDataDir 'window-state') -Value 'example'
+    Uninstall $dir
+    foreach ($removed in @($key,$shortcut,$appDataDir,$apps[0].PSPath,(Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater\installer.exe'))) {
+        Check (!(Test-Path -LiteralPath $removed)) "removed $removed"
+    }
+    foreach ($removed in '.topo','.topows','TopoTopo.Desktop.Package','TopoTopo.Desktop.Workspace') {
+        Check (!(Test-Path -LiteralPath (Join-Path $classes $removed))) "removed $removed registration"
+    }
+    Check ((Get-FileHash -LiteralPath $package).Hash -eq $original -and (Get-Content $prefs) -eq 'preserve') 'package and shared preferences preserved'
+    Check ([Environment]::GetEnvironmentVariable('Path','User') -ceq $userPath) 'user PATH preserved'
+
+    [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topo','','Other.Package')
+    Install
+    Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package') 'prior default handler preserved'
+    Check ((Get-Item -LiteralPath "$classes\.topo\OpenWithProgids").GetValueNames() -contains 'TopoTopo.Desktop.Package') 'registered Open With option'
+    [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topows','','Other.Workspace')
+    Uninstall $dir
+    Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package' -and (Get-Item -LiteralPath "$classes\.topows").GetValue('') -eq 'Other.Workspace') 'prior and newly chosen handlers preserved'
+} finally { Stop-Transcript }
