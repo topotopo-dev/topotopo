@@ -2,15 +2,37 @@
 
 The Windows app opens a `.topo` package in its editor and a `.topows` workspace in its browser. Opening the same file again brings its window forward. Starting the app without a file opens the home page. Closing the last window also closes its engine and editors.
 
-## Build an unpacked app on Windows
+## Install on Windows
+
+Run the installer and open TopoTopo from the Start menu. Windows uses TopoTopo for unassociated `.topo` and `.topows` files. If you already have a default handler for either format, use **Open with** to choose TopoTopo.
+
+Uninstall TopoTopo from **Settings > Apps > Installed apps**. Uninstall removes the app and its browser data. Your packages, workspaces and shared `~/.topotopo` settings stay in place.
+
+## Build on Windows
 
 Install Node 22.18 or newer and extract the official Node Windows zip for your architecture. Run these commands from the repository root.
 
 ```powershell
 npm ci
 npm ci --prefix desktop
-cd desktop
-npm run unpack -- <extracted-node-folder> <new-output-folder>
+npm --prefix desktop run installer -- <extracted-node-folder> <new-output-folder>
 ```
 
-The build uses the zip's `node.exe` and `LICENSE`, the engine's npm tarball and its locked runtime dependencies. Open `TopoTopo.exe` under the output folder's `app\win-unpacked` directory on x64. To open a file from a terminal, pass its path to that executable. Keep the executable alongside its resources.
+The build uses the zip's `node.exe` and `LICENSE`, the engine's npm tarball and its locked runtime dependencies. The unsigned one-click installer is in the output folder's `app` directory as `TopoTopo-Setup-<version>-<arch>.exe`. The installer runs as the current user and defaults to `%LOCALAPPDATA%\Programs\TopoTopo`.
+
+Use `npm --prefix desktop run unpack` with the same arguments to build just the application directory. On x64, open `TopoTopo.exe` from `app\win-unpacked`. To open a file from a terminal, pass its path to that executable. Keep the executable alongside its resources.
+
+The application carries Electron's licence and Chromium notices beside `ffmpeg.dll`. See [FFmpeg-source.txt](FFmpeg-source.txt) for the matching FFmpeg revision, patches and build instructions. Provide the corresponding source alongside public installer downloads.
+
+## Find an installed engine
+
+Installed copies expose four string values under `HKEY_CURRENT_USER\Software\TopoTopo`.
+
+| Value | Contents |
+| --- | --- |
+| `App` | Absolute path to `TopoTopo.exe` |
+| `Node` | Absolute path to `resources\engine\node.exe` under the installation |
+| `Cli` | Absolute path to `resources\engine\dist\cli.js` under the installation |
+| `Version` | TopoTopo package version |
+
+Pass a package or workspace file path to `App` to open it. Hosts can run `Node` with `Cli` as its first argument to use the engine without opening a window.

@@ -4,19 +4,21 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import builder from 'electron-builder';
 
-const [nodeFolder, outputFolder] = process.argv.slice(2);
-if (process.platform !== 'win32' || !nodeFolder || !outputFolder || !process.env.npm_execpath) {
-  throw new Error('On Windows, run npm run unpack -- <official Node distribution folder> <new output folder>');
+const [target, nodeFolder, outputFolder] = process.argv.slice(2);
+if (process.platform !== 'win32' || !['dir', 'nsis'].includes(target) || !nodeFolder || !outputFolder || !process.env.npm_execpath) {
+  throw new Error('On Windows, run npm run unpack or npm run installer with -- <official Node distribution folder> <new output folder>');
 }
 const desktop = import.meta.dirname;
 const repo = path.dirname(desktop);
-const node = path.resolve(nodeFolder, 'node.exe');
-const license = path.resolve(nodeFolder, 'LICENSE');
+const invocationDir = process.env.INIT_CWD ?? process.cwd();
+const node = path.resolve(invocationDir, nodeFolder, 'node.exe');
+const license = path.resolve(invocationDir, nodeFolder, 'LICENSE');
 fs.accessSync(license);
 const runtime = JSON.parse(execFileSync(node, ['-p', 'JSON.stringify({ version: process.versions.node, arch: process.arch })'], { encoding: 'utf8' }));
 const [major, minor] = runtime.version.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 18)) throw new Error('Node 22.18 or newer is required');
-const output = path.resolve(outputFolder);
+if (!['x64', 'arm64'].includes(runtime.arch)) throw new Error('A Windows x64 or arm64 Node distribution is required');
+const output = path.resolve(invocationDir, outputFolder);
 fs.mkdirSync(output); // A new folder keeps a previous build intact.
 const engine = path.join(output, 'engine');
 fs.mkdirSync(engine);
@@ -32,7 +34,7 @@ fs.copyFileSync(license, path.join(engine, 'LICENSE.node'));
 
 await builder.build({
   projectDir: desktop,
-  targets: builder.Platform.WINDOWS.createTarget('dir', builder.archFromString(runtime.arch)),
+  targets: builder.Platform.WINDOWS.createTarget(target, builder.archFromString(runtime.arch)),
   publish: 'never',
   config: {
     directories: { output: path.join(output, 'app') },
