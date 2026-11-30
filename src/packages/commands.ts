@@ -1,5 +1,5 @@
 // The web app's commands (src/cli.ts dispatches here):
-//   topotopo web [--port 7340] [--library <folder>] [--no-bake]       the web app on 127.0.0.1
+//   topotopo web [--port 7340] [--library <folder>] [--no-bake] [--json]  the web app on 127.0.0.1
 //   topotopo library add <name> <folder>                             register a folder as a library (~/.topotopo/config.json)
 //   topotopo library remove <name>                                   unregister a library (its folder stays as it is)
 //   topotopo library list                                            the registered libraries, their packages and problems
@@ -149,30 +149,54 @@ const quoted = (s: string) => (/[\s"]/.test(s) ? JSON.stringify(s) : s);
 
 export async function webCommand(argv: string[], prog: string, io: Io = consoleIo): Promise<number | void> {
   return run(io, async () => {
-    const a = args(argv, ['--port', '--library'], ['--no-bake'], `usage: ${prog} web [--port 7340] [--library <folder>] [--no-bake]`);
-    let cfg: WebConfig = loadConfig();
-    const extra = a.opt('--library');
-    if (extra) {
-      const name = slugify(path.basename(path.resolve(extra))) || 'library';
-      cfg = { ...cfg, libraries: [...cfg.libraries.filter((l) => l.name !== name), { name, path: path.resolve(extra) }] };
+    const a = args(argv, ['--port', '--library'], ['--no-bake', '--json'], `usage: ${prog} web [--port 7340] [--library <folder>] [--no-bake] [--json]`);
+    const session = a.has('--json'), diagnostic = session ? io.err : io.out;
+    let stop: (() => void) | undefined, ended = false;
+    const onEnd = () => { ended = true; stop?.(); };
+    if (session) {
+      ended = process.stdin.readableEnded;
+      process.stdin.once('end', onEnd);
+      process.stdin.resume();
     }
-    if (!cfg.libraries.length && !cfg.workspaces.length) io.out(`no libraries or workspaces yet: register a folder with \`${prog} library add <name> <folder>\` or \`${prog} workspace add <folder>\` (or pass --library <folder>)`);
-    const port = a.opt('--port') !== undefined ? Number(a.opt('--port')) : cfg.web.port;
-    const { startWeb, runningWeb } = await import('../web/server.ts');
     try {
+      const { startWeb, runningWeb } = await import('../web/server.ts');
+      if (ended) return 0;
+      let cfg: WebConfig = loadConfig();
+      const extra = a.opt('--library');
+      if (extra) {
+        const name = slugify(path.basename(path.resolve(extra))) || 'library';
+        cfg = { ...cfg, libraries: [...cfg.libraries.filter((l) => l.name !== name), { name, path: path.resolve(extra) }] };
+      }
+      if (!cfg.libraries.length && !cfg.workspaces.length) diagnostic(`no libraries or workspaces yet: register a folder with \`${prog} library add <name> <folder>\` or \`${prog} workspace add <folder>\` (or pass --library <folder>)`);
+      const portArg = a.opt('--port');
+      const port = portArg !== undefined ? Number(portArg) : session ? 0 : cfg.web.port;
       const g = await startWeb({
-        config: cfg, port, bake: !a.has('--no-bake'), log: (m) => io.out(m),
-        // POST /api/stop: the web app has shut down; this process removes its lock (when `topotopo open` made it) and ends
-        onStop: async () => { const { removeLockIfMine } = await import('../host/open.ts'); removeLockIfMine(); process.exit(0); },
+        config: cfg, port, session, bake: !a.has('--no-bake'), log: diagnostic,
+        onStop: async () => {
+          if (!session) { const { removeLockIfMine } = await import('../host/open.ts'); removeLockIfMine(); }
+          process.exit(0);
+        },
+      }).catch(async (e: NodeJS.ErrnoException) => {
+        if (e?.code !== 'EADDRINUSE') throw e;
+        const url = session ? null : await runningWeb(port);
+        if (url) { io.out(`web app: ${url}  (already running)`); return; }
+        fail(`port ${port} is taken by another program: pass --port, or set "web": {"port": N} in ${cfg.file}`);
       });
+      if (!g) return 0;
+      stop = g.stop;
+      if (ended) { stop(); return; }
+      if (session) {
+        io.out(JSON.stringify({ url: g.url }));
+        return;
+      }
       const n = cfg.libraries.length, w = cfg.workspaces.length;
       io.out(`web app: ${g.url}  (${w ? `${w} workspace${w === 1 ? '' : 's'}: ${cfg.workspaces.map((x) => x.name).join(', ')}; ` : ''}${n} librar${n === 1 ? 'y' : 'ies'}: ${cfg.libraries.map((l) => `${l.name} → ${l.path}`).join(', ') || 'none'}; Ctrl+C to stop)`);
       if (g.queue.size) io.out(`baking ${g.queue.size} package(s) in the background`);
-    } catch (e: any) {
-      if (e?.code !== 'EADDRINUSE') throw e;
-      const url = await runningWeb(port);
-      if (url) { io.out(`web app: ${url}  (already running)`); return 0; }
-      fail(`port ${port} is taken by another program: pass --port, or set "web": {"port": N} in ${cfg.file}`);
+    } finally {
+      if (session && !stop) {
+        process.stdin.removeListener('end', onEnd);
+        process.stdin.pause();
+      }
     }
   });
 }

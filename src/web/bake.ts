@@ -20,6 +20,7 @@ import { bakeKey, webDir, readBakeState } from './library.ts';
 import { readManifest, renameInto, writeAtomic } from '../package.ts';
 import type { BakeState } from './library.ts';
 import { openPackage } from '../open.ts';
+import { killSessionChild, sessionChildDetached } from '../host/session-child.ts';
 
 export const THUMB_SIZE = 512;
 /** a preview.glb above this is not written (the page shows the thumbnail instead) */
@@ -81,6 +82,8 @@ export interface BakeQueueOptions {
   onChange?: (dir?: string) => void;
   timeoutMs?: number;
   log?: (msg: string) => void;
+  /** The owning web session waits for its child to clean up and can end the child's process tree. */
+  session?: boolean;
 }
 
 export interface BakeItem {
@@ -194,7 +197,7 @@ export class BakeQueue {
     try { this.skippedKeys.set(dir, bakeKey(dir, readManifest(dir))); } catch { /* the package was removed */ }
     if (item === this.running) {
       item.ms = Date.now() - item.startedAt!;
-      this.child?.kill();
+      this.killChild();
     } else this.waiting--;
     item.state = 'skipped';
     this.changed(dir);
@@ -218,12 +221,18 @@ export class BakeQueue {
   async stop(limitMs: number): Promise<void> {
     this.dropWaiting();
     for (const t0 = Date.now(); this.running && Date.now() - t0 < limitMs; ) await new Promise((r) => setTimeout(r, 50));
-    this.child?.kill();
+    this.killChild();
+    if (this.opts.session) await this.idle();
   }
 
-  close() {
+  close(hard = false) {
     this.dropWaiting();
-    this.child?.kill();
+    this.killChild(hard);
+  }
+
+  private killChild(hard = false) {
+    if (this.child && this.opts.session && !hard) killSessionChild(this.child);
+    else this.child?.kill(hard ? 'SIGKILL' : undefined);
   }
 
   private dropWaiting() {
@@ -294,13 +303,14 @@ export class BakeQueue {
         env: { ...process.env, TOPOTOPO_BAKE_OUTPUT: stage, TOPOTOPO_SIM_TIMEOUT_MS: process.env.TOPOTOPO_SIM_TIMEOUT_MS ?? String(BAKE_SIM_TIMEOUT_MS) },
         stdio: ['ignore', 'ignore', 'pipe'],
         windowsHide: true,
+        detached: this.opts.session && sessionChildDetached,
       });
       this.child = child;
       try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed: normal priority */ }
       let spawnError: string | undefined;
       child.on('error', (e) => { spawnError = e.message; });
       child.stderr?.on('data', (d) => { if (stderr.length < 4000) stderr += d; });
-      timer = setTimeout(() => child.kill(), this.opts.timeoutMs ?? BAKE_TIMEOUT_MS);
+      timer = setTimeout(() => this.killChild(), this.opts.timeoutMs ?? BAKE_TIMEOUT_MS);
       timer.unref();
       child.on('close', (code, signal) => {
         const why = signal ? `stopped after ${((Date.now() - t0) / 1000).toFixed(0)} s (the bake time limit is ${(this.opts.timeoutMs ?? BAKE_TIMEOUT_MS) / 1000} s)`
