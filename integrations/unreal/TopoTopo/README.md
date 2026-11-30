@@ -4,8 +4,15 @@ TopoTopo imports `.topo` packages, loads point streams for PCG, and places Lands
 
 ## Install
 
-Install Node.js 22.18 or newer, TopoTopo (`npm install -g topotopo`) and the Visual Studio C++ toolchain.
-Close the editor and run:
+Install the Visual Studio C++ toolchain. On Windows, install the TopoTopo desktop app, close Unreal, and run its bundled engine from PowerShell:
+
+```powershell
+$topotopo = Get-ItemProperty 'HKCU:\Software\TopoTopo'
+& $topotopo.Node $topotopo.Cli unreal setup '<unreal project folder or .uproject>'
+```
+
+This uses the app's Node and CLI; a separate Node.js or npm installation is not needed. Unreal can cook while the desktop app is closed.
+Alternatively, install Node.js 22.18 or newer and TopoTopo (`npm install -g topotopo`), close Unreal, and run:
 
 ```text
 topotopo unreal setup <unreal project folder or .uproject> [--no-enable] [--editor-only]
@@ -68,7 +75,7 @@ open map. Use `save` to save changes to an existing map.
 
 ## Without a window (CI)
 
-After `topotopo unreal setup`, build the Editor target using `Build.bat` from the engine's `Engine/Build/BatchFiles/` folder.
+After installing the plugin with either setup command above, build the Editor target using `Build.bat` from the engine's `Engine/Build/BatchFiles/` folder.
 
 ```text
 Build.bat <Project>Editor Win64 Development -Project="<project>.uproject" -WaitMutex -NoHotReloadFromIDE
