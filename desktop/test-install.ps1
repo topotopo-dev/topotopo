@@ -94,8 +94,8 @@ try {
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'TopoTopo.lnk'
     Check (Test-Path -LiteralPath $shortcut) 'Start menu shortcut'
     Check (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('DesktopDirectory','Create')) 'TopoTopo.lnk'))) 'desktop shortcut omitted'
-    $apps = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object DisplayName -eq 'TopoTopo')
-    Check ($apps.Count -eq 1) 'Settings Apps entry'
+    $apps = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object DisplayName -eq "TopoTopo $version")
+    Check ($apps.Count -eq 1 -and $apps[0].DisplayVersion -eq $version -and $apps[0].UninstallString.Contains($dir)) 'Settings Apps entry'
     foreach ($entry in @{ '.topo'='TopoTopo.Desktop.Package'; '.topows'='TopoTopo.Desktop.Workspace' }.GetEnumerator()) {
         $ext = Join-Path $classes $entry.Key
         Check ((Get-Item -LiteralPath $ext).GetValue('') -eq $entry.Value) "$($entry.Key) association"
