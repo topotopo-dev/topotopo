@@ -142,9 +142,16 @@ export interface NodeHostOptions {
   onBlenderRun?: (result: { executable: string; durationMs: number; output: string }) => void;
 }
 
-export function createNodeHost(opts: NodeHostOptions = {}): Host {
+export interface NodeHost extends Host {
+  hasActiveConversions(): boolean;
+  /** Stop accepting conversions and wait for all conversions already started, including their subprocesses. */
+  closeConversions(): Promise<void>;
+}
+
+export function createNodeHost(opts: NodeHostOptions = {}): NodeHost {
   const baseDir = packageBaseDir(opts.baseDir ?? process.cwd());
   const conversions = new Map<string, Promise<Uint8Array>>();
+  let conversionsClosed = false;
   let pool: WorkerPool | undefined;
   if (opts.workers === undefined && !opts.pool) {
     if (envPool === null) envPool = createNodePool(poolOptionsFromEnv());
@@ -293,7 +300,13 @@ export function createNodeHost(opts: NodeHostOptions = {}): Host {
       return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() || (e.isSymbolicLink() && fs.statSync(path.join(dir, e.name)).isFile()))
         .map((e) => e.name).sort((a, b) => a.localeCompare(b, 'en'));
     },
+    hasActiveConversions: () => conversions.size > 0,
+    async closeConversions() {
+      conversionsClosed = true;
+      await Promise.allSettled(conversions.values());
+    },
     async convertFile(p, target) {
+      if (conversionsClosed) throw new Error('The editor is stopping.');
       if (target !== 'glb') throw new Error(`unsupported conversion target "${target}"`);
       const absolute = this.resolvePath(p);
       if (/^https?:\/\//.test(absolute)) throw new Error('.blend conversion needs a local file path');

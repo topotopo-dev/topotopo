@@ -300,7 +300,8 @@ export async function editCommand(argv: string[], prog: string, io: Io = console
     const { createNodeHost } = await import('../host/node.ts');
     const { openPackage } = await import('../open.ts');
     const { startViewer } = await import('../viewer/server.ts');
-    const engine = new Engine(createNodeHost({ baseDir: dir }));
+    const host = createNodeHost({ baseDir: dir });
+    const engine = new Engine(host);
     await engine.init();
     const ws = openPackage(engine, dir, { watch: true }).session;
     const v = await startViewer(ws, a.opt('--port') !== undefined ? Number(a.opt('--port')) : undefined);
@@ -309,24 +310,40 @@ export async function editCommand(argv: string[], prog: string, io: Io = console
       io.out(JSON.stringify({ url: v.url }));
       const reportMemory = () => io.out(JSON.stringify({ memory: process.memoryUsage().rss }));
       reportMemory();
-      // the web app ends the editor by closing its stdin: an export under way is let finish (its files are written through .part
-      // files renamed into place, so a cut would leave the old ones whole, but then not the new set), for at most
-      // EDITOR_GRACE_MS; then the viewer closes and the process leaves, as it would at its own end
-      process.stdin.on('end', () => {
-        const grace = new Promise<void>((r) => setTimeout(r, EDITOR_GRACE_MS));
-        void Promise.race([v.idle(), grace]).finally(() => { v.close(); process.exit(0); });
-      });
-      process.stdin.resume();
+      const session = process.env.TOPOTOPO_EDITOR_SESSION === '1';
+      let stopping = false;
+      const stopEditor = async (finishExports: boolean) => {
+        if (stopping) return;
+        stopping = true;
+        clearInterval(idleTimer);
+        // EOF gives exports up to EDITOR_GRACE_MS to finish. After the viewer closes, keep an editor owned by a
+        // private web session alive until any Blender subprocess finishes or the web session ends its process tree.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          if (finishExports) {
+            const grace = new Promise<void>((resolve) => { timer = setTimeout(resolve, EDITOR_GRACE_MS); });
+            await Promise.race([v.idle(), grace]);
+          }
+        } finally {
+          clearTimeout(timer);
+          v.close();
+          if (session) await host.closeConversions();
+          process.exit(0);
+        }
+      };
       const interval = Math.max(1, Math.floor(Math.min(30_000, idleMs / 4)));
       let idleSince = Date.now(), lastTick = idleSince;
-      setInterval(() => {
+      const idleTimer = setInterval(() => {
         const now = Date.now(), { busy, lastPageClosed } = v.idleState();
         reportMemory();
-        const tick = editorIdleTick({ clients: v.clients(), busy, idleSince: Math.max(idleSince, lastPageClosed), now, lastTick, interval, limit: idleMs });
+        const tick = editorIdleTick({ clients: v.clients(), busy: busy || (session && host.hasActiveConversions()),
+          idleSince: Math.max(idleSince, lastPageClosed), now, lastTick, interval, limit: idleMs });
         idleSince = tick.idleSince;
         lastTick = now;
-        if (tick.stop) { v.close(); process.exit(0); }
+        if (tick.stop) void stopEditor(false);
       }, interval).unref();
+      process.stdin.once('end', () => { void stopEditor(true); });
+      process.stdin.resume();
     } else io.out(`edit: ${v.url}  (${dir}; Ctrl+C to stop)`);
   });
 }

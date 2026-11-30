@@ -197,10 +197,22 @@ try {
       check(await until(() => early.exited, 10_000) && early.child.exitCode === 0, 'stdin closed during startup still lets the session exit');
     } finally { if (!early.exited) early.child.kill(); }
 
-    // Replace just the bake for this package with a process that stays busy and starts a child of its own.
+    // Keep one bake and one viewer conversion busy with real subprocesses, without requiring Blender to be installed.
     const marker = path.join(home, 'busy-bake.json'), preload = path.join(home, 'busy-bake.mjs');
-    write(preload, `import { spawn } from 'node:child_process';
+    const blend = createPackage({ name: 'session', path: ws }, 'blend', {
+      graph: { nodes: { f: { type: 'file', params: { path: 'inputs/scene.blend' } } }, output: 'f' },
+    });
+    write(path.join(blend.dir, 'inputs', 'scene.blend'), 'the test supplies the converter');
+    const conversionMarker = path.join(home, 'busy-conversion.json');
+    const conversion = `const fs = require('node:fs'), file = process.argv[1];
+const s = require('node:http').createServer((req, res) => res.end());
+s.listen(0, '127.0.0.1', () => {
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ pid: process.pid, port: s.address().port }));
+  fs.renameSync(file + '.tmp', file);
+});`;
+    write(preload, `import childProcess, { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs';
 if (process.argv[2] === 'library' && process.argv[3] === 'bake' && process.argv[4] === ${JSON.stringify(canonicalDir)}) {
   const child = spawn(process.execPath, ['-e', "const s = require('node:http').createServer((req, res) => res.end()); s.listen(0, '127.0.0.1', () => console.log(s.address().port));"]);
@@ -208,9 +220,21 @@ if (process.argv[2] === 'library' && process.argv[3] === 'bake' && process.argv[
   fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ pid: process.pid, child: child.pid, port: Number(port.toString()) }));
   await once(child, 'exit');
 }
+if (process.argv[2] === 'edit') {
+  const execFile = childProcess.execFile;
+  childProcess.execFile = (file, args, ...rest) => {
+    if (file !== 'topotopo-test-blender') return execFile(file, args, ...rest);
+    const [code, argv] = args[0] === '--version'
+      ? ['console.log("Blender test converter");', []]
+      : [${JSON.stringify(conversion)}, [${JSON.stringify(conversionMarker)}]];
+    return execFile(process.execPath, ['-e', code, ...argv], ...rest);
+  };
+  syncBuiltinESMExports();
+}
 `);
-    const busy = launch(0, { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() });
+    const busy = launch(0, { ...env, TOPOTOPO_BLENDER: 'topotopo-test-blender', NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() });
     let stream: ReturnType<typeof streamAt> | undefined;
+    let previewRequest: http.ClientRequest | undefined, converting: { pid: number; port: number } | undefined;
     let bakeProcess: { pid: number; child: number; port: number } | undefined, ended = false;
     try {
       const port = await ready(busy);
@@ -218,16 +242,30 @@ if (process.argv[2] === 'library' && process.argv[3] === 'bake' && process.argv[
       check((await post(port, edit.url.replace(/\/edit$/, '/bake'))).queued && await until(() => fs.existsSync(marker), 15_000),
         'the forced shutdown test has a running bake and subprocess');
       bakeProcess = JSON.parse(fs.readFileSync(marker, 'utf8')) as typeof bakeProcess;
+      const blendRoute = await post(port, '/api/open', { kind: 'package', dir: blend.dir, edit: true });
+      await reqAt(port, blendRoute.url);
+      let viewer = '';
+      if (!await until(async () => {
+        viewer ||= JSON.parse((await reqAt(port, `${blendRoute.url}?wait=1`)).body.toString()).url ?? '';
+        return !!viewer;
+      }, 20_000)) throw new Error('the conversion editor did not start');
+      previewRequest = http.get(new URL('api/geo', viewer), (r) => r.resume());
+      previewRequest.on('error', () => {});
+      check(await until(() => fs.existsSync(conversionMarker), 10_000), 'the forced shutdown test also has a running editor conversion');
+      converting = JSON.parse(fs.readFileSync(conversionMarker, 'utf8')) as typeof converting;
       stream = streamAt(port);
       check(await until(() => stream!.state.ready, 5000), 'the forced shutdown test also has an event stream');
       const start = Date.now();
       const stopped = await post(port, '/api/stop');
       ended = stopped.status === 200 && await until(() => busy.exited && stream!.state.closed, 29_000) && Date.now() - start < 30_000 && busy.child.exitCode === 0
-        && await portIsClosed(port) && !!bakeProcess && await portIsClosed(bakeProcess.port);
-      check(ended, `HTTP stop ends a long-running bake and its subprocess within 30 seconds (${Date.now() - start} ms)`);
+        && await portIsClosed(port) && await portIsClosed(Number(new URL(viewer).port))
+        && !!bakeProcess && await portIsClosed(bakeProcess.port) && !!converting && await portIsClosed(converting.port);
+      check(ended, `HTTP stop ends the busy editor, bake, and their subprocesses within 30 seconds (${Date.now() - start} ms)`);
     } finally {
       stream?.request.destroy();
+      previewRequest?.destroy();
       if (!busy.exited) busy.child.kill();
+      if (!ended && converting) try { process.kill(converting.pid, 'SIGKILL'); } catch { /* already gone */ }
       if (!ended && bakeProcess) for (const pid of [bakeProcess.pid, bakeProcess.child]) {
         try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
       }
