@@ -2,7 +2,6 @@
 
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const { Engine, editRoute, fileArgument, localUrl, canonicalDir, folderKey } = require('./engine.cjs');
-const fs = require('node:fs/promises');
 const path = require('node:path');
 
 if (!app.requestSingleInstanceLock()) {
@@ -15,15 +14,19 @@ if (!app.requestSingleInstanceLock()) {
   let stopping = false;
   let ready;
 
-  const error = err => { if (!stopping) dialog.showErrorBox('TopoTopo', err instanceof Error ? err.message : String(err)); };
-  const active = () => { if (stopping || !engine.child || engine.child.exitCode !== null || engine.child.signalCode !== null) throw new Error('TopoTopo is closing'); };
-  const focus = win => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
-  const external = url => {
-    try {
-      const u = new URL(url);
-      if (u.protocol === 'http:' || u.protocol === 'https:') void shell.openExternal(u.href).catch(error);
-    } catch { /* invalid URL */ }
-  };
+  function error(err) {
+    if (!stopping) dialog.showErrorBox('TopoTopo', err instanceof Error ? err.message : String(err));
+  }
+  function active() {
+    if (stopping || !engine.child || engine.child.exitCode !== null || engine.child.signalCode !== null) {
+      throw new Error('TopoTopo is closing');
+    }
+  }
+  function focus(win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
   function windowFor(key) {
     active();
     const existing = windows.get(key);
@@ -52,27 +55,19 @@ if (!app.requestSingleInstanceLock()) {
   }
   async function showEditor(route, expectedDir) {
     active();
-    const knownKey = expectedDir ? `package:${folderKey(expectedDir)}` : null;
-    const existing = knownKey && windows.get(knownKey);
-    if (existing && !existing.isDestroyed()) {
-      for (const editor of editors.values()) if (editor.win === existing) editor.route = route;
-      focus(existing);
-      return;
-    }
     if (pending.has(route)) return pending.get(route);
     const task = (async () => {
       const editor = await engine.editor(route);
       active();
       if (expectedDir && folderKey(editor.dir) !== folderKey(expectedDir)) throw new Error('The editor opened a different package');
-      const key = `package:${folderKey(editor.dir)}`;
-      const existing = windows.get(key);
-      if (existing && !existing.isDestroyed()) {
-        for (const record of editors.values()) if (record.win === existing) record.route = route;
-        focus(existing);
-        return;
+      const dir = folderKey(editor.dir);
+      const win = windowFor(`package:${dir}`);
+      for (const [origin, record] of editors) {
+        if (record.win === win && origin !== editor.url.origin) editors.delete(origin);
       }
-      const win = windowFor(key);
-      editors.set(editor.url.origin, { win, key, route });
+      editors.set(editor.url.origin, { win, dir, route });
+      const current = localUrl(win.webContents.getURL());
+      if (current?.origin === editor.url.origin) return;
       try { await win.loadURL(editor.url.href); } catch (e) { if (!win.isDestroyed()) win.destroy(); throw e; }
     })();
     pending.set(route, task);
@@ -93,7 +88,7 @@ if (!app.requestSingleInstanceLock()) {
       const owned = await engine.currentEditor(record.route);
       active();
       if (owned?.url?.origin === url.origin && typeof owned.dir === 'string' &&
-          folderKey(await fs.realpath(owned.dir)) === record.key.slice(8) &&
+          folderKey(owned.dir) === record.dir &&
           localUrl(url.href) && !record.win.isDestroyed()) {
         active();
         focus(record.win);
@@ -102,22 +97,23 @@ if (!app.requestSingleInstanceLock()) {
       // A claimed editor port may have been reused; never hand it to the browser.
       return;
     }
-    external(url.href);
+    await shell.openExternal(url.href);
   }
   async function openArguments(argv, cwd) {
     await ready; active();
     const target = fileArgument(argv, cwd);
     if (!target) {
       const win = windowFor('home');
-      if (!win.webContents.getURL()) await win.loadURL(engine.base.href);
+      if (win.webContents.getURL() !== engine.base.href) await win.loadURL(engine.base.href);
       return;
     }
     const dir = await canonicalDir(target.file);
     active();
     const result = await engine.open({ kind: target.kind, dir });
     active();
-    if (typeof result.dir !== 'string' || !path.isAbsolute(result.dir) || folderKey(await fs.realpath(result.dir)) !== folderKey(dir)) throw new Error('The engine opened a different folder');
-    active();
+    if (typeof result.dir !== 'string' || !path.isAbsolute(result.dir) || folderKey(result.dir) !== folderKey(dir)) {
+      throw new Error('The engine opened a different folder');
+    }
     const route = editRoute(result.url, engine.base);
     if (target.kind === 'package' && !route) throw new Error('The engine did not return an editor route');
     if (route) return showEditor(route, dir);
