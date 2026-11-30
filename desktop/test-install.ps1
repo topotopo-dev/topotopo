@@ -28,23 +28,19 @@ if (!$InTestProfile) {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit, ObjectInherit','None','Allow'))
         Set-Acl -LiteralPath $stage -AclObject $acl
         $argsPS = '-NoLogo -NoProfile -NonInteractive -File "' + (Join-Path $stage 'test-install.ps1') + '" -InTestProfile'
-        # Task Scheduler signs in as the new user and supplies that user's environment.
-        $action = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument $argsPS -WorkingDirectory $stage
-        $taskName = 'TopoTopo installer acceptance'
-        $credential = [pscredential]::new("$env:COMPUTERNAME\$name",$password)
-        Register-ScheduledTask -TaskName $taskName -Action $action -User $credential.UserName -Password $credential.GetNetworkCredential().Password | Out-Null
-        try {
-            Start-ScheduledTask -TaskName $taskName
-            $limit = (Get-Date).AddMinutes(5)
-            do {
-                Start-Sleep -Seconds 1
-                $info = Get-ScheduledTaskInfo -TaskName $taskName
-                $state = (Get-ScheduledTask -TaskName $taskName).State
-            } while (($state -in @('Running','Queued') -or $info.LastRunTime.Year -lt 2000) -and (Get-Date) -lt $limit)
-        } finally { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false }
+        # Leave the environment block unset so Windows builds it from this user's profile.
+        $start = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path,$argsPS)
+        $start.UseShellExecute = $false
+        $start.UserName = $name
+        $start.Domain = $env:COMPUTERNAME
+        $start.Password = $password
+        $start.LoadUserProfile = $true
+        $start.WorkingDirectory = $stage
+        $child = [Diagnostics.Process]::Start($start)
+        $child.WaitForExit()
         $log = Join-Path $stage 'acceptance.log'
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
-        Check ($state -eq 'Ready' -and $info.LastTaskResult -eq 0 -and (Test-Path -LiteralPath (Join-Path $stage 'passed.txt'))) "standard-user acceptance (task result $($info.LastTaskResult))"
+        Check ($child.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $stage 'passed.txt'))) "standard-user acceptance (exit $($child.ExitCode))"
     } finally { Remove-LocalUser -SID $account.SID }
     return
 }
