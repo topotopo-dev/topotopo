@@ -96,6 +96,11 @@ TopoTopo from a clone (below).
 
 For headless builds, see [Build in CI](#build-in-ci).
 
+**Open on Windows.** The per-user desktop installer adds a Start menu entry and registers
+`.topo` packages and `.topows` workspaces with Explorer. Opening the same file again brings its
+window forward. The Unreal plugin can cook with the installed engine while the app is closed.
+See the [Windows build instructions](https://github.com/topotopo-dev/topotopo/tree/main/desktop).
+
 **Open in the browser.**
 
 ```bash
