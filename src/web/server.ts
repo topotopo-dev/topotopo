@@ -723,7 +723,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const editorFor = (p: Package) => {
     const child = spawn(process.execPath, [cli, 'edit', p.dir, '--json'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       detached: o.session && sessionChildDetached,
-      env: { ...process.env, TOPOTOPO_EDITOR_REOPEN: new URL(urls.edit(p.lib, p.id)!, base).href } });
+      env: { ...process.env, TOPOTOPO_EDITOR_REOPEN: new URL(urls.edit(p.lib, p.id)!, base).href,
+        TOPOTOPO_EDITOR_SESSION: o.session ? '1' : undefined } });
     const editor = { child, package: p.manifest.title, url: null as string | null, memory: null as number | null };
     editors.set(p.dir, editor);
     child.stdin!.on('error', () => {});
