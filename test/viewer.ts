@@ -629,8 +629,7 @@ section('package values: write time, failed rename, and Stop with values waiting
     params: { value: { type: 'float', default: 1, desc: 'value' } },
     cook: async (ctx) => {
       seen.push(ctx.p.value);
-      if (ctx.p.value === 2) await sleep(250);
-      if (ctx.p.value === 3 || ctx.p.value === 5) await hold;
+      if ([2, 3, 5].includes(ctx.p.value)) await hold;
       return new GeoBuilder().build();
     },
   });
@@ -643,15 +642,20 @@ section('package values: write time, failed rename, and Stop with values waiting
   const v = await startViewer(ws, 0);
   const post = async (s: number) => {
     const res = await fetch(`${v.url}api/vars?graph=g`, { method: 'POST', body: JSON.stringify({ vars: { s } }) });
-    return { status: res.status, j: await res.json() as any, arrivedAt: Date.now() };
+    return { status: res.status, j: await res.json() as any };
   };
   const file = ws.graphFile('g');
   try {
-    const startedAt = Date.now();
-    const saved = await post(2);
-    check(saved.j.ok && Number.isFinite(saved.j.savedAt) && saved.j.savedAt >= startedAt && saved.j.savedAt <= saved.arrivedAt
-      && saved.j.ms >= 200 && saved.arrivedAt - saved.j.savedAt >= saved.j.ms - 5,
-      `the values answer gives the write time before the ${saved.j.ms.toFixed(0)} ms cook (${saved.arrivedAt - saved.j.savedAt} ms before the answer)`);
+    const saving = post(2);
+    const cooking = await until(() => seen.includes(2), 5000);
+    const written = fs.statSync(file);
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8')).vars.s;
+    // A different mtime at the end of the cook distinguishes the original save from a later stat.
+    fs.utimesSync(file, written.atime, new Date(written.mtimeMs - 60_000));
+    release();
+    const saved = await saving;
+    check(cooking && stored === 2 && saved.j.ok && saved.j.savedAt === Math.trunc(written.mtimeMs),
+      'the value is on disk during its cook and the answer gives the original write time');
 
     const before = ws.getGraph('g'), disk = fs.readFileSync(file, 'utf8');
     const rename = fs.renameSync;
@@ -667,6 +671,7 @@ section('package values: write time, failed rename, and Stop with values waiting
         'a failed rename keeps the previous graph in memory and on disk and removes the temporary file');
     } finally { fs.renameSync = rename; }
 
+    hold = new Promise<void>((resolve) => { release = resolve; });
     const active = post(3);
     const running = await until(() => seen.includes(3), 5000);
     const waiting = post(4);
