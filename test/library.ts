@@ -3,9 +3,11 @@
 // creating packages, the MCP server's package rule, the bake key, baking previews (a valid PNG and meshopt GLB; a failed
 // bake keeps the previous files and says why), where a package looks, and workspace init with its engine project.
 //   node test/library.ts
+import './cache-guard.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { addLibrary, addWorkspace, loadConfig, removeLibrary } from '../src/config.ts';
 import { initPackage, manifestAt, manifestFile, oldManifest, packageId, startPackage, notPackageFiles, parseManifest, packageDirOf, readManifest, slugify, writeManifest } from '../src/package.ts';
 import { bakeKey, createPackage, isStale, readBakeState, scanAll, scanLibrary } from '../src/web/library.ts';
@@ -265,7 +267,7 @@ section('bake queue (child processes)');
   check(q.skip(p.dir) && states() === 'skipped' && q.snapshot().items[0].ms !== undefined, 'the running preview can be skipped');
   await q.idle();
   check(done.length === 2 && files.every((f, i) => fs.readFileSync(f).equals(old[i]))
-      && !fs.readdirSync(path.join(p.dir, '.web')).some((f) => f.startsWith('.bake-')),
+      && !fs.readdirSync(path.join(p.dir, '.web')).some((f) => f.startsWith('.preview-')),
     'the skipped child has ended, leaving the old preview and bake result untouched');
 
   const slow = new BakeQueue({ timeoutMs: 1 });
@@ -275,6 +277,37 @@ section('bake queue (child processes)');
   const failed = slow.snapshot();
   check(!late.ok && /time limit/.test(late.error ?? '') && failed.failed === 1 && failed.items[0].state === 'failed' && failed.items[0].error === late.error,
     `a bake over the time limit is stopped and recorded (${late.error})`);
+}
+
+section('bakes of one package across web sessions');
+{
+  const p = createPackage({ name: 'overlap', path: tmp }, 'overlap', { graph: BOX });
+  const out = path.join(p.dir, '.web');
+  const terminal = new BakeQueue(), desktop = new BakeQueue({ session: true });
+  terminal.add(p.dir);
+  const firstStage = path.join(out, fs.readdirSync(out).find((name) => name.startsWith('.preview-'))!);
+  desktop.add(p.dir);
+  check(terminal.state(p.dir) === 'baking' && desktop.state(p.dir) === 'waiting' && fs.existsSync(firstStage),
+    'the second queue waits without removing the first bake’s files');
+  const abandoned = new BakeQueue({ session: true });
+  abandoned.add(p.dir);
+  check(abandoned.skip(p.dir), 'a bake waiting for another queue can be skipped');
+  await abandoned.stop(1000);
+  await Promise.all([terminal.idle(), desktop.idle()]);
+  const baked = readBakeState(p.dir);
+  check(terminal.state(p.dir) === 'done' && desktop.state(p.dir) === 'done' && baked?.ok && baked.glb
+    && fs.existsSync(path.join(out, 'thumb.png')) && fs.existsSync(path.join(out, 'preview.glb'))
+    && !fs.readdirSync(out).some((name) => name.startsWith('.preview-')),
+    'both queues finish with a complete preview and remove their stages, including the skipped request');
+
+  const dead = spawnSync(process.execPath, ['-e', '']);
+  const deadStage = path.join(out, `.preview-${dead.pid}-orphan`);
+  fs.mkdirSync(deadStage);
+  fs.writeFileSync(path.join(deadStage, '.ticket'), '1');
+  desktop.add(p.dir);
+  await desktop.idle();
+  check(desktop.state(p.dir) === 'done' && !fs.existsSync(deadStage) && readBakeState(p.dir)?.ok,
+    'the next queue clears the request from a crashed process and publishes');
 }
 
 section('the scan: what it skips, what it enters, how deep');

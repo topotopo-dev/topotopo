@@ -17,7 +17,7 @@ import { previewGLB, thumbOptions } from '../render/preview.ts';
 import { renderGeometryAsync } from '../render/raster.ts';
 import { encodePNG } from '../render/png.ts';
 import { bakeKey, webDir, readBakeState } from './library.ts';
-import { readManifest, renameInto, writeAtomic } from '../package.ts';
+import { processAlive, readManifest, renameInto, writeAtomic } from '../package.ts';
 import type { BakeState } from './library.ts';
 import { openPackage } from '../open.ts';
 import { killSessionChild, sessionChildDetached } from '../host/session-child.ts';
@@ -104,6 +104,47 @@ export interface BakeSnapshot {
   leftMs?: number;
 }
 
+interface BakeRequest { stage: string; ticket: number }
+
+/** Each queue advertises its request in its own staging directory. Zero means the ticket is still being chosen. */
+function bakeRequests(out: string): BakeRequest[] {
+  const requests: BakeRequest[] = [];
+  for (const name of fs.readdirSync(out)) {
+    const owner = /^\.preview-([1-9][0-9]*)-[a-zA-Z0-9]+(\.retired)?$/.exec(name);
+    if (!owner) continue;
+    const stage = path.join(out, name);
+    if (owner[2] || !processAlive(Number(owner[1]))) { deleteStage(stage); continue; }
+    try { requests.push({ stage, ticket: Number(fs.readFileSync(path.join(stage, '.ticket'), 'utf8')) }); }
+    catch (e: any) {
+      if (e?.code !== 'ENOENT') throw e;
+      if (fs.existsSync(stage)) requests.push({ stage, ticket: 0 });
+    }
+  }
+  return requests;
+}
+
+const deleteStage = (stage: string) => {
+  try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* the next bake can clean up */ }
+};
+
+function removeStage(stage: string) {
+  // Stop advertising the request in one filesystem operation before deleting its contents.
+  const retired = `${stage}.retired`;
+  try { renameInto(stage, retired); } catch { deleteStage(stage); return; }
+  deleteStage(retired);
+}
+
+/** Choose a ticket so simultaneous requests may be ordered without removing a live queue's lock or stage. */
+function requestBake(out: string): BakeRequest {
+  fs.mkdirSync(out, { recursive: true });
+  const stage = fs.mkdtempSync(path.join(out, `.preview-${process.pid}-`));
+  try {
+    const ticket = 1 + bakeRequests(out).reduce((latest, request) => Math.max(latest, request.ticket), 0);
+    writeAtomic(path.join(stage, '.ticket'), String(ticket));
+    return { stage, ticket };
+  } catch (e) { removeStage(stage); throw e; }
+}
+
 /** Bakes in child processes, one at a time, each package once however often it is asked for meanwhile. */
 export class BakeQueue {
   private items = new Map<string, BakeItem>();
@@ -113,6 +154,8 @@ export class BakeQueue {
   private skippedKeys = new Map<string, string>();
   private running: BakeItem | null = null;
   private child: ReturnType<typeof spawn> | null = null;
+  private request: (BakeRequest & { item: BakeItem }) | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
   private paused = false;
   private endedAt?: number;
@@ -174,6 +217,7 @@ export class BakeQueue {
   pause() {
     if (this.closed || this.paused) return;
     this.paused = true;
+    this.cancelRequest();
     this.changed();
   }
 
@@ -201,6 +245,7 @@ export class BakeQueue {
     } else this.waiting--;
     item.state = 'skipped';
     this.changed(dir);
+    this.next();
     return true;
   }
 
@@ -237,6 +282,7 @@ export class BakeQueue {
 
   private dropWaiting() {
     this.closed = true;
+    this.cancelRequest();
     if (!this.waiting) return;
     for (const item of this.order) if (item.state === 'waiting') this.items.delete(item.dir);
     this.order = this.order.filter((item) => item.state !== 'waiting');
@@ -244,25 +290,63 @@ export class BakeQueue {
     this.changed();
   }
 
+  private cancelRequest() {
+    clearTimeout(this.retry);
+    if (this.request) removeStage(this.request.stage);
+    this.request = undefined;
+  }
+
+  private stageFor(item: BakeItem, out: string): string | undefined {
+    if (this.request?.item !== item) {
+      this.cancelRequest();
+      this.request = { item, ...requestBake(out) };
+    }
+    const { stage, ticket } = this.request;
+    // An earlier ticket, or a queue still choosing its ticket, may be about to enter. A name breaks a ticket tie.
+    if (bakeRequests(out).some((r) => r.stage !== stage && (!r.ticket || r.ticket < ticket || (r.ticket === ticket && r.stage < stage)))) {
+      clearTimeout(this.retry);
+      this.retry = setTimeout(() => this.next(), 100);
+      return;
+    }
+    clearTimeout(this.retry);
+    this.request = undefined;
+    return stage;
+  }
+
   private next() {
     if (this.running || this.closed || this.paused) return;
     const item = this.order.find((item) => item.state === 'waiting');
-    if (!item) return;
+    if (!item) { this.cancelRequest(); return; }
     const { dir } = item;
+    const out = webDir(dir);
+    let grantedStage: string | undefined;
+    try { grantedStage = this.stageFor(item, out); }
+    catch (e) {
+      this.cancelRequest();
+      this.waiting--;
+      item.state = 'failed';
+      item.error = e instanceof Error ? e.message : String(e);
+      this.opts.log?.(`bake ${dir}: failed: ${item.error}`);
+      this.opts.onDone?.(dir, null);
+      this.changed(dir);
+      this.next();
+      return;
+    }
+    if (!grantedStage) return;
+    const stage = grantedStage;
     const t0 = item.startedAt = Date.now();
     item.state = 'baking';
     this.waiting--;
     this.running = item;
-    const out = webDir(dir);
-    let stage: string | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let stderr = '';
     const finish = (why: string) => {
       clearTimeout(timer);
       if (item.state !== 'skipped') {
         let state: BakeState | null = null;
         try {
-          const result = stage && fs.existsSync(path.join(stage, 'bake.json')) ? JSON.parse(fs.readFileSync(path.join(stage, 'bake.json'), 'utf8')) as BakeState : null;
-          if (result && stage) {
+          const result = fs.existsSync(path.join(stage, 'bake.json')) ? JSON.parse(fs.readFileSync(path.join(stage, 'bake.json'), 'utf8')) as BakeState : null;
+          if (result) {
             if (result.ok) {
               renameInto(path.join(stage, 'thumb.png'), path.join(out, 'thumb.png'));
               if (result.glb) renameInto(path.join(stage, 'preview.glb'), path.join(out, 'preview.glb'));
@@ -288,17 +372,13 @@ export class BakeQueue {
         this.opts.onDone?.(dir, state);
         this.changed(dir);
       }
-      if (stage) try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* the temporary files are no longer used */ }
+      removeStage(stage);
       this.child = null;
       this.running = null;
       this.next();
     };
     try {
       // The child prepares files privately so Skip can leave the previous preview untouched.
-      if (!fs.existsSync(out)) fs.mkdirSync(out);
-      // a web app that was ended during a bake leaves its private folder behind: it is of no use now
-      for (const e of fs.readdirSync(out)) if (e.startsWith('.bake-')) try { fs.rmSync(path.join(out, e), { recursive: true, force: true }); } catch { /* in use: left for the next bake */ }
-      stage = fs.mkdtempSync(path.join(out, '.bake-'));
       const child = spawn(process.execPath, [cli, 'library', 'bake', dir], {
         env: { ...process.env, TOPOTOPO_BAKE_OUTPUT: stage, TOPOTOPO_SIM_TIMEOUT_MS: process.env.TOPOTOPO_SIM_TIMEOUT_MS ?? String(BAKE_SIM_TIMEOUT_MS) },
         stdio: ['ignore', 'ignore', 'pipe'],
