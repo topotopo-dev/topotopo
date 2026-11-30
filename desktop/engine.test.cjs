@@ -18,6 +18,7 @@ test('local origin and editor route checks are exact', () => {
   assert.equal(editRoute('/p/lib/id/edit?foo=1', base), '/p/lib/id/edit');
   assert.equal(editRoute('http://127.0.0.1:124/p/lib/id/edit', base), null);
   assert.equal(editRoute('/p/lib/id/edit/other', base), null);
+  assert.equal(editRoute('blob:http://127.0.0.1:123/p/lib/id/edit', base), null);
 });
 test('open and editor use the engine response, never a redirect target', async t => {
   let posts = [], starts = 0, polls = 0;
@@ -44,7 +45,7 @@ test('open and editor use the engine response, never a redirect target', async t
   assert.equal(starts, 1);
   assert.equal((await engine.currentEditor('/p/lib/id/edit')).url.origin, 'http://127.0.0.1:8888');
   assert.equal(await engine.currentEditor('/p/missing/id/edit'), null);
-  assert.equal(starts, 1); // Checking ownership must not start an editor. 
+  assert.equal(starts, 1); // Checking ownership must not start an editor.
 });
 
 test('file identity requires a real file and resolves its folder', async t => {

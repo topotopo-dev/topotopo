@@ -10,7 +10,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   const engine = new Engine(process.resourcesPath);
   const windows = new Map();
-  const routes = new Map();
+  const editors = new Map(); // editor origin -> window, folder and current route
   const pending = new Map();
   let stopping = false;
   let ready;
@@ -21,8 +21,7 @@ if (!app.requestSingleInstanceLock()) {
   const external = url => {
     try {
       const u = new URL(url);
-      // Never send an unverified local address to a browser: a former editor port may have been reused.
-      if ((u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && u.hostname !== '[::1]') void shell.openExternal(u.href).catch(error);
+      if (u.protocol === 'http:' || u.protocol === 'https:') void shell.openExternal(u.href).catch(error);
     } catch { /* invalid URL */ }
   };
   function windowFor(key) {
@@ -32,13 +31,18 @@ if (!app.requestSingleInstanceLock()) {
     const win = new BrowserWindow({ width: 1280, height: 850, show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     windows.set(key, win);
     win.once('ready-to-show', () => { if (!stopping && !win.isDestroyed()) win.show(); });
-    win.on('closed', () => { if (windows.get(key) === win) windows.delete(key); });
+    win.on('closed', () => {
+      if (windows.get(key) === win) windows.delete(key);
+      for (const [origin, editor] of editors) {
+        if (editor.win === win) editors.delete(origin);
+      }
+    });
     win.webContents.setWindowOpenHandler(({ url }) => { void routeLink(url).catch(error); return { action: 'deny' }; });
     const navigation = details => {
       let url;
       try { url = new URL(details.url); } catch { details.preventDefault(); return; }
       // Subframes may only load the engine itself; editor and external pages cannot become frames.
-      if (url.origin === engine.base.origin && !editRoute(url, engine.base)) return;
+      if (url.protocol === 'http:' && url.origin === engine.base.origin && !editRoute(url, engine.base)) return;
       details.preventDefault();
       if (details.isMainFrame) void routeLink(url.href).catch(error);
     };
@@ -50,17 +54,25 @@ if (!app.requestSingleInstanceLock()) {
     active();
     const knownKey = expectedDir ? `package:${folderKey(expectedDir)}` : null;
     const existing = knownKey && windows.get(knownKey);
-    if (existing && !existing.isDestroyed()) { routes.set(route, knownKey); focus(existing); return; }
+    if (existing && !existing.isDestroyed()) {
+      for (const editor of editors.values()) if (editor.win === existing) editor.route = route;
+      focus(existing);
+      return;
+    }
     if (pending.has(route)) return pending.get(route);
     const task = (async () => {
       const editor = await engine.editor(route);
       active();
       if (expectedDir && folderKey(editor.dir) !== folderKey(expectedDir)) throw new Error('The editor opened a different package');
       const key = `package:${folderKey(editor.dir)}`;
-      routes.set(route, key);
       const existing = windows.get(key);
-      if (existing && !existing.isDestroyed()) { focus(existing); return; }
+      if (existing && !existing.isDestroyed()) {
+        for (const record of editors.values()) if (record.win === existing) record.route = route;
+        focus(existing);
+        return;
+      }
       const win = windowFor(key);
+      editors.set(editor.url.origin, { win, key, route });
       try { await win.loadURL(editor.url.href); } catch (e) { if (!win.isDestroyed()) win.destroy(); throw e; }
     })();
     pending.set(route, task);
@@ -69,20 +81,26 @@ if (!app.requestSingleInstanceLock()) {
   async function routeLink(value) {
     active();
     const url = new URL(value, engine.base);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
     const route = editRoute(url, engine.base);
     if (route) return showEditor(route);
     if (url.origin === engine.base.origin) {
       const win = windowFor(`page:${url.pathname}`);
       return win.loadURL(url.href);
     }
-    for (const [route, key] of routes) {
-      const win = windows.get(key);
-      if (!win || win.isDestroyed()) continue;
-      const owned = await engine.currentEditor(route);
+    const record = editors.get(url.origin);
+    if (record) {
+      const owned = await engine.currentEditor(record.route);
       active();
-      if (owned?.url?.origin === url.origin && typeof owned.dir === 'string' && folderKey(await fs.realpath(owned.dir)) === key.slice(8) && localUrl(url.href)) {
-        active(); focus(win); return win.loadURL(url.href);
+      if (owned?.url?.origin === url.origin && typeof owned.dir === 'string' &&
+          folderKey(await fs.realpath(owned.dir)) === record.key.slice(8) &&
+          localUrl(url.href) && !record.win.isDestroyed()) {
+        active();
+        focus(record.win);
+        return record.win.loadURL(url.href);
       }
+      // A claimed editor port may have been reused; never hand it to the browser.
+      return;
     }
     external(url.href);
   }
@@ -115,12 +133,12 @@ if (!app.requestSingleInstanceLock()) {
     stopping = true;
     void engine.stop().finally(() => app.quit());
   });
-  engine.onUnexpectedExit = () => {
+  engine.onExit = code => {
     if (stopping) return;
     stopping = true;
     for (const win of windows.values()) if (!win.isDestroyed()) win.destroy();
-    dialog.showErrorBox('TopoTopo', 'The TopoTopo engine stopped unexpectedly. Please open the app again.');
-    app.exit(1);
+    if (code !== 0) dialog.showErrorBox('TopoTopo', 'The TopoTopo engine stopped unexpectedly. Please open the app again.');
+    app.exit(code === 0 ? 0 : 1);
   };
   ready = app.whenReady().then(() => engine.start());
   void openArguments(process.argv.slice(1), process.cwd()).catch(err => { error(err); app.quit(); });

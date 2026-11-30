@@ -13,7 +13,7 @@ function localUrl(value) {
 }
 function editRoute(url, base) {
   const u = new URL(url, base);
-  return u.origin === base.origin && /^\/p\/[^/]+\/[^/]+\/edit\/?$/.test(u.pathname) ? u.pathname.replace(/\/$/, '') : null;
+  return u.protocol === 'http:' && u.origin === base.origin && /^\/p\/[^/]+\/[^/]+\/edit\/?$/.test(u.pathname) ? u.pathname.replace(/\/$/, '') : null;
 }
 function fileArgument(argv, cwd) {
   const file = argv.find(arg => /\.(topo|topows)$/i.test(arg));
@@ -46,7 +46,7 @@ class Engine {
       cwd: this.dir, env: { ...process.env, TOPOTOPO_EDITOR_IDLE_MS: '10000' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     child.stdin.on('error', () => {});
-    child.once('exit', () => { if (this.base) this.onUnexpectedExit?.(); });
+    child.once('exit', code => { if (this.base) this.onExit?.(code); });
     child.stderr.on('data', chunk => process.stderr.write(chunk));
     const lines = readline.createInterface({ input: child.stdout });
     const line = await new Promise((resolve, reject) => {
@@ -67,7 +67,7 @@ class Engine {
   async open(target) {
     const result = await json(await request(new URL('/api/open', this.base), { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ ...target, ...(target.kind === 'package' ? { edit: true } : {}) }) }));
     const url = new URL(result.url, this.base);
-    if (url.origin !== this.base.origin) throw new Error('Invalid open response');
+    if (url.protocol !== 'http:' || url.origin !== this.base.origin) throw new Error('Invalid open response');
     return { url, dir: result.dir };
   }
   async currentEditor(route) {
@@ -102,7 +102,7 @@ class Engine {
     await new Promise(resolve => {
       const timer = setTimeout(() => {
         // /T targets only the tree rooted at the child created above.
-        if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 3000 }, () => resolve());
+        if (process.platform === 'win32' && child.pid) execFile(path.resolve(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 3000 }, () => resolve());
         else { child.kill('SIGKILL'); resolve(); }
       }, 30000);
       child.once('exit', () => { clearTimeout(timer); resolve(); });
