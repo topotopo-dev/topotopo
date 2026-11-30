@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const readline = require('node:readline');
+const fs = require('node:fs/promises');
 
 function localUrl(value) {
   try {
@@ -16,7 +17,18 @@ function editRoute(url, base) {
 }
 function fileArgument(argv, cwd) {
   const file = argv.find(arg => /\.(topo|topows)$/i.test(arg));
-  return file ? { kind: /\.topows$/i.test(file) ? 'workspace' : 'package', dir: path.dirname(path.resolve(cwd, file)) } : null;
+  return file ? { kind: /\.topows$/i.test(file) ? 'workspace' : 'package', file: path.resolve(cwd, file) } : null;
+}
+async function canonicalDir(file) {
+  const resolved = await fs.realpath(file);
+  if (!(await fs.stat(resolved)).isFile()) throw new Error(`Not a file: ${file}`);
+  return fs.realpath(path.dirname(resolved));
+}
+function folderKey(dir) {
+  return process.platform === 'win32' ? path.normalize(dir).toLowerCase() : path.normalize(dir);
+}
+function request(url, options = {}) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(5000), redirect: 'manual' });
 }
 async function json(response) {
   const data = await response.json();
@@ -34,6 +46,7 @@ class Engine {
       cwd: this.dir, env: { ...process.env, TOPOTOPO_EDITOR_IDLE_MS: '10000' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     child.stdin.on('error', () => {});
+    child.once('exit', () => { if (this.base) this.onUnexpectedExit?.(); });
     child.stderr.on('data', chunk => process.stderr.write(chunk));
     const lines = readline.createInterface({ input: child.stdout });
     const line = await new Promise((resolve, reject) => {
@@ -52,27 +65,30 @@ class Engine {
     return base;
   }
   async open(target) {
-    const result = await json(await fetch(new URL('/api/open', this.base), { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ ...target, ...(target.kind === 'package' ? { edit: true } : {}) }) }));
+    const result = await json(await request(new URL('/api/open', this.base), { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ ...target, ...(target.kind === 'package' ? { edit: true } : {}) }) }));
     const url = new URL(result.url, this.base);
     if (url.origin !== this.base.origin) throw new Error('Invalid open response');
-    return url;
+    return { url, dir: result.dir };
   }
   async currentEditor(route) {
-    const response = await fetch(new URL(`${route}?wait=1`, this.base), { redirect: 'manual' });
-    if (!response.ok) return null;
+    const response = await request(new URL(`${route}?wait=1`, this.base), { redirect: 'manual' });
+    if (!response.ok) { await response.body?.cancel(); return null; }
     const status = await response.json();
-    return status.url ? localUrl(status.url) : null;
+    return status.url ? { url: localUrl(status.url), dir: status.dir } : null;
   }
   async editor(route) {
     // Do not follow redirects: only the engine's JSON response grants an editor origin.
-    const start = await fetch(new URL(route, this.base), { redirect: 'manual' });
+    const start = await request(new URL(route, this.base), { redirect: 'manual' });
+    await start.body?.cancel();
     if (!start.ok && start.status !== 302) throw new Error(`Could not start editor (${start.status})`);
-    for (let i = 0; i < 600; i++) {
-      const status = await json(await fetch(new URL(`${route}?wait=1`, this.base), { redirect: 'manual' }));
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      const status = await json(await request(new URL(`${route}?wait=1`, this.base), { redirect: 'manual' }));
       if (status.url) {
         const url = localUrl(status.url);
         if (!url) throw new Error('Invalid editor URL');
-        return url;
+        if (typeof status.dir !== 'string' || !path.isAbsolute(status.dir)) throw new Error('Invalid editor folder');
+        return { url, dir: await fs.realpath(status.dir) };
       }
       if (!status.starting) throw new Error('Editor did not start');
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -93,4 +109,4 @@ class Engine {
     });
   }
 }
-module.exports = { Engine, editRoute, fileArgument, localUrl };
+module.exports = { Engine, editRoute, fileArgument, localUrl, canonicalDir, folderKey };
