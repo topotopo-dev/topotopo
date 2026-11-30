@@ -21,7 +21,7 @@ Thanks for your interest. A few things to know before you start.
   `npm run builtin` (line-ups, thumbnails, the README table), then publish the change as the package's next version with
   `npm run builtin -- --publish <name> --note "what changed"`, which numbers it as for any package. `npm test` fails while a
   built-in package's working folder differs from its newest version: a change reaches packages only as a new version they update to.
-- **Licences.** Dependencies that ship must be permissive: MIT, Apache-2.0, BSD, ISC, MPL-2.0, Unicode-3.0, Zlib, 0BSD, Unlicense or CC0. No GPL or AGPL anywhere in the tree. LGPL is tolerated only for optional native modules that our code never calls and that load dynamically if present (today: sharp/libvips, an optional dependency of gltf-transform); `npm run notice` lists them and flags anything outside this list.
+- **Licences.** Accepted licences are MIT, Apache-2.0, BSD, ISC, MPL-2.0, Unicode-3.0, Zlib, 0BSD, Unlicense and CC0. No GPL or AGPL anywhere in the tree. The npm package permits LGPL for optional native modules that load dynamically and that our code never calls (sharp/libvips via gltf-transform). Run `npm run notice` to check npm dependencies. The Windows desktop distribution also permits Electron's bundled LGPL FFmpeg DLL. Keep Electron's licence and its bundled Chromium notices with the app.
   Run `npm run notice` after adding one so `NOTICE` carries its licence text; after a change to the Rust crates of
   `kernels/` (Cargo.lock) it needs `cargo`. `npm test` checks NOTICE without Rust.
 - **File icons are drawn in SVG.** The Windows icons of packages and workspaces are drawn in `assets/icons/src`;
