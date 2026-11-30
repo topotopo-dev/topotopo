@@ -36,6 +36,10 @@ await builder.build({
   config: {
     directories: { output: path.join(output, 'app') },
     extraMetadata: { version: pkg.version },
-    extraResources: [{ from: engine, to: 'engine', filter: ['**/*'] }],
+    // electron-builder filters node_modules from extraResources. The separate Node
+    // runtime needs its full locked production tree, including the viewer's assets.
+    afterPack({ appOutDir }) {
+      fs.cpSync(engine, path.join(appOutDir, 'resources', 'engine'), { recursive: true });
+    },
   },
 });

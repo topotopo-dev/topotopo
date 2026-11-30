@@ -25,6 +25,7 @@
       "onlyLoadAppFromAsar": true
     },
     "win": {
+      "signExecutable": false,
       "icon": "../assets/icons/topotopo-package.ico",
       "target": "dir"
     }
