@@ -1,0 +1,18 @@
+TopoTopo uses Electron's FFmpeg shared library (ffmpeg.dll). FFmpeg is
+licensed under the GNU Lesser General Public License, version 2.1 or later.
+See LICENSES.chromium.html and LICENSE.electron.txt in this directory.
+
+This DLL comes from the standard Windows Electron v45.5.0 distribution.
+https://github.com/electron/electron/releases/tag/v45.5.0
+
+The corresponding Chromium revision is 156.0.8078.109. Its DEPS file
+pins the Chromium FFmpeg fork at 9db86ce5b5b454dfc96c435f9f0723012980c37f.
+https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.109/DEPS
+https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f
+
+Electron's tagged checkout applies its FFmpeg patches in the order listed
+in patches/ffmpeg/.patches. Its Windows release uses build/args/release.gn,
+which imports all.gn and builds FFmpeg as a shared library.
+https://github.com/electron/electron/tree/v45.5.0/patches/ffmpeg
+https://github.com/electron/electron/tree/v45.5.0/build/args
+https://github.com/electron/electron/blob/v45.5.0/docs/development/build-instructions-gn.md
