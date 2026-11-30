@@ -590,6 +590,11 @@ topotopo library add props D:/shared/props
 topotopo web
 ```
 
+`topotopo web --json --port 0` starts a private web session on a free loopback port. Its first stdout line is
+`{"url":"http://127.0.0.1:PORT/"}`, and diagnostics go to stderr. JSON sessions stay up until stdin closes or the
+web app receives a stop request. They use `--port` directly (a free port by default) and stay independent of
+the shared `web.lock` used by `topotopo open`.
+
 `topotopo open <file.topo | file.topows | folder>` opens one package or workspace in your browser: it finds the web
 app of your user (a small lock file, `web.lock`, in `~/.topotopo`), starts one unseen when none runs, lists the
 package or workspace for that run when the config does not (the config is not changed) and opens its page. With no

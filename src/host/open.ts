@@ -146,7 +146,7 @@ export async function probe(port: number, limit: number): Promise<{ state: 'live
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/health`, { headers: { connection: 'close' }, signal: AbortSignal.timeout(Math.min(5000, Math.max(500, limit - (Date.now() - t0)))) });
       const j: any = await res.json().catch(() => null);
-      return j?.web === true && Number.isInteger(j.pid) ? { state: j.stopping === true ? 'stopping' : 'live', health: j } : { state: 'other' };
+      return j?.web === true && j.open !== false && Number.isInteger(j.pid) ? { state: j.stopping === true ? 'stopping' : 'live', health: j } : { state: 'other' };
     } catch (e: any) {
       if (e?.cause?.code === 'ECONNREFUSED') return { state: 'closed' };
       if (e?.name !== 'TimeoutError') await sleep(200); // a reset, a connection that did not open yet: asked again

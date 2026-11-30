@@ -27,7 +27,7 @@
 //   node src/cli.ts mcp [--package dir] [--viewer]   the MCP server (src/mcp/server.ts) over stdio
 //   node src/cli.ts view <graph.json> [--port 7341]      live 3D viewer in the browser, re-cooks on every save;
 //                                                         guides and dropped files go to the package's inputs/
-//   node src/cli.ts web [--port 7340] [--library dir]  the web app for the workspaces and libraries (src/packages/commands.ts)
+//   node src/cli.ts web [--port 7340] [--library dir] [--json]  the web app for the workspaces and libraries (src/packages/commands.ts)
 //   node src/cli.ts open [<file.topo | file.topows | folder>]   open a package or workspace in the browser;
 //                                                         starts the web app unseen when none runs
 //                                                         open --stop stops that web app
@@ -222,7 +222,7 @@ if (!argv.length || argv.includes('-h') || argv.includes('--help')) {
     `       ${prog} mcp [--package dir] [--viewer]   (the MCP server over stdio, for MCP clients)`,
     `       ${prog} view <graph.json> [--port 7341] [--follow owner/name]   (live 3D viewer in the browser; re-cooks when the file is saved; guides and files dropped on the page go to the package's inputs/, beside the file in no package)`,
     `       ${prog} refresh <graph.json> <generated.json | ->   (a regenerated graph written over graph.json keeping what a person tuned: changed var values that still fit, control labels and steps, node ui, meta; - reads stdin)`,
-    `       ${prog} web [--port 7340] [--library <folder>] [--no-bake]   (the web app: the registered workspaces and every library's packages, stable links for a board)`,
+    `       ${prog} web [--port 7340] [--library <folder>] [--no-bake] [--json]   (the web app: the registered workspaces and every library's packages, stable links for a board)`,
     `       ${prog} open [<file.topo | file.topows | folder>]   (open a package or workspace in the browser, starting the web app unseen when none runs; no path: the home page; open --stop stops that web app; $TOPOTOPO_HOME names the TopoTopo folder, $TOPOTOPO_BROWSER_LOG a file to write the address to instead of opening a browser)`,
     '         The web app started by open stops after two minutes with no open pages or running editors, once any running bake finishes.',
     `       ${prog} library add <name> <folder> | remove <name> | list | new <library or workspace> <folder/name> [--title t] [--tags a,b] | bake <package>|--stale|--all   (registered libraries)`,

@@ -35,6 +35,7 @@ import { builtinLibrary, compareVersions, copyRecord, isDefaultOutput, published
 import type { VersionInfo } from '../packages/registry.ts';
 import { engineSha256 } from '../host/engine-code.ts';
 import { webPort } from '../host/open.ts';
+import { killSessionChild, sessionChildDetached } from '../host/session-child.ts';
 import { isPublishedCopy } from '../host/godot.ts';
 import { CACHE_MAX_BYTES, cacheClear, cacheRoot, cacheUsage } from '../host/cook.ts';
 import { NODE_CACHE_MAX_BYTES, clearNodeCache, nodeCacheFolder, nodeCacheUsage } from '../host/diskcache.ts';
@@ -80,6 +81,7 @@ const CHANGED_BANNER = '<div class="changed" role="status">TopoTopo has changed 
 /** How long a bake that is running is given to finish when the web app is stopped, and an editor to leave. */
 // an editor is given longer than the export it may be finishing (EDITOR_GRACE_MS in src/packages/commands.ts)
 const BAKE_STOP_MS = 20_000, EDITOR_STOP_MS = 20_000;
+const SESSION_STOP_MS = 25_000;
 const README = /^(readme|index)\.(md|txt)$/i;
 
 /** A copy opened through an alias is still a copy of the same package. */
@@ -141,8 +143,10 @@ async function packageStorage(listed: Package[]) {
 }
 
 export interface WebOptions {
-  /** default: the config's web.port (7340); TOPOTOPO_WEB_PORT overrides it; 0 picks a free port */
+  /** default: the config's web.port (7340); for plain web, TOPOTOPO_WEB_PORT overrides it; 0 picks a free port */
   port?: number;
+  /** a web --json session with its own port, lifetime and editor children */
+  session?: boolean;
   config?: WebConfig;
   /** bake packages whose previews are missing or stale (default true) */
   bake?: boolean;
@@ -165,6 +169,7 @@ export interface WebServer {
   /** read the libraries again (the server does so on file changes and every 5 minutes) */
   rescan: () => void;
   queue: BakeQueue;
+  stop: () => void;
   close: () => void;
 }
 
@@ -173,7 +178,7 @@ export async function runningWeb(port: number): Promise<string | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
     const j: any = await res.json();
-    return j?.web ? `http://127.0.0.1:${port}/` : null;
+    return j?.web && j.open !== false ? `http://127.0.0.1:${port}/` : null;
   } catch { return null; }
 }
 
@@ -192,11 +197,11 @@ const firstLine = (s: string | undefined) => { const l = (s ?? '').trim().split(
 export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const cfg = o.config ?? loadConfig();
   const requestedPort = o.port ?? cfg.web.port;
-  const port = webPort(requestedPort);
+  const port = o.session ? requestedPort : webPort(requestedPort);
   const log = o.log ?? (() => {});
   const bakeOn = o.bake ?? true;
   const idleOverride = Number(process.env.TOPOTOPO_WEB_IDLE_MS);
-  const idleMs = o.onStop && process.env.TOPOTOPO_WEB_IDLE === '1'
+  const idleMs = !o.session && o.onStop && process.env.TOPOTOPO_WEB_IDLE === '1'
     ? (Number.isInteger(idleOverride) && idleOverride > 0 && idleOverride <= 2 ** 31 - 1 ? idleOverride : 120_000)
     : undefined;
   const storage = { nodes: o.storage?.nodes ?? nodeCacheFolder(), cooks: o.storage?.cooks ?? cacheRoot() };
@@ -363,6 +368,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   let bakeLocations = new Map<string, BakeLocation>();
   const queue = new BakeQueue({
     log,
+    session: o.session,
     onChange: (dir) => {
       if (dir) {
         const p = byDir.get(folderKey(dir));
@@ -582,8 +588,14 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const p = byDir.get(folderKey(path.dirname(parent)));
     if (p && builtinAt.get(p.dir)?.versions.some((v) => v.version === path.basename(dir))) return p;
   };
-  /** The page of a package folder or a workspace folder, listed first when it is not. */
-  const openPage = (kind: 'package' | 'workspace', dir: string): string => {
+  const editPageOf = (p: Package) => {
+    const edit = urls.edit(p.lib, p.id);
+    if (!edit) throw new HttpError(400, 'TopoTopo\'s built-in packages are read-only here. TopoTopo\'s repository publishes them.');
+    return edit;
+  };
+
+  /** The page of a package or workspace, or a working package's editor, listed first when it is not. */
+  const openPage = (kind: 'package' | 'workspace', dir: string, edit = false): string => {
     if (kind === 'workspace') {
       const file = workspaceAt(dir);
       if (!file) throw new HttpError(400, `${dir} holds no .topows file`);
@@ -601,11 +613,14 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         throw new HttpError(409, `${dir} is a copy of ${rel[1] && rel[2] ? `${rel[1]}/${rel[2]}` : 'a package'} that the workspace "${wsName}" uses (its ${WORKSPACE_PACKAGES} folder), which has no page: open the package itself, in the folder of the workspace or library that holds it`);
       if (copy) {
         const builtin = builtinVersionAt(copy);
-        if (builtin) return pageOf(builtin);
+        if (builtin) return edit ? editPageOf(builtin) : pageOf(builtin);
         const parent = path.dirname(copy), source = path.dirname(parent), version = path.basename(copy);
         if (path.basename(parent).toLowerCase() === 'versions' && VERSION_RE.test(version)) {
           const original = manifestAt(source);
-          if (original && !publishedFolder(original.file)) return `${openPage('package', source)}?copy=${encodeURIComponent(version)}`;
+          if (original && !publishedFolder(original.file)) {
+            if (edit) throw new HttpError(409, `${dir} is a read-only published copy. Open its package's working folder (${source}) to edit it.`);
+            return `${openPage('package', source)}?copy=${encodeURIComponent(version)}`;
+          }
         }
         const storage = path.dirname(source);
         const holder = packageDirOf(parent) ?? ws ?? (path.basename(storage).toLowerCase() === WORKSPACE_PACKAGES ? path.dirname(storage) : parent);
@@ -630,7 +645,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       }
     }
     if (!p) throw new HttpError(409, `${dir} is a package the web app cannot list (another package there uses its id, or its manifest cannot be read): see its folder page`);
-    return pageOf(p);
+    return edit ? editPageOf(p) : pageOf(p);
   };
 
   // Local open requests carry only a random page address back to the browser. The details stay here.
@@ -682,9 +697,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (createdFolder) try { fs.rmdirSync(dir); } catch { /* keep anything that was written */ }
       throw e;
     }
-    openPage('package', dir);
-    const p = byDir.get(folderKey(dir))!;
-    return urls.edit(p.lib, p.id);
+    return openPage('package', dir, true);
   };
 
   // ---------------------------------------------------------------- editors
@@ -692,12 +705,17 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const editorErrors = new Map<string, string>();
   const editorAlive = (child: ChildProcess) => !!child.pid && child.exitCode === null && child.signalCode === null && !child.killed;
   const hasLiveEditors = () => [...editors.values()].some(({ child }) => editorAlive(child));
+  const killEditor = (child: ChildProcess, hard = false) => safe('stop editor', () => {
+    if (o.session && !hard) killSessionChild(child);
+    else child.kill(hard ? 'SIGKILL' : undefined);
+  });
   const editorReason = (error: unknown) => {
     const text = (error instanceof Error ? error.message : String(error)).trim().replace(/\s*[\r\n]+\s*/g, ' ');
     return /[.!?]$/.test(text) ? text : `${text}.`;
   };
   const editorFor = (p: Package) => {
     const child = spawn(process.execPath, [cli, 'edit', p.dir, '--json'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+      detached: o.session && sessionChildDetached,
       env: { ...process.env, TOPOTOPO_EDITOR_REOPEN: new URL(urls.edit(p.lib, p.id)!, base).href } });
     const editor = { child, package: p.manifest.title, url: null as string | null, memory: null as number | null };
     editors.set(p.dir, editor);
@@ -710,7 +728,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     };
     const t = setTimeout(() => {
       failStart('The editor did not start within a minute.');
-      safe('stop editor', () => { child.kill(); });
+      killEditor(child);
     }, EDITOR_START_MS);
     t.unref();
     const output = createInterface({ input: child.stdout!, crlfDelay: Infinity });
@@ -737,32 +755,49 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
    * starts), each editor is asked to end (its stdin is closed: its viewer closes and it leaves; only one that does not is
    * ended), the pages' event streams close and the server stops listening.
    */
-  let stopping: Promise<void> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const shutdown = (): Promise<void> => stopping ??= (async () => {
-    clearInterval(periodic); clearInterval(keepAlive); clearTimeout(changeTimer); clearTimeout(warm);
+  const stopWatchingAll = () => {
+    clearInterval(periodic); clearInterval(keepAlive); clearTimeout(idleTimer); clearTimeout(changeTimer); clearTimeout(warm);
     closed = true;
     for (const w of watchers) w.close();
+  };
+  const closeServer = () => {
+    for (const c of clients) c.end();
+    server.close();
+    server.closeAllConnections();
+  };
+  const close = (hard = false) => {
+    stopWatchingAll();
+    safe('stop bakes', () => { queue.close(hard); });
+    for (const { child } of editors.values()) killEditor(child, hard);
+    closeServer();
+  };
+  const shutdown = async () => {
+    stopWatchingAll();
     await Promise.all([
+      new Promise<void>((resolve) => setTimeout(resolve, 50)), // allow the stop response to reach the client
       queue.stop(BAKE_STOP_MS),
       ...[...editors.values()].map(({ child }) => new Promise<void>((resolve) => {
         if (!editorAlive(child)) return resolve();
-        const t = setTimeout(() => { safe('stop editor', () => { child.kill(); }); resolve(); }, EDITOR_STOP_MS);
+        const t = setTimeout(() => { killEditor(child); if (!o.session) resolve(); }, EDITOR_STOP_MS);
         t.unref();
         child.once('close', () => { clearTimeout(t); resolve(); });
         child.stdin?.end();
       })),
     ]);
-    for (const c of clients) c.end();
-    server.close();
-    server.closeAllConnections?.();
-  })();
+    closeServer();
+  };
   const stop = () => {
     const onStop = o.onStop;
     if (!onStop || stopRequested) return;
     stopRequested = true;
-    clearTimeout(idleTimer);
-    setTimeout(() => { void shutdown().then(onStop, (e) => { log(`stop: ${e?.message ?? e}`); onStop(); }); }, 50).unref();
+    const deadline = o.session ? setTimeout(() => { close(true); onStop(); }, SESSION_STOP_MS).unref() : undefined;
+    const finish = () => { clearTimeout(deadline); onStop(); };
+    void shutdown().then(finish, (e) => {
+      log(`stop: ${e?.message ?? e}`);
+      close();
+      finish();
+    });
   };
   const checkIdleAfter = (ms = idleMs) => {
     if (ms === undefined || closed || stopRequested) return;
@@ -1259,6 +1294,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (write && origin !== undefined && origin !== `http://${host}`) return json(403, { error: `cross-origin ${req.method} refused (${origin})` });
       const u = new URL(req.url ?? '/', 'http://localhost');
       const seg = u.pathname.split('/').slice(1);
+      if (stopRequested && write && u.pathname !== '/api/stop') throw new HttpError(503, 'this web app is stopping: open the file again in a moment');
 
       if (u.pathname === '/' || u.pathname === '/index.html') {
         // TopoTopo's built-in library as it is now: a built-in package published while the web app runs shows
@@ -1298,8 +1334,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       }
       // a web app that is stopping (its bakes finish first, which can take seconds) is not one to open a file in: it says so
       // with its pid, and `topotopo open` waits for it to leave and starts another
-      if (u.pathname === '/api/health' && stopRequested) return json(503, { web: true, stopping: true, pid: process.pid });
-      if (u.pathname === '/api/health') return json(200, { web: true, pid: process.pid, version: TOPOTOPO_VERSION, engine, open: true, libraries: scans.length, packages: packages.size, baking: queue.size });
+      if (u.pathname === '/api/health' && stopRequested) return json(503, { web: true, stopping: true, pid: process.pid, ...(o.session ? { open: false } : {}) });
+      if (u.pathname === '/api/health') return json(200, { web: true, pid: process.pid, version: TOPOTOPO_VERSION, engine, open: !o.session, libraries: scans.length, packages: packages.size, baking: queue.size });
       if (u.pathname === '/api/status') {
         if (write) throw new HttpError(405, 'GET');
         const running = [...editors.values()].filter(({ child }) => editorAlive(child)).map(({ package: title, memory }) => ({ package: title, memory }));
@@ -1342,6 +1378,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         if (req.headers['x-topotopo-open'] !== '1') throw new HttpError(403, 'only topotopo open and this page may ask for this');
         let text = '';
         for await (const c of req) { text += c; if (text.length > 100_000) throw new HttpError(413, 'too long'); }
+        if (stopRequested && u.pathname !== '/api/stop') throw new HttpError(503, 'this web app is stopping: open the file again in a moment');
         if (bakeAction) {
           let ask: { action?: unknown; package?: unknown } | null = null;
           try { ask = JSON.parse(text); } catch { /* a JSON body is required */ }
@@ -1374,7 +1411,6 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           stop();
           return;
         }
-        if (stopRequested) throw new HttpError(503, 'this web app is stopping: open the file again in a moment');
         // `topotopo open`: the page of a package, workspace or folder, which the web app can list for this run
         // (nothing is written to the config). The program tells its version and engine code: when they are not this web
         // app's, every page says so (changedSince)
@@ -1390,7 +1426,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           const p = byDir.get(folderKey(dir));
           return json(200, { url: p ? pageOf(p) : rememberOpenPage({ dir }) });
         }
-        return json(200, { url: openPage(ask.kind, dir) });
+        const edit = ask.kind === 'package' && ask.edit === true;
+        const url = openPage(ask.kind, dir, edit);
+        return json(200, { url, ...(o.session && (edit || ask.kind === 'workspace') ? { dir: fs.realpathSync.native(dir) } : {}) });
       }
       if (u.pathname === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -1466,10 +1504,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const rest = seg.slice(3);
         if (rest[0] === 'edit') {
           const wait = u.searchParams.get('wait') === '1';
-          let p: Package;
+          let p: Package, edit: string;
           try {
             p = find(decodeURIComponent(seg[1]), decodeURIComponent(seg[2]));
-            if (isBuiltin(p)) throw new HttpError(400, 'TopoTopo\'s built-in packages are not edited or baked here: TopoTopo\'s repository publishes them');
+            edit = editPageOf(p);
             if (stopRequested) throw new HttpError(503, 'TopoTopo is stopping.');
           } catch (e) {
             const code = e instanceof HttpError ? e.status : 500;
@@ -1480,11 +1518,11 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           if (wait) {
             const error = editorErrors.get(p.dir);
             if (error !== undefined) { editorErrors.delete(p.dir); return json(500, { ok: false, error }); }
-            if (editor?.url && editorAlive(editor.child)) return json(200, { ok: true, url: editor.url });
+            if (editor?.url && editorAlive(editor.child)) return json(200, { ok: true, url: editor.url, ...(o.session ? { dir: fs.realpathSync.native(p.dir) } : {}) });
             if (editor && !editor.url) return json(200, { ok: true, starting: true });
             return json(404, { ok: false, error: 'The editor is no longer starting.' });
           }
-          const edit = urls.edit(p.lib, p.id)!, back = pageOf(p);
+          const back = pageOf(p);
           if (editor?.url && editorAlive(editor.child)) return redirect(302, editor.url);
           if (!editor || !editorAlive(editor.child) || editorErrors.has(p.dir)) {
             editorErrors.delete(p.dir);
@@ -1572,20 +1610,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   // the audits of the trees, made now so that the first page does not wait for them
   rewarm();
   return {
-    url: base + '/', port: actual, rescan, queue,
-    close: () => {
-      clearInterval(periodic);
-      clearInterval(keepAlive);
-      clearTimeout(idleTimer);
-      clearTimeout(changeTimer);
-      clearTimeout(warm);
-      closed = true;
-      for (const w of watchers) w.close();
-      queue.close();
-      for (const e of editors.values()) e.child.kill();
-      for (const c of clients) c.end();
-      server.close();
-      server.closeAllConnections?.();
-    },
+    url: base + '/', port: actual, rescan, queue, stop,
+    close: () => close(),
   };
 }
