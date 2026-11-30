@@ -13,8 +13,9 @@ const repo = path.dirname(desktop);
 const node = path.resolve(nodeFolder, 'node.exe');
 const license = path.resolve(nodeFolder, 'LICENSE');
 fs.accessSync(license);
-const [major, minor, arch] = execFileSync(node, ['-p', "[...process.versions.node.split('.').slice(0, 2), process.arch].join(' ')"], { encoding: 'utf8' }).trim().split(' ');
-if (Number(major) < 22 || (Number(major) === 22 && Number(minor) < 18)) throw new Error('Node 22.18 or newer is required');
+const runtime = JSON.parse(execFileSync(node, ['-p', 'JSON.stringify({ version: process.versions.node, arch: process.arch })'], { encoding: 'utf8' }));
+const [major, minor] = runtime.version.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 18)) throw new Error('Node 22.18 or newer is required');
 const output = path.resolve(outputFolder);
 fs.mkdirSync(output); // A new folder keeps a previous build intact.
 const engine = path.join(output, 'engine');
@@ -25,13 +26,13 @@ const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
 const tarball = path.join(output, `${pkg.name}-${pkg.version}.tgz`);
 execFileSync('tar.exe', ['-xf', tarball, '-C', engine, '--strip-components=1'], { stdio: 'inherit' });
 fs.copyFileSync(path.join(repo, 'package-lock.json'), path.join(engine, 'package-lock.json'));
-npm(['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], engine);
+npm(['ci', '--omit=dev', `--cpu=${runtime.arch}`, '--ignore-scripts', '--no-audit', '--no-fund'], engine);
 fs.copyFileSync(node, path.join(engine, 'node.exe'));
 fs.copyFileSync(license, path.join(engine, 'LICENSE.node'));
 
 await builder.build({
   projectDir: desktop,
-  targets: builder.Platform.WINDOWS.createTarget('dir', builder.archFromString(arch)),
+  targets: builder.Platform.WINDOWS.createTarget('dir', builder.archFromString(runtime.arch)),
   publish: 'never',
   config: {
     directories: { output: path.join(output, 'app') },

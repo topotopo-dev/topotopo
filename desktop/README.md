@@ -4,7 +4,7 @@ The Windows app opens a `.topo` package in its editor and a `.topows` workspace 
 
 ## Build an unpacked app on Windows
 
-Install Node 22.18 or newer and extract the official Node Windows zip for your architecture. From the repository root run:
+Install Node 22.18 or newer and extract the official Node Windows zip for your architecture. Run these commands from the repository root.
 
 ```powershell
 npm ci
