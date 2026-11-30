@@ -90,6 +90,8 @@ try {
   const tarball = path.join(tmp, info.filename);
   const files: string[] = info.files.map((f: any) => f.path);
   console.log(`${info.filename}: ${files.length} files, ${(info.size / 1e6).toFixed(2)} MB packed, ${(info.unpackedSize / 1e6).toFixed(2)} MB unpacked`);
+  const desktopFiles = files.filter((file) => /^desktop\//i.test(file));
+  check(!desktopFiles.length, `tarball excludes the desktop app${desktopFiles.length ? `; found: ${desktopFiles.slice(0, 10).join(', ')}` : ''}`);
   for (const file of files) {
     const extension = file.match(/\.(?:exe|dll|ps1|bat|cmd|vbs|msi|scr)$/i)?.[0];
     if (extension) check(false, `${file} contains a disallowed file extension (${extension})`);

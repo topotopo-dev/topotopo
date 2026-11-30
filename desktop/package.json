@@ -1,0 +1,32 @@
+{
+  "name": "topotopo-desktop",
+  "version": "0.6.0",
+  "private": true,
+  "description": "TopoTopo package editor and workspace browser",
+  "author": "faxcorp",
+  "license": "Apache-2.0",
+  "main": "main.cjs",
+  "scripts": {
+    "unpack": "node unpack.mjs"
+  },
+  "devDependencies": {
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.topotopo.desktop",
+    "productName": "TopoTopo",
+    "electronVersion": "45.5.0",
+    "files": ["*.cjs", "!*.test.cjs"],
+    "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "icon": "../assets/icons/topotopo-package.ico",
+      "target": "dir"
+    }
+  }
+}
