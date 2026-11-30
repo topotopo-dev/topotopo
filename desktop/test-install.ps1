@@ -27,14 +27,24 @@ if (!$InTestProfile) {
         $acl = Get-Acl -LiteralPath $stage
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit, ObjectInherit','None','Allow'))
         Set-Acl -LiteralPath $stage -AclObject $acl
-        $credential = [pscredential]::new("$env:COMPUTERNAME\$name",$password)
         $argsPS = '-NoLogo -NoProfile -NonInteractive -File "' + (Join-Path $stage 'test-install.ps1') + '" -InTestProfile'
-        $errors = Join-Path $stage 'errors.txt'
-        $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $argsPS -Credential $credential -LoadUserProfile -WorkingDirectory $stage -RedirectStandardError $errors -PassThru -Wait
+        # Task Scheduler signs in as the new user and supplies that user's environment.
+        $action = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument $argsPS -WorkingDirectory $stage
+        $taskName = 'TopoTopo installer acceptance'
+        $credential = [pscredential]::new("$env:COMPUTERNAME\$name",$password)
+        Register-ScheduledTask -TaskName $taskName -Action $action -User $credential.UserName -Password $credential.GetNetworkCredential().Password | Out-Null
+        try {
+            Start-ScheduledTask -TaskName $taskName
+            $limit = (Get-Date).AddMinutes(5)
+            do {
+                Start-Sleep -Seconds 1
+                $info = Get-ScheduledTaskInfo -TaskName $taskName
+                $state = (Get-ScheduledTask -TaskName $taskName).State
+            } while (($state -in @('Running','Queued') -or $info.LastRunTime.Year -lt 2000) -and (Get-Date) -lt $limit)
+        } finally { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false }
         $log = Join-Path $stage 'acceptance.log'
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
-        if ($child.ExitCode -ne 0 -and (Test-Path -LiteralPath $errors)) { Get-Content -LiteralPath $errors }
-        Check ($child.ExitCode -eq 0) 'standard-user acceptance'
+        Check ($state -eq 'Ready' -and $info.LastTaskResult -eq 0 -and (Test-Path -LiteralPath (Join-Path $stage 'passed.txt'))) "standard-user acceptance (task result $($info.LastTaskResult))"
     } finally { Remove-LocalUser -SID $account.SID }
     return
 }
@@ -46,12 +56,7 @@ try {
     Check ($identity.Name -ieq "$env:COMPUTERNAME\$name" -and !$principal.IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)) 'disposable non-administrator identity'
     $profilePath = [Environment]::GetFolderPath('UserProfile')
     Check ($profilePath.Contains([char]0x010d)) 'non-ASCII Windows user profile'
-    $env:USERPROFILE = $profilePath
-    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData','Create')
-    $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData','Create')
-    $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
-    $env:TMP = $env:TEMP
-    [void][IO.Directory]::CreateDirectory($env:TEMP)
+    Check ($env:USERPROFILE -ieq $profilePath -and $env:LOCALAPPDATA.StartsWith($profilePath + '\',[StringComparison]::OrdinalIgnoreCase)) 'test user environment'
     $key = 'HKCU:\Software\TopoTopo'
     $classes = 'HKCU:\Software\Classes'
     Check (!(Test-Path -LiteralPath $key)) 'clean discovery key'
@@ -126,6 +131,7 @@ try {
     [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topows','','Other.Workspace')
     Uninstall $dir
     Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package' -and (Get-Item -LiteralPath "$classes\.topows").GetValue('') -eq 'Other.Workspace') 'prior and newly chosen handlers preserved'
+    Set-Content -LiteralPath (Join-Path $PSScriptRoot 'passed.txt') -Value 'passed'
 } catch {
     Write-Output $_.Exception.Message
     Write-Output $_.ScriptStackTrace

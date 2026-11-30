@@ -4,11 +4,13 @@ on:
   push:
     paths:
       - 'desktop/**'
+      - 'integrations/unreal/TopoTopo/**'
       - 'assets/icons/**'
       - '.github/workflows/windows-installer.yml'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'integrations/unreal/TopoTopo/**'
       - 'assets/icons/**'
       - '.github/workflows/windows-installer.yml'
   workflow_dispatch:
