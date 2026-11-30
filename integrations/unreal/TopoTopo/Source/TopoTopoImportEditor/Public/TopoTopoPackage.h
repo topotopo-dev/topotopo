@@ -139,7 +139,7 @@ public:
     UFUNCTION(CallInEditor, Category = "TopoTopo")
     void Recook();
 
-    /** Open the package in TopoTopo's viewer, in the browser. */
+    /** Open the package in the desktop app, or in the browser when the app is unavailable. */
     UFUNCTION(CallInEditor, Category = "TopoTopo")
     void OpenInTopoTopo();
 
