@@ -48,6 +48,12 @@
 
 !macro customUnInstall
   ${IfNot} ${isUpdated}
+    # The embedded installer stores a copy for differential updates.
+    !ifdef APP_INSTALLER_STORE_FILE
+      Delete "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
+      ${GetParent} "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}" $0
+      RMDir "$0"
+    !endif
     !insertmacro unregisterTopoFile ".topo" "${TOPO_PACKAGE}"
     !insertmacro unregisterTopoFile ".topows" "${TOPO_WORKSPACE}"
     ReadRegStr $0 HKCU "${TOPO_DISCOVERY}" "App"
