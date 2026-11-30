@@ -159,7 +159,7 @@ try {
         'inherited idle and port settings cannot affect the private session, and its startup diagnostic is on stderr');
       const workspace = await post(port, '/api/open', { kind: 'workspace', dir: ws });
       const workspaceAlias = await post(port, '/api/open', { kind: 'workspace', dir: alias });
-      const normal = await post(port, '/api/open', { kind: 'package', dir: pkg.dir });
+      const normal = await post(port, '/api/open', { kind: 'package', dir: aliasDir });
       const edit = await post(port, '/api/open', { kind: 'package', dir: aliasDir, edit: true });
       const builtin = await post(port, '/api/open', { kind: 'package', dir: builtinLibrary()[0].from, edit: true });
       check(workspace.status === 200 && workspace.url === '/w/session/' && workspace.dir === fs.realpathSync.native(ws)

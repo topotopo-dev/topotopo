@@ -1436,7 +1436,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         }
         const edit = ask.kind === 'package' && ask.edit === true;
         const identify = o.session && (edit || ask.kind === 'workspace');
-        const folder = identify ? realFolder(dir) : dir;
+        const folder = o.session ? realFolder(dir) : dir;
         const url = openPage(ask.kind, folder, edit);
         return json(200, { url, ...(identify ? { dir: folder } : {}) });
       }
