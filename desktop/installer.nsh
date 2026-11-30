@@ -9,6 +9,29 @@
   !define APP_FILENAME "${PRODUCT_FILENAME}"
 !macroend
 
+!macro requireClosedFile RELATIVE
+  ${Do}
+    ${IfNot} ${FileExists} "$INSTDIR\${RELATIVE}"
+      ${ExitDo}
+    ${EndIf}
+    # OPEN_EXISTING with write access checks whether Windows can replace this file.
+    # The probe shares all access and never writes to the file.
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${RELATIVE}", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p.r0'
+    ${If} $0 != -1
+      System::Call 'kernel32::CloseHandle(p r0)'
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close TopoTopo and any cooks using $INSTDIR\${RELATIVE}, then choose Retry." /SD IDCANCEL IDRETRY +3
+    SetErrorLevel 32
+    Quit
+  ${Loop}
+!macroend
+
+!macro customCheckAppRunning
+  !insertmacro requireClosedFile "${APP_EXECUTABLE_FILENAME}"
+  !insertmacro requireClosedFile "resources\engine\node.exe"
+!macroend
+
 !macro registerTopoFile EXT PROGID DESCRIPTION ICON
   WriteRegStr HKCU "${TOPO_CLASSES}\${PROGID}" "" "${DESCRIPTION}"
   WriteRegStr HKCU "${TOPO_CLASSES}\${PROGID}\DefaultIcon" "" '${ICON}'
