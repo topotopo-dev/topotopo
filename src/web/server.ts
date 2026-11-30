@@ -194,8 +194,15 @@ function engineWritten(ws: string): Root['engine'] {
 
 const firstLine = (s: string | undefined) => { const l = (s ?? '').trim().split('\n')[0] ?? ''; return l.length > 240 ? `${l.slice(0, 240)}…` : l; };
 
+/** Follow junctions and symlinks where possible; keep the path that pages report when a folder is missing. */
+const realFolder = (dir: string) => {
+  try { return fs.realpathSync.native(dir); } catch { return dir; }
+};
+
 export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
-  const cfg = o.config ?? loadConfig();
+  const configured = o.config ?? loadConfig();
+  const normalize = (ref: LibraryRef): LibraryRef => ({ ...ref, path: realFolder(ref.path) });
+  const cfg = o.session ? { ...configured, libraries: configured.libraries.map(normalize), workspaces: configured.workspaces.map(normalize) } : configured;
   const requestedPort = o.port ?? cfg.web.port;
   const port = o.session ? requestedPort : webPort(requestedPort);
   const log = o.log ?? (() => {});
@@ -1427,8 +1434,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           return json(200, { url: p ? pageOf(p) : rememberOpenPage({ dir }) });
         }
         const edit = ask.kind === 'package' && ask.edit === true;
-        const url = openPage(ask.kind, dir, edit);
-        return json(200, { url, ...(o.session && (edit || ask.kind === 'workspace') ? { dir: fs.realpathSync.native(dir) } : {}) });
+        const identify = o.session && (edit || ask.kind === 'workspace');
+        const folder = identify ? realFolder(dir) : dir;
+        const url = openPage(ask.kind, folder, edit);
+        return json(200, { url, ...(identify ? { dir: folder } : {}) });
       }
       if (u.pathname === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });

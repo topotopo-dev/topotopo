@@ -20,7 +20,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { createPackage } from '../src/web/library.ts';
 import { BUILTIN_LIBRARY } from '../src/config.ts';
 import type { WebConfig } from '../src/config.ts';
@@ -39,6 +40,7 @@ import { CACHE_MAX_BYTES } from '../src/host/cook.ts';
 import { NODE_CACHE_MAX_BYTES } from '../src/host/diskcache.ts';
 import { TOPOTOPO_VERSION, isNewerVersion } from '../src/host/version.ts';
 import { editCommand, editorIdleTick } from '../src/packages/commands.ts';
+import { probe as probeWeb } from '../src/host/open.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-web-'));
 // a config of its own: the libraries registered on this machine play no part
@@ -95,6 +97,143 @@ const page = async (p: string, port = g.port): Promise<Res & { url: string }> =>
 };
 
 try {
+  section('a private web session follows its parent');
+  {
+    const home = path.join(tmp, 'session-home'), config = path.join(home, 'config.json'), lock = path.join(home, 'web.lock');
+    write(config, {});
+    const env: NodeJS.ProcessEnv = { ...process.env, TOPOTOPO_HOME: home, TOPOTOPO_CONFIG: config, TOPOTOPO_WEB_PORT: 'ignored', TOPOTOPO_WEB_IDLE: '1', TOPOTOPO_WEB_IDLE_MS: '100' };
+    const cli = path.resolve('src/cli.ts');
+    const launch = (port = 0, envForChild = env) => {
+      const child = spawn(process.execPath, [cli, 'web', '--json', '--port', String(port), '--no-bake'], { env: envForChild });
+      const app = { child, stdout: '', stderr: '', exited: false };
+      child.stdin.on('error', () => {});
+      child.stdout.setEncoding('utf8').on('data', (s) => { app.stdout += s; });
+      child.stderr.setEncoding('utf8').on('data', (s) => { app.stderr += s; });
+      child.once('close', () => { app.exited = true; });
+      return app;
+    };
+    const ready = async (app: ReturnType<typeof launch>) => {
+      await until(() => app.stdout.includes('\n') || app.exited, 15_000);
+      const line = app.stdout.split(/\r?\n/)[0];
+      if (!/^\{"url":"http:\/\/127\.0\.0\.1:[1-9][0-9]*\/"\}$/.test(line)) throw new Error(`web session startup line: ${line || app.stderr}`);
+      return Number(new URL(JSON.parse(line).url).port);
+    };
+    const post = async (port: number, url: string, body?: object) => {
+      const r = await fetch(`http://127.0.0.1:${port}${url}`, {
+        method: 'POST', headers: { 'x-topotopo-open': '1' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(5000),
+      });
+      return { status: r.status, ...(await r.json() as { url: string; dir?: string; error?: string; queued?: boolean }) };
+    };
+    const streamAt = (port: number) => {
+      const state = { ready: false, closed: false };
+      const request = http.get({ host: '127.0.0.1', port, path: '/api/events' }, (r) => {
+        state.ready = r.headers['content-type'] === 'text/event-stream';
+        r.resume();
+      });
+      request.on('error', () => {});
+      request.once('close', () => { state.closed = true; });
+      return { state, request };
+    };
+    const portIsClosed = async (port: number) => {
+      try { await reqAt(port, '/'); return false; } catch { return true; }
+    };
+    const ws = path.join(home, 'actual-workspace'), alias = path.join(home, 'workspace-alias');
+    write(path.join(ws, 'session.topows'), { libraries: [] });
+    const pkg = createPackage({ name: 'session', path: ws }, 'kit', { graph: BOX });
+    fs.symlinkSync(ws, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const aliasDir = path.join(alias, 'kit'), canonicalDir = fs.realpathSync.native(pkg.dir);
+    const first = launch();
+    let firstStream: ReturnType<typeof streamAt> | undefined;
+    try {
+      const port = await ready(first);
+      check(!fs.existsSync(lock) && (await probeWeb(port, 3000)).state === 'other' && await runningWeb(port) === null,
+        'a private session creates no web.lock and terminal discovery skips its loopback port');
+      const lockText = JSON.stringify({ pid: first.child.pid, port });
+      write(lock, lockText);
+      const occupied = launch(port);
+      try {
+        check(await until(() => occupied.exited, 15_000) && occupied.child.exitCode === 1 && !occupied.stdout && /taken/.test(occupied.stderr),
+          'a private session reports a busy explicit port on stderr');
+      } finally { if (!occupied.exited) occupied.child.kill(); }
+      check((await reqAt(port, '/api/health')).status === 200 && first.stderr.includes('no libraries or workspaces yet'),
+        'inherited idle and port settings cannot affect the private session, and its startup diagnostic is on stderr');
+      const workspace = await post(port, '/api/open', { kind: 'workspace', dir: ws });
+      const workspaceAlias = await post(port, '/api/open', { kind: 'workspace', dir: alias });
+      const normal = await post(port, '/api/open', { kind: 'package', dir: pkg.dir });
+      const edit = await post(port, '/api/open', { kind: 'package', dir: aliasDir, edit: true });
+      const builtin = await post(port, '/api/open', { kind: 'package', dir: builtinLibrary()[0].from, edit: true });
+      check(workspace.status === 200 && workspace.url === '/w/session/' && workspace.dir === fs.realpathSync.native(ws)
+        && workspaceAlias.url === workspace.url && workspaceAlias.dir === workspace.dir && normal.url === '/w/session/kit/' && normal.dir === undefined
+        && edit.status === 200 && edit.url === '/p/session/kit/edit' && edit.dir === canonicalDir,
+        'workspace and editor opens return routes with canonical folder identity, and a normal package open keeps its page');
+      check(builtin.status === 400 && builtin.error?.includes('read-only') && !builtin.url, 'opening a built-in package for editing reports that it is read-only');
+      const portOfEditor = async () => {
+        const r = await reqAt(port, `${edit.url}?wait=1`);
+        return JSON.parse(r.body.toString()) as { ok?: boolean; url?: string; dir?: string };
+      };
+      const start = await reqAt(port, edit.url);
+      let editor: Awaited<ReturnType<typeof portOfEditor>> = {};
+      await until(async () => !!(editor = await portOfEditor()).url, 30_000);
+      check(start.status === 200 && editor.ok && editor.dir === canonicalDir, 'the edit page starts an editor and its wait route reports its origin with the same canonical folder');
+      if (!editor.url) throw new Error('no editor URL');
+      const editorPort = Number(new URL(editor.url).port);
+      firstStream = streamAt(port);
+      check(await until(() => firstStream!.state.ready, 5000), 'an event stream is connected when the session stops');
+      const bake = await post(port, '/p/session/kit/bake');
+      check(bake.queued, 'a bake is started before the session stops');
+      first.child.stdin.end();
+      check(await until(() => first.exited && firstStream!.state.closed, 29_000) && first.child.exitCode === 0
+        && await portIsClosed(port) && await portIsClosed(editorPort) && bakeState(pkg.dir)?.ok && first.stderr.includes(`bake ${canonicalDir}: ok`)
+        && first.stdout.trimEnd().split(/\r?\n/).length === 1 && fs.readFileSync(lock, 'utf8') === lockText,
+        `closing stdin lets the bake finish, closes the editor and event stream and leaves web.lock untouched (${first.stderr.trim()})`);
+    } finally {
+      firstStream?.request.destroy();
+      if (!first.exited) first.child.kill();
+    }
+
+    const early = launch();
+    try {
+      early.child.stdin.end();
+      check(await until(() => early.exited, 10_000) && early.child.exitCode === 0, 'stdin closed during startup still lets the session exit');
+    } finally { if (!early.exited) early.child.kill(); }
+
+    // Replace just the bake for this package with a process that stays busy and starts a child of its own.
+    const marker = path.join(home, 'busy-bake.json'), preload = path.join(home, 'busy-bake.mjs');
+    write(preload, `import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+if (process.argv[2] === 'library' && process.argv[3] === 'bake' && process.argv[4] === ${JSON.stringify(canonicalDir)}) {
+  const child = spawn(process.execPath, ['-e', "const s = require('node:http').createServer((req, res) => res.end()); s.listen(0, '127.0.0.1', () => console.log(s.address().port));"]);
+  const [port] = await once(child.stdout, 'data');
+  fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ pid: process.pid, child: child.pid, port: Number(port.toString()) }));
+  await once(child, 'exit');
+}
+`);
+    const busy = launch(0, { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() });
+    let stream: ReturnType<typeof streamAt> | undefined;
+    let bakeProcess: { pid: number; child: number; port: number } | undefined, ended = false;
+    try {
+      const port = await ready(busy);
+      const edit = await post(port, '/api/open', { kind: 'package', dir: pkg.dir, edit: true });
+      check((await post(port, edit.url.replace(/\/edit$/, '/bake'))).queued && await until(() => fs.existsSync(marker), 15_000),
+        'the forced shutdown test has a running bake and subprocess');
+      bakeProcess = JSON.parse(fs.readFileSync(marker, 'utf8')) as typeof bakeProcess;
+      stream = streamAt(port);
+      check(await until(() => stream!.state.ready, 5000), 'the forced shutdown test also has an event stream');
+      const start = Date.now();
+      const stopped = await post(port, '/api/stop');
+      ended = stopped.status === 200 && await until(() => busy.exited && stream!.state.closed, 29_000) && Date.now() - start < 30_000 && busy.child.exitCode === 0
+        && await portIsClosed(port) && !!bakeProcess && await portIsClosed(bakeProcess.port);
+      check(ended, `HTTP stop ends a long-running bake and its subprocess within 30 seconds (${Date.now() - start} ms)`);
+    } finally {
+      stream?.request.destroy();
+      if (!busy.exited) busy.child.kill();
+      if (!ended && bakeProcess) for (const pid of [bakeProcess.pid, bakeProcess.child]) {
+        try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      }
+    }
+  }
+
   section('the installed built-in library');
   {
     const source = BUILTIN_LIBRARY.path;
@@ -506,8 +645,8 @@ try {
     fs.cpSync(copy, dependency, { recursive: true });
     const copiesWeb = await startWeb({ config: { ...cfg, libraries: [{ name: 'copies', path: dependencies }], workspaces: [] }, port: 0 });
     try {
-      const open = async (dir: string) => {
-        const res = await fetch(`${copiesWeb.url}api/open`, { method: 'POST', headers: { 'x-topotopo-open': '1' }, body: JSON.stringify({ kind: 'package', dir }) });
+      const open = async (dir: string, edit?: boolean) => {
+        const res = await fetch(`${copiesWeb.url}api/open`, { method: 'POST', headers: { 'x-topotopo-open': '1' }, body: JSON.stringify({ kind: 'package', dir, edit }) });
         const result = await res.json() as { url?: string; error?: string };
         return { status: res.status, ...result };
       };
@@ -517,6 +656,9 @@ try {
       check(opened.status === 200 && opened.url === '/l/frozen-source/?copy=1.0'
         && openedPage.includes('You opened the published copy 1.0. Published copies are never changed: this is the package it was published from.'),
         'opening a published version lands on its working package with a notice');
+      const refusedEdit = await open(copy, true);
+      check(refusedEdit.status === 409 && refusedEdit.error?.includes('read-only published copy') && refusedEdit.error.includes(source.dir),
+        'opening a published version for editing reports the working package folder');
       check(!(await reqAt(copiesWeb.port, '/l/frozen-source/?copy=%3Cscript%3E')).body.includes('You opened the published copy'), 'an invalid copy version shows no notice');
       await sleep(3000);
       check(!copiesWeb.queue.pending(copy) && !fs.existsSync(path.join(copy, '.web')) && files() === beforeOpen,
