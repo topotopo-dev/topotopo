@@ -10,8 +10,8 @@ is `src/host/cook.ts`, `src/host/cook-command.ts` and `src/host/unreal.ts`; its 
 As for Godot, with Editor Preferences > Plugins > TopoTopo in place of Godot's editor settings. The CLI: `TOPOTOPO_CLI`; the
 TopoTopo Path setting; `node_modules/topotopo/dist/cli.js` in the project folder or a folder above it; `"install".cli` in the
 user's config (`~/.topotopo/config.json`, or the file `TOPOTOPO_CONFIG` names), which `topotopo unreal setup` writes;
-`topotopo.cmd` / `topotopo` on `PATH`. Node: `TOPOTOPO_NODE`; the Node Path setting; `"install".node`; `node` on `PATH`; then
-`C:/Program Files/nodejs`, `/usr/local/bin`, `/opt/homebrew/bin` and `/usr/bin`. Node 22.18 or newer runs TopoTopo.
+`topotopo.cmd` / `topotopo` on `PATH`. On Windows, a valid desktop installation is checked after project dependencies and before the install record. Node: `TOPOTOPO_NODE`; the Node Path setting; the Windows desktop installation; `"install".node`; `node` on `PATH`; then
+`C:/Program Files/nodejs`, `/usr/local/bin`, `/opt/homebrew/bin` and `/usr/bin`. Node 22.18 or newer runs TopoTopo. Open in TopoTopo launches the desktop app with the package when available, otherwise it opens the browser viewer.
 
 ## Commands
 

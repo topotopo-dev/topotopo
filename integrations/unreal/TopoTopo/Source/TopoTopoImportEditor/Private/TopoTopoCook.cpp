@@ -5,6 +5,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/FileHelper.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -12,6 +15,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "TopoTopoImportSettings.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogTopoTopo);
 
@@ -62,6 +69,40 @@ namespace
         return FString();
     }
 
+    struct FDesktopInstall
+    {
+        FString App, Node, Cli, Version;
+
+        bool IsValid() const
+        {
+            return !Version.IsEmpty() && !FPaths::IsRelative(App) && !FPaths::IsRelative(Node) && !FPaths::IsRelative(Cli)
+                && IsFile(App) && IsFile(Node) && IsFile(Cli);
+        }
+    };
+
+    FDesktopInstall DesktopInstall()
+    {
+        FDesktopInstall Result;
+#if PLATFORM_WINDOWS
+        auto Read = [](const TCHAR* Name, FString& Value)
+        {
+            DWORD Size = 0;
+            if (RegGetValueW(HKEY_CURRENT_USER, TEXT("Software\\TopoTopo"), Name, RRF_RT_REG_SZ, nullptr, nullptr, &Size) != ERROR_SUCCESS || Size < sizeof(TCHAR)) { return; }
+            TArray<TCHAR> Buffer;
+            Buffer.SetNumZeroed(Size / sizeof(TCHAR) + 1);
+            if (RegGetValueW(HKEY_CURRENT_USER, TEXT("Software\\TopoTopo"), Name, RRF_RT_REG_SZ, nullptr, Buffer.GetData(), &Size) == ERROR_SUCCESS)
+            {
+                Value = Buffer.GetData();
+            }
+        };
+        Read(TEXT("App"), Result.App);
+        Read(TEXT("Node"), Result.Node);
+        Read(TEXT("Cli"), Result.Cli);
+        Read(TEXT("Version"), Result.Version);
+#endif
+        return Result;
+    }
+
     FString FindCli()
     {
         const FString FromEnv = Env(TEXT("TOPOTOPO_CLI"));
@@ -78,6 +119,8 @@ namespace
             if (Up == Dir) { break; }
             Dir = Up;
         }
+        const FDesktopInstall Desktop = DesktopInstall();
+        if (Desktop.IsValid()) { return Desktop.Cli; }
         const FString FromRecord = InstallRecord(TEXT("cli"));
         if (!FromRecord.IsEmpty()) { const FString P = CliAt(FromRecord); if (!P.IsEmpty()) { return P; } }
         // the command on PATH: its package lies beside it
@@ -104,6 +147,8 @@ namespace
         if (IsFile(FromEnv)) { return FromEnv; }
         const FString& FromSettings = GetDefault<UTopoTopoImportSettings>()->NodePath;
         if (IsFile(FromSettings)) { return FromSettings; }
+        const FDesktopInstall Desktop = DesktopInstall();
+        if (Desktop.IsValid()) { return Desktop.Node; }
         const FString FromRecord = InstallRecord(TEXT("node"));
         if (IsFile(FromRecord)) { return FromRecord; }
         for (const FString& Dir : PathDirs())
@@ -151,6 +196,26 @@ namespace
 
     FString Quoted(const FString& S) { return TEXT("\"") + S + TEXT("\""); }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTopoTopoDesktopInstallTest, "TopoTopo.Editor.Desktop.InstallValidation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTopoTopoDesktopInstallTest::RunTest(const FString&)
+{
+    const FString File = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+    FDesktopInstall Install { File, File, File, TEXT("1.0") };
+    TestTrue(TEXT("absolute existing paths and version are accepted"), Install.IsValid());
+    Install.Version.Reset();
+    TestFalse(TEXT("a missing version is rejected"), Install.IsValid());
+    Install.Version = TEXT("1.0");
+    Install.Cli = TEXT("relative/cli.js");
+    TestFalse(TEXT("relative paths are rejected"), Install.IsValid());
+    Install.Cli = File + TEXT(".missing");
+    TestFalse(TEXT("a stale path is rejected"), Install.IsValid());
+    return true;
+}
+#endif
 
 bool TopoTopo::FindTools(FTools& OutTools, FString& OutError)
 {
@@ -327,8 +392,20 @@ namespace
     TMap<FString, FViewer> Viewers;
 }
 
-void TopoTopo::OpenViewer(const FString& PackageDir, const FString& Id)
+void TopoTopo::OpenViewer(const FString& Topo)
 {
+    const FString PackageDir = FPaths::GetPath(Topo);
+    const FString Id = FPaths::GetBaseFilename(Topo);
+    const FDesktopInstall Desktop = DesktopInstall();
+    if (Desktop.IsValid() && IsFile(Topo))
+    {
+        FProcHandle App = FPlatformProcess::CreateProc(*Desktop.App, *Quoted(Topo), true, false, false, nullptr, 0, *PackageDir, nullptr);
+        if (App.IsValid())
+        {
+            FPlatformProcess::CloseProc(App);
+            return;
+        }
+    }
     if (FViewer* V = Viewers.Find(PackageDir))
     {
         if (FPlatformProcess::IsProcRunning(V->Proc))

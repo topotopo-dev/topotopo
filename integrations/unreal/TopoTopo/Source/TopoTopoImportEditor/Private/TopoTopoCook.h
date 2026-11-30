@@ -73,7 +73,7 @@ namespace TopoTopo
     };
 
     /** The viewer on a package: `edit <dir> --json`, which says its URL on its first line. One per package; they end with the editor. */
-    void OpenViewer(const FString& PackageDir, const FString& Id);
+    void OpenViewer(const FString& Topo);
     void PollViewers();
     void StopViewers();
 }

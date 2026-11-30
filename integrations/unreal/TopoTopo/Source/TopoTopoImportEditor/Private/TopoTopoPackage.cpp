@@ -93,7 +93,7 @@ void UTopoTopoPackage::Recook()
 void UTopoTopoPackage::OpenInTopoTopo()
 {
     const FString Topo = SourceFile();
-    TopoTopo::OpenViewer(FPaths::GetPath(Topo), FPaths::GetBaseFilename(Topo));
+    TopoTopo::OpenViewer(Topo);
 }
 
 void UTopoTopoPackage::ShowCookReport()
