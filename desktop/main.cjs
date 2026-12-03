@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 const {
   Engine, EngineLog, EngineResponseError, editRoute, fileArgument, droppedFile,
   localUrl, canonicalDir, folderKey, workspaceKey,
@@ -72,74 +73,6 @@ function installShortcuts(win) {
   });
 }
 
-const DROP_WORLD = 'TopoTopo file drop';
-const DROP_BINDING = 'topoFileDropped';
-
-// The browser owns the native File objects. An isolated world handles only trusted
-// drops and lets the main process read their paths without exposing a page API.
-async function installDrops(contents, open, onError) {
-  const debug = contents.debugger;
-  debug.attach();
-  const contexts = new Map();
-  debug.on('message', (_event, method, params) => {
-    if (method === 'Runtime.executionContextCreated') {
-      const { id, uniqueId, name, auxData } = params.context;
-      if (name === DROP_WORLD && auxData?.type === 'isolated') contexts.set(id, uniqueId);
-    }
-    if (method === 'Runtime.executionContextDestroyed') contexts.delete(params.executionContextId);
-    if (method === 'Runtime.executionContextsCleared') contexts.clear();
-    if (method !== 'Runtime.bindingCalled' || params.name !== DROP_BINDING || !/^\d+$/.test(params.payload)) return;
-    const context = contexts.get(params.executionContextId);
-    if (!context) return;
-    const read = async () => {
-      const { result } = await debug.sendCommand('Runtime.evaluate', {
-        expression: 'takeTopoDrop(' + params.payload + ')', uniqueContextId: context,
-      });
-      if (!result.objectId) return;
-      let file;
-      try {
-        ({ path: file } = await debug.sendCommand('DOM.getFileInfo', { objectId: result.objectId }));
-      } finally {
-        await debug.sendCommand('Runtime.releaseObject', { objectId: result.objectId }).catch(() => {});
-      }
-      const target = await droppedFile(file);
-      if (target) open(target);
-    };
-    void read().catch(err => { if (!contents.isDestroyed()) onError(err); });
-  });
-  await debug.sendCommand('Runtime.enable');
-  await debug.sendCommand('Runtime.addBinding', { name: DROP_BINDING, executionContextName: DROP_WORLD });
-  await debug.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
-    worldName: DROP_WORLD,
-    runImmediately: true,
-    source: '(' + (() => {
-      const files = new Map();
-      let next = 0;
-      globalThis.takeTopoDrop = id => {
-        const file = files.get(id);
-        files.delete(id);
-        return file;
-      };
-      // Every page accepts a file drop, and its own handlers still run: the package editor adds
-      // other dropped files to its inputs and leaves package and workspace files to the app.
-      for (const type of ['dragenter', 'dragover', 'drop']) {
-        window.addEventListener(type, event => {
-          if (!event.dataTransfer?.types.includes('Files')) return;
-          event.preventDefault();
-          if (type !== 'drop') event.dataTransfer.dropEffect = 'copy';
-          if (!event.isTrusted || type !== 'drop') return;
-          for (const file of event.dataTransfer.files) {
-            if (!/\.(topo|topows)$/i.test(file.name)) continue;
-            const id = ++next;
-            files.set(id, file);
-            globalThis.topoFileDropped(String(id));
-          }
-        }, true);
-      }
-    }).toString() + ')()',
-  });
-}
-
 function splashPage(mark, message) {
   const escape = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const content = message
@@ -206,15 +139,35 @@ function runDesktop() {
     function createWindow(options) {
       const win = new BrowserWindow({
         ...options, show: false, backgroundColor: BACKGROUND,
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged },
+        webPreferences: {
+          sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged,
+          // A file dropped where a page does not take it reaches the app as a file: URL, which it opens or ignores.
+          navigateOnDragDrop: true,
+        },
       });
       installShortcuts(win);
       return win;
     }
 
+    // Chromium turns a file dropped where a page does not take it into a new-tab request for its file: URL. Open
+    // package and workspace files from it as a double-click does and ignore every other file. A file: navigation is
+    // never a drop: it is refused, and opened only when no page started it.
+    const isFileUrl = value => /^file:/i.test(value);
+    function openDropped(value) {
+      let file;
+      try { file = fileURLToPath(value); } catch { return; }
+      void droppedFile(file).then(target => { if (target) enqueue(target); }, err => log.error(err));
+    }
+
     const splash = createWindow({ width: 420, height: 320, resizable: false, maximizable: false, center: true });
-    splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    splash.webContents.on('will-frame-navigate', event => event.preventDefault());
+    splash.webContents.setWindowOpenHandler(({ url }) => {
+      if (isFileUrl(url)) openDropped(url);
+      return { action: 'deny' };
+    });
+    splash.webContents.on('will-frame-navigate', event => {
+      event.preventDefault();
+      if (event.isMainFrame && !event.initiator && isFileUrl(event.url)) openDropped(event.url);
+    });
     splash.webContents.on('will-redirect', event => event.preventDefault());
     const splashReady = new Promise(resolve => {
       splash.once('ready-to-show', () => resolve(true));
@@ -269,10 +222,19 @@ function runDesktop() {
       });
       const follow = url => void routeLink(url).catch(err =>
         report(err, 'TopoTopo could not open this page. Try opening it again.'));
-      win.webContents.setWindowOpenHandler(({ url }) => { follow(url); return { action: 'deny' }; });
+      win.webContents.setWindowOpenHandler(({ url }) => {
+        if (isFileUrl(url)) openDropped(url);
+        else follow(url);
+        return { action: 'deny' };
+      });
       const navigation = event => {
         let url;
         try { url = new URL(event.url); } catch { event.preventDefault(); return; }
+        if (url.protocol === 'file:') {
+          event.preventDefault();
+          if (event.isMainFrame && !event.initiator) openDropped(url.href);
+          return;
+        }
         if (url.protocol === 'http:' && url.origin === engine.base.origin && !editRoute(url, engine.base)) {
           const workspace = workspaceKey(url);
           if (!event.isMainFrame || !workspace || workspace === key) return;
@@ -292,11 +254,6 @@ function runDesktop() {
       const task = Promise.resolve().then(() => {
         active();
         return win.loadURL(url);
-      }).then(() => {
-        if (!entry.drops) {
-          entry.drops = installDrops(win.webContents, enqueue, err => log.error(err)).catch(err => log.error(err));
-        }
-        return entry.drops;
       }).catch(err => {
         if (!win.isDestroyed() && !shown.has(win) && loads.get(win)?.task === task) win.destroy();
         throw err;
@@ -444,7 +401,6 @@ function runDesktop() {
       try {
         mark = fs.readFileSync(markFile).toString('base64');
         await splash.loadURL(splashPage(mark));
-        await installDrops(splash.webContents, enqueue, err => log.error(err)).catch(err => log.error(err));
         if (!await splashReady || phase !== 'starting') return;
         splash.show();
         await engine.start();
