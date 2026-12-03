@@ -240,7 +240,8 @@ export function createLayers(ctx) {
       if (f) files.push(f);
     }
     if (!e.dataTransfer.items) files.push(...e.dataTransfer.files);
-    L.upload(files, folders);
+    // a package or workspace file is something to open, not an input (the desktop app opens it)
+    L.upload(files.filter((f) => !/\.topo(ws)?$/i.test(f.name)), folders);
   });
   return L;
 }

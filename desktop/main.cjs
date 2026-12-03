@@ -120,11 +120,12 @@ async function installDrops(contents, open, onError) {
         files.delete(id);
         return file;
       };
+      // Every page accepts a file drop, and its own handlers still run: the package editor adds
+      // other dropped files to its inputs and leaves package and workspace files to the app.
       for (const type of ['dragenter', 'dragover', 'drop']) {
         window.addEventListener(type, event => {
           if (!event.dataTransfer?.types.includes('Files')) return;
           event.preventDefault();
-          event.stopImmediatePropagation();
           if (type !== 'drop') event.dataTransfer.dropEffect = 'copy';
           if (!event.isTrusted || type !== 'drop') return;
           for (const file of event.dataTransfer.files) {
