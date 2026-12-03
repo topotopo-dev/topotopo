@@ -179,6 +179,14 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
   const configuredWebUrl = process.env.TOPOTOPO_WEB_URL;
   // Only the standalone edit command can discover a public web app through the lock.
   const terminal = process.argv[2] === 'edit' && !process.env.TOPOTOPO_EDITOR_REOPEN && !process.env.TOPOTOPO_EDITOR_SESSION;
+  let lockLookup: Promise<string | undefined> | undefined, lockExpires = 0;
+  const cachedLockedWebUrl = () => {
+    if (lockLookup && performance.now() < lockExpires) return lockLookup;
+    // Share an active probe as well as its result, including when the web app is unavailable.
+    lockExpires = Infinity;
+    lockLookup = lockedWebUrl().finally(() => { lockExpires = performance.now() + 3000; });
+    return lockLookup;
+  };
   const thumbnails = new Map<string, { dir: string; output: string }>();
   let closed = false, n = 0, shown = '', lastStamp = '';
   /** what the graphs must change for a big update applied in this viewer, by package */
@@ -528,7 +536,7 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
             // Find packages: the places the package looks in and TopoTopo's built-in packages, and whether this package can use each
             const q = { query: u.searchParams.get('q') ?? '', ...(u.searchParams.get('kind') ? { kind: u.searchParams.get('kind')! } : {}), ...(u.searchParams.get('tag') ? { tag: u.searchParams.get('tag')! } : {}) };
             const r = asked(() => searchPackages(pk?.start ?? ws.dir, q));
-            const address = configuredWebUrl ?? (terminal ? await lockedWebUrl() : undefined);
+            const address = configuredWebUrl ?? (terminal ? await cachedLockedWebUrl() : undefined);
             const web = address ? URL.parse(address) : null;
             const libraries = r.libraries.map((l) => {
               const folders = l.hits.length ? thumbnailFolders(l, r.workspaceDir) : null;

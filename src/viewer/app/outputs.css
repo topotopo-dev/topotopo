@@ -104,9 +104,9 @@ button:disabled { opacity: .45; cursor: default; }
 .pkg-hit:hover { background: var(--hover-bg); }
 .pkg-hitpicture { width: 48px; height: 48px; background: var(--view); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
 .pkg-hitpicture img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.pkg-hittitle, .pkg-hittype { display: block; overflow-wrap: anywhere; }
-.pkg-hittitle { font-size: 13px; font-weight: 600; }
-.pkg-hittype { font: var(--mono); color: var(--dim); }
+.pkg-hittitle { display: block; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
+.pkg-hittype { display: block; font: var(--mono); color: var(--dim); }
+.pkg-hittype > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: top; }
 .pkg-hitmeta, .pkg-hitactions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; margin-top: 4px; }
 .pkg-hitmeta .pkg-tags { flex-wrap: wrap; }
 .pkg-hitactions a { color: var(--text); border: 1px solid var(--line); border-radius: 2px; padding: 1px 8px; text-decoration: none; }

@@ -870,10 +870,12 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   /** A package's thumbnail of one of its outputs (thumbs/<output>.png, which TopoTopo's built-in packages keep). */
   const outputThumb = (p: Package, output: string) => (fs.existsSync(path.join(p.dir, 'thumbs', `${output}.png`)) ? `/p/${enc(p.lib)}/${enc(p.id)}/thumbs/${enc(output)}.png` : undefined);
   const outputFrame = (p: Package, version: string, graph: string, poster: string | null): ThumbnailFrame | undefined => {
+    // The kept built-in thumbnails were baked with the 32° sphere fit.
+    const baked: ThumbnailFrame | undefined = isBuiltin(p) && poster ? { fit: 'sphere' } : undefined;
     const file = graphFiles(path.join(p.dir, 'versions', version)).get(graph);
-    if (!file) return;
+    if (!file) return baked;
     const read = readGraphFile(file);
-    if (!('graph' in read) || !Object.keys(read.graph?.meta?.thumbnail_render ?? {}).length) return;
+    if (!('graph' in read) || !Object.keys(read.graph?.meta?.thumbnail_render ?? {}).length) return baked;
     try {
       const { azimuth, elevation, zoom, target, bounds, camera, grid, views, transparent, environment } = thumbOptions(read.graph);
       const view = views?.[0];
@@ -881,10 +883,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         azimuth: view?.startsWith('persp@') ? Number(view.slice(6)) : (view ? NAMED_VIEWS[view] : undefined) ?? azimuth,
         elevation, zoom, target, bounds, camera,
         grid: grid ?? (transparent || (environment && environment !== 'plain') ? false : undefined),
-        // The kept built-in thumbnails were baked with the 32° sphere fit.
-        ...(isBuiltin(p) && poster ? { fit: 'sphere' } : {}),
+        ...baked,
       };
-    } catch { /* an invalid render setting does not stop the model from opening */ }
+    } catch { return baked; }
   };
   /** A package's preview as a picture, when it has one: its baked thumbnail, a built-in package's first output's. */
   const previewOf = (p: Package) => {

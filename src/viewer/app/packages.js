@@ -19,6 +19,11 @@ import { kindTagsLine } from './output-info.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
+function linkURL(value, base) {
+  if (typeof value !== 'string' || !value) return null;
+  try { return new URL(value, base); } catch { return null; }
+}
+
 /** The day of an ISO time ("2026-10-28"), '' without one. */
 export const day = (iso) => (typeof iso === 'string' ? iso.slice(0, 10) : '');
 
@@ -222,7 +227,7 @@ export function createPackagesPanel(ctx, host) {
       for (const h of l.hits.slice(0, 40)) {
         const row = el('div', 'pkg-hit'), picture = el('div', 'pkg-hitpicture');
         const label = h.label || h.type.split('/').at(-1).replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
-        const thumb = typeof h.thumb === 'string' && h.thumb ? URL.parse(h.thumb, location.href) : null;
+        const thumb = linkURL(h.thumb, location.href);
         if (thumb?.origin === location.origin) {
           const img = el('img');
           img.alt = '';
@@ -232,7 +237,10 @@ export function createPackagesPanel(ctx, host) {
           picture.append(img);
         }
         picture.setAttribute('aria-hidden', 'true');
-        const body = el('div', 'pkg-hitbody'), name = el('code', 'pkg-hittype', h.type);
+        const body = el('div', 'pkg-hitbody'), name = el('code', 'pkg-hittype');
+        const segments = h.type.split('/');
+        for (const segment of segments.slice(0, -1)) name.append(el('span', '', segment + '/'), el('wbr'));
+        name.append(el('span', '', segments.at(-1)));
         const meta = el('div', 'pkg-hitmeta'), tags = el('span', 'pkg-tags');
         for (const t of h.tags) tags.append(el('span', 'tag', t));
         const state = h.used ? `In use (${h.used})` : h.self ? 'This package' : l.standing === 'unlisted' ? `Add library “${l.name}” to the workspace to use it.` : 'Ready to use';
@@ -240,7 +248,7 @@ export function createPackagesPanel(ctx, host) {
         meta.append(el('span', 'dim', state));
         if (tags.childElementCount) meta.append(tags);
         const actions = el('div', 'pkg-hitactions');
-        const view = typeof h.view === 'string' ? URL.parse(h.view) : null;
+        const view = linkURL(h.view);
         if (view && (view.protocol === 'http:' || view.protocol === 'https:')) {
           const link = el('a', '', 'View in 3D');
           link.href = view.href;

@@ -174,6 +174,10 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
         && html.includes('/thumbs/arch.png') && html.includes('Preparing the 3D view…'), 'the Arch page names the output, links back, and shows its thumbnail while loading');
       check(html.includes('data-thumbnail-frame="{&quot;azimuth&quot;:25,&quot;elevation&quot;:15,&quot;fit&quot;:&quot;sphere&quot;}"'),
         'the Arch page carries the baked thumbnail camera settings');
+      const logView = await reqAt(port, '/p/topotopo/nature/output/log');
+      check(logView.status === 200 && logView.body.toString().includes('/thumbs/log.png')
+        && logView.body.toString().includes('data-thumbnail-frame="{&quot;fit&quot;:&quot;sphere&quot;}"'),
+        'the Log page uses the baked sphere fit even when its graph has no thumbnail settings');
       check(!(await reqAt(port, '/p/models/samples/output/box')).body.toString().includes('data-thumbnail-frame='),
         'an output whose graph has no thumbnail settings leaves the camera attribute out');
       const edit = '/p/models/samples/edit';

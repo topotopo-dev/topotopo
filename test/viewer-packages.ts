@@ -10,6 +10,7 @@
 //   node test/viewer-packages.ts
 import './cache-guard.ts';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -344,6 +345,11 @@ section('package search pictures and links from a terminal editor');
 {
   const home = path.join(tmp, 'home'), lock = path.join(home, 'web.lock');
   const web = await startWeb({ config: { file: process.env.TOPOTOPO_CONFIG!, libraries: [], workspaces: [], web: { port: 0, cors: [] } }, port: 0, bake: false });
+  let probes = 0;
+  const silent = http.createServer(() => { probes++; });
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+  const address = silent.address();
+  if (!address || typeof address === 'string') throw new Error('test health server has no port');
   const png = fs.readFileSync(path.resolve('library/architecture/thumbs/arch.png'));
   fs.mkdirSync(path.join(TREES, 'thumbs'));
   fs.writeFileSync(path.join(TREES, 'thumbs', 'pine.png'), png);
@@ -354,12 +360,13 @@ section('package search pictures and links from a terminal editor');
     { base: privateUrl, given: privateUrl, label: 'the supplied web address takes priority over a live lock' },
     { base: web.url, label: 'a terminal editor confirms and uses the live web lock' },
     { pid: process.pid + 1, label: 'a lock with the wrong pid does not supply a view link' },
+    { silentPort: address.port, label: 'an unresponsive web lock does not supply a view link' },
     { missing: true, label: 'with neither an address nor a lock, there is no view link' },
   ];
   try {
-    for (const { base, given, pid, missing, label } of cases) {
+    for (const { base, given, pid, missing, silentPort, label } of cases) {
       if (missing) fs.rmSync(lock);
-      else json(lock, { port: web.port, pid: pid ?? process.pid });
+      else json(lock, { port: silentPort ?? web.port, pid: pid ?? process.pid });
       const editor = spawn(process.execPath, ['src/cli.ts', 'edit', FOREST, '--port', '0', '--json'], {
         env: { ...env, ...(given ? { TOPOTOPO_WEB_URL: given } : {}) },
       });
@@ -382,6 +389,15 @@ section('package search pictures and links from a terminal editor');
           thumb.headers.get('content-type') === 'image/png' && Buffer.from(await thumb.arrayBuffer()).equals(png),
           `${label}: Arch has its actual thumbnail from the editor`);
         check(!!arch && arch.view === view, label);
+        if (silentPort) {
+          await Promise.all([search('log'), search('rock')]);
+          check(probes === 1, `repeated searches reuse the unresponsive lock result (${probes} probes)`);
+          json(lock, { port: web.port, pid: process.pid });
+          await sleep(3500);
+          const found = (await search('arch')).find((h: any) => h.type === 'topotopo/architecture/arch');
+          check(found?.view === new URL('/output/topotopo%2Farchitecture/arch', web.url).href,
+            'the editor checks the lock again after the cached answer expires');
+        }
         if (given) {
           const pine = (await search('pine')).find((h: any) => h.type === 'studio/trees/pine');
           const local = pine?.thumb && await fetch(new URL(pine.thumb, url));
@@ -396,7 +412,11 @@ section('package search pictures and links from a terminal editor');
         await exited;
       }
     }
-  } finally { await web.stop(); }
+  } finally {
+    silent.close();
+    silent.closeAllConnections();
+    await web.stop();
+  }
 }
 
 section('a viewer whose graphs are in no package: nothing to show');
