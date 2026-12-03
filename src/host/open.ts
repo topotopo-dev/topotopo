@@ -155,6 +155,14 @@ export async function probe(port: number, limit: number): Promise<{ state: 'live
   return { state: 'busy' };
 }
 
+/** The public web app the lock currently identifies, if it is live. */
+export async function lockedWebUrl(): Promise<string | undefined> {
+  const lock = readLock(lockFile());
+  if (!lock || !processAlive(lock.pid)) return;
+  const r = await probe(lock.port, 1000);
+  if (r.state === 'live' && r.health.pid === lock.pid) return `http://127.0.0.1:${lock.port}`;
+}
+
 /** What the lock says of a web app: it is live, it is stopping, the port is silent (it accepts connections and never answers), or there is none. */
 type Verdict = { live: Lock } | { stopping: Lock } | { silent: Lock } | { none: true };
 

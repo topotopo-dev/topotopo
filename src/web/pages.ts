@@ -4,6 +4,7 @@
 // URL builder. Styles and the small page script are files: app/web.css and app/web.js here, app/embed.js in the viewer.
 
 import { TOPOTOPO_VERSION } from '../host/version.ts';
+import type { RenderOptions } from '../render/raster.ts';
 import type { BakeItem, BakeSnapshot } from './bake.ts';
 
 export interface Urls {
@@ -620,15 +621,18 @@ export function modelPage(m: { title: string; src: string; link: string }, u: Ur
   return viewPage({ title: m.title, poster: null, src: m.src, link: m.link, wheel: 'zoom' }, u);
 }
 
+export type ThumbnailFrame = Pick<RenderOptions, 'azimuth' | 'elevation' | 'zoom' | 'target' | 'bounds' | 'camera' | 'grid'> & { fit?: 'sphere' };
+
 /** A published output's model, with the package page as its way back. */
-export function outputPage(m: { title: string; src: string | null; link: string; poster: string | null; error?: string }, u: Urls): string {
+export function outputPage(m: { title: string; src: string | null; link: string; poster: string | null; error?: string; thumbnailFrame?: ThumbnailFrame }, u: Urls): string {
   return viewPage({ ...m, wheel: 'zoom', output: true }, u);
 }
 
 /** The import map the 3D views load three.js with (inline: its hash is in their content policy). */
 export const importMap = (u: Urls) => JSON.stringify({ imports: { three: `${u.three}build/three.module.js`, 'three/addons/': `${u.three}examples/jsm/` } });
 
-function viewPage(e: { title: string; poster: string | null; src: string | null; link: string; wheel: 'click' | 'zoom'; output?: boolean; error?: string }, u: Urls): string {
+function viewPage(e: { title: string; poster: string | null; src: string | null; link: string; wheel: 'click' | 'zoom'; output?: boolean; error?: string; thumbnailFrame?: ThumbnailFrame }, u: Urls): string {
+  const frame = e.thumbnailFrame ? ` data-thumbnail-frame="${esc(JSON.stringify(e.thumbnailFrame))}"` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -655,7 +659,7 @@ ${e.src ? `<script type="importmap">${importMap(u)}</script>
 </head>
 <body>
 ${e.poster ? `<img class="poster" id="poster" src="${esc(e.poster)}" alt="${esc(e.title)}">` : ''}
-${e.src ? `<canvas id="gl" data-src="${esc(e.src)}" data-wheel="${e.wheel}"${e.output ? ' data-output hidden' : ''}></canvas>` : ''}
+${e.src ? `<canvas id="gl" data-src="${esc(e.src)}" data-wheel="${e.wheel}"${e.output ? ` data-output${frame} hidden` : ''}></canvas>` : ''}
 ${e.src && e.wheel === 'click' ? '<span class="hint" id="hint" hidden>Click to zoom with the wheel</span>' : ''}
 ${e.output
     ? `<header class="output-head"><a href="${esc(e.link)}">Back to package</a><h1>${esc(e.title)}</h1></header>

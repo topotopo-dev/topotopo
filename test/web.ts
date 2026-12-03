@@ -104,7 +104,7 @@ try {
     const home = path.join(tmp, 'output-view-home'), config = path.join(home, 'config.json'), cache = path.join(tmp, 'output-view-cache');
     const library = { name: 'models', path: path.join(tmp, 'output-view-library') };
     const pkg = createPackage(library, 'samples', { graph: BOX });
-    const manifest = { name: 'models/samples', title: 'Samples' };
+    const manifest = { name: 'studio/samples', title: 'Samples' };
     write(path.join(pkg.dir, 'samples.topo'), manifest);
     const box = { graph: 'main', node: 'b', label: 'Box', kind: 'mesh', tags: [], sliders: {}, inputs: [] };
     const points = { ...box, node: 'p', label: 'Grid of points', kind: 'points' };
@@ -158,12 +158,37 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
       if (!stdout.includes('\n')) throw new Error(`the output view web app did not start: ${stderr}`);
       const port = Number(new URL(JSON.parse(stdout.split('\n')[0]).url).port);
       const arch = '/p/topotopo/architecture/output/arch';
+      const byName = (name: string, output: string) => reqAt(port, `/output/${encodeURIComponent(name)}/${encodeURIComponent(output)}`);
+      const known = await byName('studio/samples', 'box'), defaultView = await byName('studio/samples', '@default');
+      check(known.status === 302 && known.headers.location === '/p/models/samples/output/box'
+        && defaultView.status === 302 && defaultView.headers.location === '/p/models/samples/output/%40default',
+        'output links by published name redirect to the actual library and package ID');
+      const missing = (r: Res) => r.status === 404 && r.body.toString().includes('This package has no published output at this address.');
+      check(missing(await byName('studio/unknown', 'box')), 'an unknown published package name shows the missing output page');
+      check(missing(await byName('studio/samples', 'unknown')), 'an unknown output name shows the missing output page');
       const markup = (await page('/p/topotopo/architecture', port)).body.toString();
       check(new RegExp(`href="${arch}"[^>]*><img [^>]+/thumbs/arch[.]png"`).test(markup)
         && markup.includes(`href="${arch}">Arch</a>`), 'the built-in package links both the Arch thumbnail and its name');
       const view = await reqAt(port, arch), html = view.body.toString();
       check(view.status === 200 && html.includes('<h1>Arch</h1>') && html.includes('href="/l/topotopo/architecture/"')
         && html.includes('/thumbs/arch.png') && html.includes('Preparing the 3D view…'), 'the Arch page names the output, links back, and shows its thumbnail while loading');
+      check(html.includes('data-thumbnail-frame="{&quot;azimuth&quot;:25,&quot;elevation&quot;:15,&quot;fit&quot;:&quot;sphere&quot;}"'),
+        'the Arch page carries the baked thumbnail camera settings');
+      check(!(await reqAt(port, '/p/models/samples/output/box')).body.toString().includes('data-thumbnail-frame='),
+        'an output whose graph has no thumbnail settings leaves the camera attribute out');
+      const edit = '/p/models/samples/edit';
+      await reqAt(port, edit);
+      let editorUrl = '';
+      check(await until(async () => {
+        editorUrl = JSON.parse((await reqAt(port, `${edit}?wait=1`)).body.toString()).url ?? '';
+        return !!editorUrl;
+      }, 45_000), 'the private web app starts its package editor');
+      if (editorUrl) {
+        const search: any = await (await fetch(new URL('/api/packages/search?q=arch', editorUrl))).json();
+        const hit = search.libraries.flatMap((l: any) => l.hits).find((h: any) => h.type === 'topotopo/architecture/arch');
+        check(hit?.view === `http://127.0.0.1:${port}/output/topotopo%2Farchitecture/arch`,
+          'the web app passes its private origin to its editor for search links');
+      }
       const getModel = async (route: string) => {
         let result: Res;
         const signal = AbortSignal.timeout(25_000);
@@ -185,7 +210,7 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
         'a library package links its mesh output and leaves its points output unlinked');
       const unsupported = await reqAt(port, `${samples}/points`);
       check(unsupported.status === 200 && unsupported.body.toString().includes('This kind of output cannot be shown in 3D.')
-        && cooks('models/samples/points') === 0, 'a direct visit to a points output explains why it cannot be shown');
+        && cooks('studio/samples/points') === 0, 'a direct visit to a points output explains why it cannot be shown');
       const model = await getModel(`${samples}/box`);
       const bounds = model.status === 200 ? (await importGeometryAsync(model.body, 'glb')).bbox() : undefined;
       check(bounds && bounds.max[0] - bounds.min[0] === 4, 'a library package serves its newest published model with its default parameter');
