@@ -58,6 +58,7 @@ if (data.open) {
   window.addEventListener('pageshow', (event) => { if (event.persisted) void rememberOpen(); });
 }
 
+const recentSection = document.getElementById('recent'), recentCards = document.getElementById('recent-cards');
 let recentRequest = 0;
 const refreshRecent = async () => {
   const current = ++recentRequest;
@@ -65,7 +66,10 @@ const refreshRecent = async () => {
     const res = await fetch('/api/recent');
     if (!res.ok) return;
     const markup = await res.text();
-    if (current === recentRequest) document.getElementById('recent-cards').innerHTML = markup;
+    if (current === recentRequest) {
+      recentCards.innerHTML = markup;
+      recentSection.hidden = !markup || !document.getElementById('results').hidden;
+    }
   } catch { /* the running bar reports lost contact */ }
 };
 
@@ -88,7 +92,7 @@ if (page === 'front') {
       if (ok) shown++;
     }
     results.hidden = !on;
-    for (const r of roots) r.hidden = on;
+    for (const r of roots) r.hidden = on || (r === recentSection && !recentCards.hasChildNodes());
     found.textContent = on ? `${shown} of ${found.dataset.total}` : found.dataset.total;
     clear.hidden = !on;
     document.getElementById('nomatch').hidden = !on || shown > 0;

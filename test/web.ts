@@ -121,6 +121,8 @@ try {
     const recent = async () => /<section[^>]*id="recent"[^>]*>([\s\S]*?)<\/section>/.exec((await get('/')).body.toString())?.[1] ?? '';
     try {
       const front = (await get('/')).body.toString(), status = JSON.parse((await get('/api/status')).body.toString());
+      check(front.includes('id="recent" hidden') && !(await get('/api/recent')).body.length,
+        'Recent is hidden while there are no entries');
       check(front.includes('New workspace…') && front.includes('Add a library…') && !front.includes('topotopo workspace init'),
         'the desktop home offers folder forms without terminal instructions');
       check(!front.includes('data-stop-topotopo') && status.stoppable === false, 'a private session has no Stop TopoTopo button');
@@ -140,7 +142,20 @@ try {
       check(lib.status === 200 && lib.url === '/l/shared-models/' && loadConfig().libraries.some((l) => l.name === 'shared-models'),
         'Add a library uses the folder name and registers the folder');
       check((await post('/api/library/add', { folder: path.join(home, 'missing') })).status === 400, 'Add a library requires an existing folder');
+      if (process.platform === 'win32') {
+        const drive = [...'ZYXWVUTSRQPONMLKJIHGFED'].find((letter) => !fs.existsSync(`${letter}:\\`));
+        if (drive) {
+          const invalid = await post('/api/workspace/new', { folder: `${drive}:\\Games`, name: 'Games' });
+          check(invalid.status === 400 && invalid.error === 'Choose a folder on a drive or share that exists.',
+            'a missing drive gets a plain error');
+        }
+      }
       const workspacePage = (await get('/w/studio/')).body.toString();
+      const afterWorkspace = (await get('/')).body.toString();
+      check(afterWorkspace.includes('id="recent">') && (await get('/api/recent')).body.toString().includes('>studio</span>'),
+        'Recent shows the first workspace in the page and its live refresh');
+      const studioCard = /<a class="rcard[^>]*href="\/w\/studio\/"[^>]*>([\s\S]*?)<\/a>/.exec(afterWorkspace)?.[1];
+      check(studioCard?.includes('<b>0</b> <span>files</span>'), 'the workspace card leaves the workspace manifest out of the file count');
       const wsForm = (await get('/new-package?workspace=studio')).body.toString();
       check(workspacePage.includes('href="/new-package?workspace=studio">New package here') && !workspacePage.includes('studio.topows?download')
         && wsForm.includes(esc(workspace)), 'the workspace links to its package form and does not list the workspace file for download');

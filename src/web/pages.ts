@@ -361,7 +361,7 @@ function rootCard(r: RootCardData) {
 }
 
 export function recentCards(items: RecentCard[]) {
-  if (!items.length) return '<p class="empty">No recent packages or workspaces.</p>';
+  if (!items.length) return '';
   return `<div class="recent-grid">${items.map((item) => `<a class="recent-card" href="${esc(item.url)}">
   ${item.thumbs.length ? mosaic(item.thumbs, '') : `<span class="mosaic icon ${item.kind === 'workspace' ? 'dir' : 'cube'}"></span>`}
   <span class="recent-title">${esc(item.title)}</span>
@@ -393,7 +393,7 @@ export function frontPage(d: WebData, u: Urls): string {
   <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
 </header>
 <main class="wrap front">
-<section class="roots" id="recent">
+<section class="roots" id="recent"${d.recent?.length ? '' : ' hidden'}>
   <h2>Recent</h2>
   <div id="recent-cards">${recentCards(d.recent ?? [])}</div>
 </section>

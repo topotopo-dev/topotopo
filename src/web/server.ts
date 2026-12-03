@@ -26,7 +26,7 @@ import { MIME, appDir, threeDir } from '../viewer/server.ts';
 import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
 import { addLibrary, addWorkspace, BUILTIN_LIBRARY, loadConfig } from '../config.ts';
 import { initWorkspace, readWorkspace, engineFile } from '../workspace.ts';
-import { VERSION_RE, WORKSPACE_EXT, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath } from '../package.ts';
+import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath } from '../package.ts';
 import type { WorkspaceManifest } from '../workspace.ts';
 import { folderKey, forgetScans, forgetScansOf, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
@@ -703,7 +703,14 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const checkWritableLocation = (dir: string) => {
     let ancestor = dir;
     while (path.dirname(ancestor) !== ancestor && !fs.existsSync(ancestor)) ancestor = path.dirname(ancestor);
-    const real = fs.realpathSync.native(ancestor);
+    let real: string;
+    try { real = fs.realpathSync.native(ancestor); }
+    catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw new HttpError(400, 'Choose a folder on a drive or share that exists.');
+      }
+      throw error;
+    }
     if (fs.existsSync(BUILTIN_LIBRARY.path)) {
       const relative = path.relative(fs.realpathSync.native(BUILTIN_LIBRARY.path), real);
       if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
@@ -1367,8 +1374,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const graphs = above ? graphsOf(above) : null;
     const inExports = above && within(abs, path.join(above.dir, 'exports'));
     const reads = exportStalenessReads();
-    const shownFiles = listing.files.filter((f) => path.extname(f.name).toLowerCase() !== WORKSPACE_EXT);
-    const files: FileItem[] = [...shownFiles, ...unboxed.map((n) => ({ ...n, kind: 'other' as const }))].map((f) => {
+    const files: FileItem[] = [...listing.files, ...unboxed.map((n) => ({ ...n, kind: 'other' as const }))].map((f) => {
       const source = f.made ?? (inExports && /\.(glb|gltf)$/i.test(f.name) ? modelSource(path.join(abs, f.name)) : null);
       const graph = source && graphs?.get(source.graph);
       const made = source ? { graph: source.graph, output: source.output, stale: graph ? exportStale(graph, source, reads) : null } : undefined;
@@ -1394,7 +1400,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const kicker = !rel ? [rootLabel(r), ...(r.kind === 'w' && engineLabel(r) ? [engineLabel(r)!] : [])].join(' · ')
       : p ? `Package${p.manifest.name ? ` · ${p.manifest.name}` : ''}` : engineAt === rel ? `${notice?.includes('Unreal') ? 'Unreal' : 'Godot'} project` : 'Folder';
     const workspaceRoot = !rel && r.kind === 'w';
-    const stats = [count(listing.folders.length, 'folder'), count(shownFiles.length + listing.notes.length, 'file'), ...(listing.notes.length ? [count(listing.notes.length, 'note')] : []), ...(workspaceRoot ? [count(packagesOf(r).length, 'package')] : [])].join(' · ');
+    const stats = [count(listing.folders.length, 'folder'), count(listing.files.length + listing.notes.length, 'file'), ...(listing.notes.length ? [count(listing.notes.length, 'note')] : []), ...(workspaceRoot ? [count(packagesOf(r).length, 'package')] : [])].join(' · ');
     return {
       root: { kind: r.kind, name: r.name, label: rootLabel(r) }, rel, crumbs, kicker, title: p ? p.manifest.title : name, stats, dir: abs,
       ...(workspaceRoot && games.some((g) => g.name === r.name && g.m) ? { newPackage: `/new-package?workspace=${enc(r.name)}` } : {}),
