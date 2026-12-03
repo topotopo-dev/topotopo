@@ -216,19 +216,45 @@ export function createPackagesPanel(ctx, host) {
     if (!found.ok && found.error) { results.replaceChildren(el('div', 'err', found.error)); return; }
     const parts = [];
     const libs = (found.libraries ?? []).filter((l) => l.hits.length);
-    if (!libs.length) parts.push(el('div', 'pkg-sub', `Nothing found for "${query}". TopoTopo's built-in packages hold walls, houses, roofs, stairs, rocks, trees, props and roads.`));
+    if (!libs.length) parts.push(el('div', 'pkg-sub', `No matches for “${query}”. Try searching for walls, houses, roofs, stairs, rocks, trees, props or roads in TopoTopo’s built-in packages.`));
     for (const l of libs) {
       parts.push(el('div', 'pkg-libhead', l.standing === 'builtin' ? 'TopoTopo\'s built-in packages' : `${l.place ?? `library "${l.name}"`}${l.standing === 'unlisted' ? ' · Library unavailable to this workspace' : ''}`));
       for (const h of l.hits.slice(0, 40)) {
-        const row = el('div', 'pkg-hit');
-        const name = el('code', '', h.type), kind = h.kind ? el('span', 'badge kind', h.kind) : null, tags = el('span', 'pkg-tags line');
+        const row = el('div', 'pkg-hit'), picture = el('div', 'pkg-hitpicture');
+        const label = h.label || h.type.split('/').at(-1).replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+        const thumb = typeof h.thumb === 'string' && h.thumb ? URL.parse(h.thumb, location.href) : null;
+        if (thumb?.origin === location.origin) {
+          const img = el('img');
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = () => img.remove();
+          img.src = thumb.href;
+          picture.append(img);
+        }
+        picture.setAttribute('aria-hidden', 'true');
+        const body = el('div', 'pkg-hitbody'), name = el('code', 'pkg-hittype', h.type);
+        const meta = el('div', 'pkg-hitmeta'), tags = el('span', 'pkg-tags');
         for (const t of h.tags) tags.append(el('span', 'tag', t));
-        const state = h.used ? `in use (${h.used})` : h.self ? 'this package' : l.standing === 'unlisted' ? `Add library “${l.name}” to the workspace to use it.` : 'ready to use';
-        row.append(name, ...(kind ? [kind] : []), el('span', 'pkg-hitstate dim', state), tags);
-        row.title = `${h.type}${h.label ? ` (${h.label})` : ''} · ${kindTagsLine(h)}${h.description ? `\n${h.description}` : ''}\nTo use it, give this name to your AI agent.`;
-        row.append(button('Copy name', 'pkg-hitcopy', `copy ${h.type}`, async () => {
-          try { await navigator.clipboard.writeText(h.type); ctx.message(`copied ${h.type}`, 'ok'); } catch { ctx.message(h.type); }
+        const state = h.used ? `In use (${h.used})` : h.self ? 'This package' : l.standing === 'unlisted' ? `Add library “${l.name}” to the workspace to use it.` : 'Ready to use';
+        if (h.kind) meta.append(el('span', 'badge kind', h.kind));
+        meta.append(el('span', 'dim', state));
+        if (tags.childElementCount) meta.append(tags);
+        const actions = el('div', 'pkg-hitactions');
+        const view = typeof h.view === 'string' ? URL.parse(h.view) : null;
+        if (view && (view.protocol === 'http:' || view.protocol === 'https:')) {
+          const link = el('a', '', 'View in 3D');
+          link.href = view.href;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          actions.append(link);
+        }
+        actions.append(button('Copy name', '', `Copy ${h.type}`, async () => {
+          try { await navigator.clipboard.writeText(h.type); ctx.message(`Copied ${h.type}`, 'ok'); }
+          catch { ctx.message(`Could not copy. ${h.type}`); }
         }));
+        body.append(el('strong', 'pkg-hittitle', label), name, meta, actions);
+        body.title = h.description ?? '';
+        row.append(picture, body);
         parts.push(row);
       }
       if (l.hits.length > 40) parts.push(el('div', 'pkg-sub', `${l.hits.length - 40} more. Add a word to narrow your search.`));
@@ -256,7 +282,7 @@ export function createPackagesPanel(ctx, host) {
     if (P.package?.name) parts.push(authorBox());
     if (!rows.length && P.package) {
       const e = el('div', 'pkg-empty');
-      e.append(el('p', '', 'This package uses no packages yet.'), el('p', 'dim', 'Packages are ready-made parts: TopoTopo\'s built-in packages (houses, walls, trees, rocks, props, roads) and your team\'s libraries. Find one above, then ask your AI agent to use it, for example: "add topotopo/street/lamp_post along the road".'));
+      e.append(el('p', '', 'No packages in use yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads in TopoTopo or your team’s libraries. Copy a name and ask your AI agent to use it. For example, “Add topotopo/street/lamp_post along the road.”'));
       parts.push(e);
     }
     for (const p of rows) parts.push(card(p));

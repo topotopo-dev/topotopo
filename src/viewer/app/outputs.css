@@ -99,15 +99,21 @@ button:disabled { opacity: .45; cursor: default; }
 .pkg-search { width: 100%; padding: 4px 6px; }
 .pkg-found { display: flex; flex-direction: column; gap: 2px; padding: 6px 4px 8px; border-bottom: 1px solid var(--line); }
 .pkg-libhead { margin: 6px 4px 2px; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-.pkg-hit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 6px; align-items: center; padding: 3px 4px; font-size: 11px; }
+.pkg-hit { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 4px; font-size: 11px; border-bottom: 1px solid var(--line); }
+.pkg-hit:last-child { border-bottom: 0; }
 .pkg-hit:hover { background: var(--hover-bg); }
-.pkg-hit code { font: var(--mono); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkg-hitpicture { width: 48px; height: 48px; background: var(--view); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.pkg-hitpicture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pkg-hittitle, .pkg-hittype { display: block; overflow-wrap: anywhere; }
+.pkg-hittitle { font-size: 13px; font-weight: 600; }
+.pkg-hittype { font: var(--mono); color: var(--dim); }
+.pkg-hitmeta, .pkg-hitactions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; margin-top: 4px; }
+.pkg-hitmeta .pkg-tags { flex-wrap: wrap; }
+.pkg-hitactions a { color: var(--text); border: 1px solid var(--line); border-radius: 2px; padding: 1px 8px; text-decoration: none; }
+.pkg-hitactions a:hover { border-color: var(--faint); }
 /* tags on one line where rows are aligned: the rest in the row's title */
 .pkg-tags.line { flex-wrap: nowrap; overflow: hidden; min-width: 0; }
 .pkg-tags.line .tag { flex: none; }
-.pkg-hit .pkg-hitstate { grid-column: 1; }
-.pkg-hit .pkg-tags { grid-column: 1 / 3; }
-.pkg-hit .pkg-hitcopy { grid-column: 3; grid-row: 1 / 3; padding: 1px 6px; font-size: 10px; }
 .pkg-empty { padding: 8px 10px; font-size: 12px; }
 .pkg-empty p { margin: 6px 0; }
 .pkg-card { display: flex; flex-direction: column; gap: 5px; margin: 6px 4px; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
