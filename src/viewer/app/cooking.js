@@ -20,7 +20,7 @@ export function progressLine(progress) {
   const done = ready + failed, loading = done < total;
   const hidden = total <= 1 || (!loading && !failed);
   let text = loading ? `${ready} of ${total} ready` : `${ready} ready`;
-  if (loading && cooking) text += ` · Building ${cooking}`;
+  if (loading && cooking) text += ` · Cooking ${cooking}`;
   if (loading && left_ms != null) {
     const time = left_ms < 60000 ? `${Math.ceil(left_ms / 1000)} s` : `${Math.ceil(left_ms / 60000)} min`;
     text += ` · about ${time} left`;
@@ -33,7 +33,7 @@ export function progressLine(progress) {
 export function waitLine(item) {
   if (item.line === 1) return 'Up next';
   if (item.line > 1) return `Waiting (${item.line} ahead)`;
-  return 'Building…';
+  return 'Cooking…';
 }
 
 /** A cook shows as running once it has run this long (ms): shorter ones do not flicker. */
@@ -55,30 +55,30 @@ export function cookLine(state, since = 0, preview = null) {
     if (r.stopping) {
       return {
         kind: 'stopping', text: `Stopping${where ? ` after ${where}` : ''} · ${total}`,
-        title: `${node}. The build stops after the current node finishes. The view keeps the last finished result.`,
+        title: `${node}. The cook stops after the current node finishes. The view keeps the last finished cook.`,
       };
     }
-    const verb = r.kinds?.length && r.kinds.every((k) => k === 'export') ? 'Exporting' : 'Building';
+    const verb = r.kinds?.length && r.kinds.every((k) => k === 'export') ? 'Exporting' : 'Cooking';
     if (r.superseded && where) {
       return {
         kind: 'running', text: `${verb} ${where} · New value queued · ${total}`,
-        title: `${node}. The build uses the latest value after this node finishes. Earlier changes are skipped.`,
+        title: `${node}. The cook uses the latest value after this node finishes. Earlier changes are skipped.`,
       };
     }
-    return { kind: 'running', text: `${verb}${where ? ` ${where}` : ''} · ${total}`, title: `${node}${r.cooks > 1 ? ` (${r.cooks} builds of this graph)` : ''}. Stop waits for the current node to finish. Changing a value starts a new build.` };
+    return { kind: 'running', text: `${verb}${where ? ` ${where}` : ''} · ${total}`, title: `${node}${r.cooks > 1 ? ` (${r.cooks} cooks of this graph)` : ''}. Stop waits for the current node to finish. Changing a value starts a new cook.` };
   }
   const l = state?.last;
   // the cook ended well but its result cannot be shown: said like a failed cook (a failed or stopped one says more)
   const shown = preview && !l?.stopped && l?.ok !== false
-    ? { kind: 'failed', text: firstLine(preview), title: `${preview} The build finished. The view keeps the last result it could display.` } : null;
+    ? { kind: 'failed', text: firstLine(preview), title: `${preview} The cook finished. The view keeps the last result it could display.` } : null;
   if (!l) return shown ?? { kind: 'none', text: '', title: '' };
-  if (l.stopped) return { kind: 'stopped', text: `Stopped at ${l.stopped}. Showing the last finished result.`, title: 'Change a value or save the graph file to build again.' };
+  if (l.stopped) return { kind: 'stopped', text: `Stopped at ${l.stopped}. Showing the last finished cook.`, title: 'Change a value or save the graph file to cook again.' };
   if (!l.ok) {
     const msg = l.error?.message ?? 'failed';
-    return { kind: 'failed', text: `Build failed at ${l.error?.node ?? 'the graph'}. ${firstLine(msg)}`, title: `${l.error?.node ?? ''}: ${msg}` };
+    return { kind: 'failed', text: `Cook failed at ${l.error?.node ?? 'the graph'}: ${firstLine(msg)}`, title: `${l.error?.node ?? ''}: ${msg}` };
   }
   if (shown) return shown;
-  return { kind: 'ok', text: `Built in ${fmtDuration(l.ms)}`, title: `The full graph took ${fmtDuration(l.ms)} to build.` };
+  return { kind: 'ok', text: `Cooked in ${fmtDuration(l.ms)}`, title: `The full graph took ${fmtDuration(l.ms)} to cook.` };
 }
 
 /** True while a cook state shows a cook in progress (the page then ticks its time). */

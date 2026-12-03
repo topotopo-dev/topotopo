@@ -146,7 +146,7 @@ export function createOutliner(ctx, panes) {
             const node = ctx.graph.shownNode();
             nm.textContent = node ?? '(none)';
             row.title = ctx.graph.node ? `Showing ${node}. Click “${ctx.graph.current()?.output ?? 'output'}” under Nodes to see the graph’s output.` : `Graph output (${node})`;
-            mt.textContent = ctx.output.loading ? 'Building…' : ctx.graph.node ? 'node' : 'output';
+            mt.textContent = ctx.output.loading ? 'Cooking…' : ctx.graph.node ? 'node' : 'output';
             mark(row, 'out');
           },
         };

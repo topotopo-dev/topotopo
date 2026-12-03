@@ -288,7 +288,7 @@ export function createOutputPanel(ctx) {
         const waiting = !!wait && item.line > 0;
         row.classList.toggle('selected', item.id === selected); row.classList.toggle('child', !!item.parent);
         row.classList.toggle('cooking', !!wait); row.classList.toggle('waiting', waiting); row.classList.toggle('stale', !!item.stale && !wait);
-        cooking.textContent = waiting ? 'Waiting' : 'Building…';
+        cooking.textContent = waiting ? 'Waiting' : 'Cooking…';
         row.setAttribute('aria-label', `${item.label} — ${what || item.view}`); row.setAttribute('aria-pressed', String(item.id === selected));
         go.hidden = target.hidden = !item.exportable; go.disabled = busy || !!wait;
         go.title = wait || (item.target ? `export to ${targetFile(item)}` : `Choose a format and file in ${directory || 'exports/'}`);
@@ -325,7 +325,7 @@ export function createOutputPanel(ctx) {
         const warned = !item.error && item.warning;
         const said = item.error ?? (item.stale ? `out of date: its cook was stopped · ${detail}` : warned ? `not a "${item.pinned}" · ${detail}` : detail);
         info.textContent = wait && said ? `${wait} · ${said}` : wait || said;
-        info.className = item.error ? 'err' : warned || item.stale ? 'warn' : 'dim'; info.title = item.error ?? (warned ? `${what}\n${item.warning}` : item.stale ? 'Showing the last finished result. Change a value to build again.' : what);
+        info.className = item.error ? 'err' : warned || item.stale ? 'warn' : 'dim'; info.title = item.error ?? (warned ? `${what}\n${item.warning}` : item.stale ? 'Showing the last finished cook. Change a value to cook again.' : what);
         const next = previous ? previous.nextSibling : group.rows.firstChild; if (row !== next) group.rows.insertBefore(row, next); previous = row;
       }
     }
@@ -369,7 +369,7 @@ export function createOutputPanel(ctx) {
     render(); showDetails(item);
     if (item.status === 'loading') {
       const line = item.parent ? list.find((v) => v.id === item.parent)?.line : item.line;
-      ctx.message(line > 0 ? `${item.label} is queued (${line} ahead). Selected outputs go next.` : `Building ${item.label}…`);
+      ctx.message(line > 0 ? `${item.label} is queued (${line} ahead). Selected outputs go next.` : `Cooking ${item.label}…`);
       if (!update) void post('first', { id }).then(({ moved }) => { if (moved) void P.refresh(); }).catch(() => {});
       ctx.emit('output'); return;
     }

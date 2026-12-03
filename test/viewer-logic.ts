@@ -1280,25 +1280,28 @@ section('cook state line');
   check(cooking.fmtDuration(850) === '850 ms' && cooking.fmtDuration(4210) === '4.21 s' && cooking.fmtDuration(12345) === '12.3 s' && cooking.fmtDuration(125000) === '2 min 05 s',
     'durations: ms, s, min');
   const l1 = cooking.cookLine(run({}), 500);
-  check(l1.kind === 'running' && l1.text === 'Building eroded · 2.50 s' && /eroded has been running for 2\.00 s/.test(l1.title), `running: the node and the time, counted on between events (${l1.text})`);
-  check(cooking.cookLine(run({ inner: 'copy', node: 'loop' })).text === 'Building loop › copy · 2.00 s' && cooking.cookLine(run({ kinds: ['export'] })).text.startsWith('Exporting eroded'),
+  check(l1.kind === 'running' && l1.text === 'Cooking eroded · 2.50 s' && /eroded has been running for 2\.00 s/.test(l1.title), `running: the node and the time, counted on between events (${l1.text})`);
+  check(cooking.cookLine(run({ inner: 'copy', node: 'loop' })).text === 'Cooking loop › copy · 2.00 s' && cooking.cookLine(run({ kinds: ['export'] })).text.startsWith('Exporting eroded'),
     'a nested node beside its loop; an export says so');
   const l2 = cooking.cookLine(run({ stopping: true }));
-  check(l2.kind === 'stopping' && l2.text === 'Stopping after eroded · 2.00 s' && /stops after the current node finishes/.test(l2.title), `a stop on its way says the node runs to its end (${l2.text})`);
+  check(l2.kind === 'stopping' && l2.text === 'Stopping after eroded · 2.00 s'
+    && l2.title.endsWith('The cook stops after the current node finishes. The view keeps the last finished cook.'), `a stop on its way says the node runs to its end (${l2.text})`);
   check(/New value queued/.test(cooking.cookLine(run({ superseded: true })).text), 'a newer value waiting for the node to end says so');
-  check(cooking.cookLine(run({ elapsed: 40 }), 20).text === 'Built in 13.2 s' && cooking.cookLine(run({ elapsed: 40 }), 200).kind === 'running',
+  const finished = cooking.cookLine(run({ elapsed: 40 }), 20);
+  check(finished.text === 'Cooked in 13.2 s' && finished.title === 'The full graph took 13.2 s to cook.'
+    && cooking.cookLine(run({ elapsed: 40 }), 200).kind === 'running',
     `a cook shows as running once it has run ${cooking.SHOW_AFTER} ms (short ones do not flicker)`);
   const fail = cooking.cookLine({ running: null, last: { ok: false, ms: 30, error: { node: 'scatter', message: 'no points to scatter on\nsecond line' } } });
-  check(fail.kind === 'failed' && fail.text === 'Build failed at scatter. no points to scatter on' && /second line/.test(fail.title), `a failure: the node and the message (${fail.text})`);
+  check(fail.kind === 'failed' && fail.text === 'Cook failed at scatter: no points to scatter on' && /second line/.test(fail.title), `a failure: the node and the message (${fail.text})`);
   const stopped = cooking.cookLine({ running: null, last: { ok: false, ms: 30, stopped: 'eroded' } });
-  check(stopped.kind === 'stopped' && /Stopped at eroded\. Showing the last finished result\./.test(stopped.text) && cooking.cookLine(null).kind === 'none',
+  check(stopped.kind === 'stopped' && /Stopped at eroded\. Showing the last finished cook\./.test(stopped.text) && cooking.cookLine(null).kind === 'none',
     'a stop: where, and that the view shows the last finished cook');
   // a result that cooked but could not be shown: a failure line; a failed or stopped cook, or one running, says more
   const ok = { running: null, last: { ok: true, ms: 30 } };
   const pv = cooking.cookLine(ok, 0, 'preview failed: offset is out of bounds\nat line 2');
   check(pv.kind === 'failed' && pv.text === 'preview failed: offset is out of bounds' && /keeps the last result/.test(pv.title) && cooking.cookLine(null, 0, 'preview failed: x').kind === 'failed',
     `a preview that failed after a good cook shows as a failure (${pv.text})`);
-  check(cooking.cookLine({ running: null, last: { ok: false, ms: 30, error: { node: 'scatter', message: 'no points' } } }, 0, 'preview failed: x').text === 'Build failed at scatter. no points'
+  check(cooking.cookLine({ running: null, last: { ok: false, ms: 30, error: { node: 'scatter', message: 'no points' } } }, 0, 'preview failed: x').text === 'Cook failed at scatter: no points'
     && cooking.cookLine({ running: null, last: { ok: false, ms: 30, stopped: 'eroded' } }, 0, 'preview failed: x').kind === 'stopped' && cooking.cookLine(run({}), 0, 'preview failed: x').kind === 'running',
     'a failed cook, a stop and a running cook keep their own lines over a failed preview');
   const cmp = { package: 'studio/trees', from: '1.1', to: '1.3', done: 2, total: 8, what: 'graphs/main.json pine with studio/trees 1.3', elapsed: 1500, stopping: false };
@@ -1314,25 +1317,25 @@ section('output cook progress');
 {
   const progress = { total: 735, ready: 312, failed: 0, waiting: 422, cooking: 'Ridge', left_ms: 181000 };
   const line = cooking.progressLine(progress);
-  check(line.text === '312 of 735 ready · Building Ridge · about 4 min left' && line.done === 312 && line.total === 735 && !line.hidden,
+  check(line.text === '312 of 735 ready · Cooking Ridge · about 4 min left' && line.done === 312 && line.total === 735 && !line.hidden,
     'output progress names the running cook and rounds the minutes up');
   const seconds = cooking.progressLine({ ...progress, failed: 3, left_ms: 39150 });
-  check(seconds.text === '312 of 735 ready · Building Ridge · about 40 s left · 3 failed' && seconds.done === 315,
+  check(seconds.text === '312 of 735 ready · Cooking Ridge · about 40 s left · 3 failed' && seconds.done === 315,
     'output progress rounds the seconds up and counts failures as done');
-  check(cooking.progressLine({ ...progress, left_ms: 60000 }).text === '312 of 735 ready · Building Ridge · about 1 min left',
+  check(cooking.progressLine({ ...progress, left_ms: 60000 }).text === '312 of 735 ready · Cooking Ridge · about 1 min left',
     'a minute left is shown in minutes');
   check(cooking.progressLine({ ...progress, cooking: null }).text === '312 of 735 ready · about 4 min left', 'the name is omitted between cooks');
-  check(cooking.progressLine({ ...progress, left_ms: null }).text === '312 of 735 ready · Building Ridge', 'the time is omitted until there is an estimate');
+  check(cooking.progressLine({ ...progress, left_ms: null }).text === '312 of 735 ready · Cooking Ridge', 'the time is omitted until there is an estimate');
   check(cooking.progressLine({ ...progress, cooking: null, left_ms: null }).text === '312 of 735 ready', 'the ready count shows without a name or estimate');
   const failed = cooking.progressLine({ ...progress, ready: 732, failed: 3, waiting: 0, cooking: null, left_ms: null });
   check(failed.text === '732 ready · 3 failed' && failed.done === 735 && !failed.hidden, 'finished progress with failures shows both counts');
   check(cooking.progressLine({ ...progress, ready: 735 }).hidden, 'finished progress without failures is hidden');
   check(cooking.progressLine({ total: 1, ready: 0, failed: 0, cooking: 'Ridge' }).hidden
     && cooking.progressLine({ total: 0, ready: 0, failed: 0 }).hidden, 'progress is hidden for one result or none');
-  check(cooking.waitLine({ line: 0 }) === 'Building…', 'a running output says cooking');
+  check(cooking.waitLine({ line: 0 }) === 'Cooking…', 'a running output says cooking');
   check(cooking.waitLine({ line: 1 }) === 'Up next', 'the first waiting output says it is next');
   check(cooking.waitLine({ line: 5 }) === 'Waiting (5 ahead)', 'a waiting output says how many cooks come before it');
-  check(cooking.waitLine({}) === 'Building…', 'a loading output without a position says cooking');
+  check(cooking.waitLine({}) === 'Cooking…', 'a loading output without a position says cooking');
 }
 
 section('the Packages tab: a package\'s state and source, the Scene tree\'s mark, an update\'s places');
@@ -1363,11 +1366,13 @@ section('the Packages tab: a package\'s state and source, the Scene tree\'s mark
   const place = (o: any) => ({ before: { ok: true, errors: [] }, after: { ok: true, errors: [] }, diff: { identical: false, verdict: 'shape changed by up to 50 cm (5.025% of the bbox diagonal)', hausdorff: 0.5 }, views: { a: true, b: true, overlay: true }, ...o });
   check(pkgs.placeVerdict(place({}), t).text === 'shape changed by up to 50 cm' && pkgs.placeVerdict(place({ diff: { identical: false, verdict: 'shape changed by up to 1.618 m (9% of the bbox diagonal), and the topology differs', hausdorff: 1.618 } }), t).text === 'shape changed by up to 1.62 m, and its faces differ'
     && pkgs.placeVerdict(place({ diff: { identical: true, verdict: 'no geometric change (…)' } }), t).text === 'no change'
-    && pkgs.placeVerdict(place({ after: { ok: false } }), t).text === 'Fails to build with 1.3' && pkgs.placeVerdict(place({ after: { ok: false }, before: { ok: false } }), t).kind === 'failed',
+    && pkgs.placeVerdict(place({ after: { ok: false } }), t).text === 'Fails to cook with 1.3'
+    && pkgs.placeVerdict(place({ after: { ok: false }, before: { ok: false } }), t).text === 'Fails to cook with both 1.1 and 1.3'
+    && pkgs.placeVerdict(place({ before: { ok: false } }), t).text === 'Cooks only with 1.3',
     'a place says what changed in one line, in metres or centimetres; or which version it does not cook with');
   check(pkgs.firstView(place({})) === 'overlay' && pkgs.firstView(place({ diff: { identical: true } })) === 'b' && pkgs.firstView(place({ views: { a: true, b: false, overlay: false } })) === 'a'
     && pkgs.firstView(place({ views: { a: false, b: false, overlay: false } })) === null, 'a place shows the overlay where it changed, else b, else a');
-  check(pkgs.shortText({ target: t, places: [place({}), place({ diff: { identical: true } }), place({ after: { ok: false }, diff: null })] }) === '3 uses · 1 fails to build with 1.3, 1 changes, 1 stays the same'
+  check(pkgs.shortText({ target: t, places: [place({}), place({ diff: { identical: true } }), place({ after: { ok: false }, diff: null })] }) === '3 uses · 1 fails to cook with 1.3, 1 changes, 1 stays the same'
     && pkgs.shortText({ target: t, places: [place({ diff: { identical: true } })] }) === 'No changes across 1 use.' && /No graph uses studio\/trees/.test(pkgs.shortText({ target: t, places: [] }))
     && pkgs.stepText({ big: true, up: true }) === 'a big update' && pkgs.stepText({ big: false, up: false }) === 'back to an older version' && pkgs.day('2026-10-28T03:12:50.931Z') === '2026-10-28',
     'an update in a line; the kind of step; a version\'s day');

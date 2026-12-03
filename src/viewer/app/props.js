@@ -204,7 +204,7 @@ export function createProps(ctx) {
       for (const c of choices) { const op = new Option(c.label, c.value); op.disabled = c.disabled; s.append(op); }
       s.value = choices.some((c) => c.value === cur && !c.disabled) ? cur : 'preview';
       s.onchange = () => { ctx.terrainDetail.set(s.value); s.blur(); };
-      g.append(row('terrain detail', s, `The terrain builds at full resolution. The preview draws up to ${PREVIEW_RES} quads per side. Choose every sample to see instances sit exactly on the surface. More detail takes longer to load. This browser remembers your choice.`));
+      g.append(row('terrain detail', s, `The terrain cooks at full resolution. The preview draws up to ${PREVIEW_RES} quads per side. Choose every sample to see instances sit exactly on the surface. More detail takes longer to load. This browser remembers your choice.`));
     }
     if (o.report?.cooked) g.append(row('cook', `${fmtNum(o.report.ms, 0)} ms${o.report.ok ? '' : ' · failed'}`));
     const ec = o.mesh?.edgeCounts();
@@ -760,8 +760,8 @@ function createControls(ctx) {
         const what = entries.map(([k, v]) => v === null ? `removing ${k}` : `${k} = ${short(v)}`).join(', ');
         ctx.message(`Could not save ${what}. ${reason}`, 'err');
       } else if (saved && !newer) {
-        const result = j.stopped ? `Saved ${saved}. The build stopped.`
-          : j.ok ? `Saved ${saved}. Built in ${fmtDuration(j.ms)}.` : `Saved ${saved}. The build failed. ${reason}`;
+        const result = j.stopped ? `Saved ${saved}. The cook stopped.`
+          : j.ok ? `Saved ${saved}. Cooked in ${fmtDuration(j.ms)}.` : `Saved ${saved}. The cook failed: ${reason}`;
         const text = notes && j.ok ? notes : [result, notes].filter(Boolean).join('\n');
         ctx.message(text, notes || (!j.ok && !j.stopped) ? 'err' : j.stopped ? '' : 'ok');
       } else if (notes) ctx.message(notes, 'err');
@@ -771,9 +771,12 @@ function createControls(ctx) {
     }
     const what = Object.entries(vars).map(([k, v]) => `${k} = ${v === null ? short(ctl.values.get(k)) : short(v)}`).join(', ');
     // the cook's own state (time, failing node, where it stopped) is in the status bar; this says what was sent
-    if (j.stopped) ctx.message(`Applied ${what}. The build stopped at ${j.stopped}.`);
-    else if (j.ok) ctx.message(`Applied ${what}. Built in ${fmtDuration(j.ms)}.`, 'ok');
-    else ctx.message(`${j.vars ? `Applied ${what}. The build failed.` : `Could not apply ${what}`} — ${(j.errors ?? []).join('; ') || 'unknown error'}`, 'err');
+    if (j.stopped) ctx.message(`Applied ${what}. The cook stopped at ${j.stopped}.`);
+    else if (j.ok) ctx.message(`Applied ${what}. Cooked in ${fmtDuration(j.ms)}.`, 'ok');
+    else {
+      const error = (j.errors ?? []).join('; ') || 'unknown error';
+      ctx.message(j.vars ? `Applied ${what}. The cook failed: ${error}` : `Could not apply ${what} — ${error}`, 'err');
+    }
     if (j.graphVars) ctl.graphVars = j.graphVars;
     if (j.vars) applyValues(j.vars, now);
   }

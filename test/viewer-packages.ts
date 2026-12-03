@@ -353,7 +353,15 @@ section('package search pictures and links from a terminal editor');
   const png = fs.readFileSync(path.resolve('library/architecture/thumbs/arch.png'));
   fs.mkdirSync(path.join(TREES, 'thumbs'));
   fs.writeFileSync(path.join(TREES, 'thumbs', 'pine.png'), png);
-  const env: NodeJS.ProcessEnv = { ...process.env, TOPOTOPO_HOME: home };
+  const solo = path.join(tmp, 'solo'), config = path.join(home, 'config.json');
+  writePackage(solo, { name: 'studio/solo' }, {
+    main: { nodes: { box: { type: 'box' } }, output: 'box', outputs: { box: { node: 'box', label: 'Solo box' } } },
+  });
+  await publish(solo, 'first');
+  fs.mkdirSync(path.join(solo, 'thumbs'));
+  fs.writeFileSync(path.join(solo, 'thumbs', 'box.png'), png);
+  json(config, { libraries: [{ name: 'lib', path: LIB }, { name: 'solo', path: solo }] });
+  const env: NodeJS.ProcessEnv = { ...process.env, TOPOTOPO_HOME: home, TOPOTOPO_CONFIG: config };
   delete env.TOPOTOPO_WEB_URL;
   const privateUrl = 'http://127.0.0.1:7499';
   const cases = [
@@ -405,6 +413,10 @@ section('package search pictures and links from a terminal editor');
           const boulder = (await search('boulder')).find((h: any) => h.type === 'studio/rocks/boulder');
           check(!!boulder && boulder.thumb === undefined && boulder.view === `${privateUrl}/output/studio%2Frocks/boulder`,
             'a package without a kept thumbnail supplies only its view link');
+          const direct = (await search('solo')).find((h: any) => h.type === 'studio/solo/box');
+          const kept = direct?.thumb && await fetch(new URL(direct.thumb, url));
+          check(direct?.label === 'Solo box' && kept?.ok && Buffer.from(await kept.arrayBuffer()).equals(png),
+            `a library registered at a package folder serves its kept thumbnail (found ${direct?.type ?? 'no hit'})`);
         }
       } finally {
         editor.stdin.end();

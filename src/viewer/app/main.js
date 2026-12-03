@@ -123,7 +123,7 @@ $('status-cook').querySelector('.cstop').onclick = async (e) => {
   if (ctx.packageEdits) props.controls.flush();
   const j = await api.stop(graph);
   if (!j.ok) ctx.message(j.error, 'err');
-  else ctx.message(j.stopping ? 'Stopping after the current node finishes.' : 'Nothing is building.');
+  else ctx.message(j.stopping ? 'Stopping after the current node finishes.' : 'Nothing is cooking.');
 };
 
 /** A small question with the messages; resolves to the answer. */

@@ -49,7 +49,7 @@ export function packageState(p) {
   if (p.followed) {
     return {
       kind: 'live', text: 'live',
-      title: `This session follows ${p.followed.dir} (${p.followed.place})${p.version ? ` in place of published version ${p.version}` : ''}. Saving there rebuilds the scene. The choice lasts for this session.${updates ? `\n${updates}` : ''}`,
+      title: `This session follows ${p.followed.dir} (${p.followed.place})${p.version ? ` in place of published version ${p.version}` : ''}. Saving there cooks the scene again. The choice lasts for this session.${updates ? `\n${updates}` : ''}`,
     };
   }
   if (p.error) return { kind: 'error', text: 'not found', title: p.error };
@@ -97,9 +97,9 @@ export function fmtChange(m) {
 
 /** A place's line in a before/after: {kind, text}; kind "changed", "same" or "failed". */
 export function placeVerdict(c, t) {
-  if (!c.before.ok && !c.after.ok) return { kind: 'failed', text: `Fails to build with both ${t.from} and ${t.to}` };
-  if (!c.after.ok) return { kind: 'failed', text: `Fails to build with ${t.to}` };
-  if (!c.before.ok) return { kind: 'changed', text: `Builds only with ${t.to}` };
+  if (!c.before.ok && !c.after.ok) return { kind: 'failed', text: `Fails to cook with both ${t.from} and ${t.to}` };
+  if (!c.after.ok) return { kind: 'failed', text: `Fails to cook with ${t.to}` };
+  if (!c.before.ok) return { kind: 'changed', text: `Cooks only with ${t.to}` };
   if (!c.diff || c.diff.identical) return { kind: 'same', text: 'no change' };
   const v = c.diff.verdict ?? '';
   // the shape: by how much, in metres or centimetres; the other verdicts without their asides
@@ -113,7 +113,7 @@ export function shortText(r) {
   const changed = r.places.filter((c) => c.after.ok && (!c.before.ok || (c.diff && !c.diff.identical))).length, same = n - failed - changed;
   if (!n) return `No graph uses ${r.target.package}, so the update has no effect.`;
   if (!changed && !failed) return `No changes across ${n} use${n === 1 ? '' : 's'}.`;
-  const parts = [failed ? `${failed} fail${failed === 1 ? 's' : ''} to build with ${r.target.to}` : '', changed ? `${changed} change${changed === 1 ? 's' : ''}` : '', same ? `${same} ${same === 1 ? 'stays' : 'stay'} the same` : ''];
+  const parts = [failed ? `${failed} fail${failed === 1 ? 's' : ''} to cook with ${r.target.to}` : '', changed ? `${changed} change${changed === 1 ? 's' : ''}` : '', same ? `${same} ${same === 1 ? 'stays' : 'stay'} the same` : ''];
   return `${n} use${n === 1 ? '' : 's'} · ${parts.filter(Boolean).join(', ')}`;
 }
 
@@ -350,7 +350,7 @@ export function createPackagesPanel(ctx, host) {
     const running = P.running?.package === p.package ? P.running : null;
     const done = updated.get(p.package);
     if (done && !r && !running) {
-      const d = el('div', `pkg-done${done.mustChange?.length ? ' err' : ''}`, `Updated from ${done.from} to ${done.to}. ${done.mustChange?.length ? 'See the required graph changes below.' : 'The scene rebuilt with the update.'}`);
+      const d = el('div', `pkg-done${done.mustChange?.length ? ' err' : ''}`, `Updated from ${done.from} to ${done.to}. ${done.mustChange?.length ? 'See the required graph changes below.' : 'The scene cooked again with the update.'}`);
       box.append(d);
     }
     // Update, only when a newer version exists: it first shows the before/after
@@ -402,7 +402,7 @@ export function createPackagesPanel(ctx, host) {
     box.append(el('div', 'pkg-note', author.last ? `Last published: ${author.last} · ${day(author.published)}${author.note ? ` · ${author.note}` : ''}` : 'Not published yet.'));
     box.append(el('div', `pkg-note${author.changed ? ' warn' : ''}`, author.changed === null ? '' : author.changed ? 'There are unpublished changes. Publishing creates a new version.' : 'Nothing changed since the last version.'));
     const acts = el('div', 'pkg-actions');
-    const b = button(checking ? 'Checking…' : 'Check publish', '', 'Preview the next version, changes and issues. This builds every output and leaves files untouched.', () => P.checkPublish());
+    const b = button(checking ? 'Checking…' : 'Check publish', '', 'Preview the next version, changes and issues. This cooks every output and leaves files untouched.', () => P.checkPublish());
     b.disabled = checking;
     acts.append(b);
     box.append(acts);
@@ -451,7 +451,7 @@ export function createPackagesPanel(ctx, host) {
       yes.disabled = applying || !!P.running;
       acts.append(yes, button('Cancel', '', 'keep the version in use', () => { confirming.delete(t.package); render(); }));
     } else {
-      const update = button(`Update to ${t.to}${t.big ? ' (big)' : ''}`, 'primary', `Save ${t.package} ${t.to} as the version in use and rebuild the scene.`, () => {
+      const update = button(`Update to ${t.to}${t.big ? ' (big)' : ''}`, 'primary', `Save ${t.package} ${t.to} as the version in use and cook the scene again.`, () => {
         if (r.mustChange.length) { confirming.add(t.package); render(); } else P.update(r);
       });
       update.disabled = applying || !!P.running;
@@ -484,8 +484,8 @@ export function createPackagesPanel(ctx, host) {
   document.getElementById('viewport').append(viewSwitch);
   function renderSwitch(r, c, view) {
     const t = r.target, parts = [];
-    for (const [k, label, title] of [['a', `a · ${t.from}`, `Built with ${t.package} ${t.from}, the current version`], ['b', `b · ${t.to}`, `Built with ${t.package} ${t.to}`], ['overlay', 'overlay', `Grey shows shared geometry. Blue shows ${t.to} only. Orange shows ${t.from} only.`]]) {
-      const b = button(label, k === view ? 'on' : '', c.views[k] ? title : k === 'overlay' ? 'Overlay needs geometry from both versions.' : `Build failed with ${k === 'a' ? t.from : t.to}`, () => P.show(r, c, k));
+    for (const [k, label, title] of [['a', `a · ${t.from}`, `Cooked with ${t.package} ${t.from}, the current version`], ['b', `b · ${t.to}`, `Cooked with ${t.package} ${t.to}`], ['overlay', 'overlay', `Grey shows shared geometry. Blue shows ${t.to} only. Orange shows ${t.from} only.`]]) {
+      const b = button(label, k === view ? 'on' : '', c.views[k] ? title : k === 'overlay' ? 'Overlay needs geometry from both versions.' : `Cook failed with ${k === 'a' ? t.from : t.to}`, () => P.show(r, c, k));
       b.disabled = !c.views[k];
       parts.push(b);
     }
@@ -500,7 +500,7 @@ export function createPackagesPanel(ctx, host) {
   /** Show a place of a before/after alone in the view, as a (the version in use), b (the new one) or both overlaid. */
   P.show = (r, c, view = views.get(placeId(r, c)) ?? firstView(c)) => {
     if (!c.views[view]) view = firstView(c);
-    if (!view) { ctx.message(`${c.file} (${c.node}) fails with both versions. ${c.after.errors[0] ?? c.before.errors[0] ?? 'No geometry.'}`, 'err'); return; }
+    if (!view) { ctx.message(`${c.file} (${c.node}) fails to cook with both versions: ${c.after.errors[0] ?? c.before.errors[0] ?? 'No geometry.'}`, 'err'); return; }
     const id = placeId(r, c), same = ctx.outputs.active?.id === id;
     views.set(id, view);
     const t = r.target, said = { a: `a, with ${t.package} ${t.from}`, b: `b, with ${t.package} ${t.to}`, overlay: `a and b overlaid` }[view];
@@ -517,8 +517,8 @@ export function createPackagesPanel(ctx, host) {
   function details(d, r, c, view) {
     const t = r.target, v = placeVerdict(c, t);
     d.append(el('p', `pkg-pv ${v.kind}`, v.text));
-    if (!c.before.ok) d.append(el('p', 'err', `Build failed with ${t.from}. ${c.before.errors.join('; ') || 'No geometry.'}`));
-    if (!c.after.ok) d.append(el('p', 'err', `Build failed with ${t.to}. ${c.after.errors.join('; ') || 'No geometry.'}`));
+    if (!c.before.ok) d.append(el('p', 'err', `Cook failed with ${t.from}: ${c.before.errors.join('; ') || 'No geometry.'}`));
+    if (!c.after.ok) d.append(el('p', 'err', `Cook failed with ${t.to}: ${c.after.errors.join('; ') || 'No geometry.'}`));
     d.append(el('p', 'dim', view === 'overlay' ? `Grey: the same · blue: only with ${t.to} · orange: only with ${t.from}` : view === 'a' ? `With ${t.package} ${t.from}, the version in use` : `With ${t.package} ${t.to}`));
     const more = el('div');
     more.append(el('p', 'dim', c.uses.map((u) => `${u.node}: ${u.type}${u.set ? ` ${u.set}` : ''}`).join('\n')));

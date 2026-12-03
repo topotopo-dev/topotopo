@@ -43,7 +43,7 @@ import { previewGLB } from '../render/preview.ts';
 import { MANIFEST_EXT } from '../session.ts';
 import type { Session } from '../session.ts';
 import { lockedWebUrl } from '../host/open.ts';
-import { scanTree } from '../scan.ts';
+import { scanLibraryFolder } from '../scan.ts';
 import { scanWorkspace } from '../workspace.ts';
 import { is3DOutput } from '../web/bake.ts';
 
@@ -161,7 +161,7 @@ const inside = (dir: string, root: string) => { const r = path.relative(root, di
 function thumbnailFolders(library: SearchLibrary, workspace: string | null) {
   try {
     if (library.standing === 'builtin') return new Map(builtinLibrary(library.root).map((p) => [p.name, p.dir]));
-    const scan = workspace && sameDir(library.root, workspace) ? scanWorkspace(workspace) : scanTree(library.name, library.root);
+    const scan = workspace && sameDir(library.root, workspace) ? scanWorkspace(workspace) : scanLibraryFolder(library.name, library.root);
     return new Map(scan.packages.flatMap((p) => p.manifest.name ? [[p.manifest.name, p.dir] as const] : []));
   } catch { /* the library changed since search read it */ }
 }
