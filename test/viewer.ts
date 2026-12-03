@@ -1110,6 +1110,7 @@ section('connecting Claude Code from a package');
   const ws = new Session(dir, e);
   ws.load();
   const oldPath = process.env.PATH, oldSession = process.env.TOPOTOPO_EDITOR_SESSION;
+  const oldSearch = process.env.NoDefaultCurrentDirectoryInExePath;
   const windows = process.platform === 'win32';
   const record = path.join(dir, 'claude-args.json');
   const writeCommand = (name: string, command: string) =>
@@ -1121,22 +1122,36 @@ section('connecting Claude Code from a package');
   });
   try {
     process.env.PATH = bin;
+    delete process.env.NoDefaultCurrentDirectoryInExePath;
     delete process.env.TOPOTOPO_EDITOR_SESSION;
     browser.close();
     browser = await startViewer(ws, 0);
     const fallback = await info();
-    check(fallback.commandLine === `claude mcp add topotopo -- npx -y topotopo mcp --package "${dir}"`
-      && fallback.server.command === 'npx' && !fallback.addKey && !connectionPanel(fallback).includes('Add to Claude Code'),
-      'without topotopo or claude on PATH, the panel copies the npx command and omits Add to Claude Code');
-    writeCommand('topotopo', windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
-    const installed = await info();
-    check(installed.commandLine === `claude mcp add topotopo -- topotopo mcp --package "${dir}"`
-      && installed.server.command === 'topotopo' && installed.server.args.join('|') === `mcp|--package|${dir}`,
-      'with topotopo on PATH, the command and JSON both use topotopo');
+    check(!fallback.addKey && !connectionPanel(fallback).includes('Add to Claude Code'),
+      'without claude on PATH, the panel omits Add to Claude Code');
 
     fs.writeFileSync(path.join(bin, 'record.cjs'), `require('node:fs').writeFileSync('claude-args.json', JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));\n`);
     writeCommand('claude', windows ? `@echo off\r\n"${process.execPath}" "%~dp0record.cjs" %*\r\n`
       : `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'record.cjs')}" "$@"\n`);
+    const readRecord = () => fs.existsSync(record) ? JSON.parse(fs.readFileSync(record, 'utf8')) : null;
+    for (const launch of [['npx', '-y', 'topotopo'], ['topotopo']]) {
+      if (launch[0] === 'topotopo') writeCommand('topotopo', windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+      const current = await info();
+      const prefix = windows ? ['cmd', '/c', ...launch] : launch;
+      const [command, ...args] = [...prefix, 'mcp', '--package', dir];
+      check(current.commandLine === `claude mcp add topotopo -- ${prefix.join(' ')} mcp --package "${dir}"`,
+        `${launch[0]} has the right Claude Code command text`);
+      const block = /<details>[\s\S]*?<code>([\s\S]*?)<\/code>/.exec(connectionPanel(current))?.[1];
+      const json = JSON.parse(block!.replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+      check(JSON.stringify(json.mcpServers.topotopo) === JSON.stringify({ command, args }),
+        `${launch[0]} has the same launcher and arguments in the MCP JSON block`);
+      const result = await add(new URL(browser.url).origin, current.addKey);
+      const ran = readRecord();
+      check(result.ok && ran?.cwd === dir && JSON.stringify(ran.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', command, ...args]),
+        `Add passes the same ${launch[0]} launcher and arguments to Claude Code`);
+      fs.rmSync(record, { force: true });
+    }
+
     process.env.TOPOTOPO_EDITOR_SESSION = '1';
     browser.close();
     browser = await startViewer(ws, 0);
@@ -1151,14 +1166,27 @@ section('connecting Claude Code from a package');
       && (await add(origin, desktop.addKey, 'GET')).status === 405
       && !fs.existsSync(record), 'the Add endpoint rejects cross-origin, unguarded and GET requests without running Claude Code');
     const result = await add(origin, desktop.addKey);
-    const ran = fs.existsSync(record) ? JSON.parse(fs.readFileSync(record, 'utf8')) : null;
+    const ran = readRecord();
     check(result.ok && /TopoTopo was added/.test((await result.json() as any).message)
       && ran?.cwd === dir && JSON.stringify(ran.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', process.execPath, ...engineArgs]),
       'Add runs the stand-in from the package folder with the same arguments and reports the result');
+    if (windows) {
+      fs.rmSync(record, { force: true });
+      const marker = path.join(dir, 'package-node.txt');
+      fs.copyFileSync(process.execPath, path.join(bin, 'node.exe'));
+      writeCommand('claude', '@echo off\r\nnode "%~dp0record.cjs" %*\r\n');
+      fs.writeFileSync(path.join(dir, 'node.cmd'), '@echo off\r\necho package node>package-node.txt\r\n');
+      const shim = await add(origin, desktop.addKey);
+      const shimRun = readRecord();
+      check(shim.ok && !fs.existsSync(marker) && shimRun?.cwd === dir
+        && JSON.stringify(shimRun.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', process.execPath, ...engineArgs]),
+        'the npm-style Claude shim finds node on PATH and skips a package-local node.cmd');
+    }
   } finally {
     browser.close();
     if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
     if (oldSession === undefined) delete process.env.TOPOTOPO_EDITOR_SESSION; else process.env.TOPOTOPO_EDITOR_SESSION = oldSession;
+    if (oldSearch === undefined) delete process.env.NoDefaultCurrentDirectoryInExePath; else process.env.NoDefaultCurrentDirectoryInExePath = oldSearch;
   }
 }
 

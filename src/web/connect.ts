@@ -27,7 +27,10 @@ const quotePath = (value: string) => windows
   : '"' + value.replace(/[\\"$`]/g, '\\$&') + '"';
 
 export function agentConnection(engine: { node: string; cli: string } | null, folder?: string) {
-  const launch = engine ? [engine.node, engine.cli] : commandOnPath('topotopo') ? ['topotopo'] : ['npx', '-y', 'topotopo'];
+  const launch = engine ? [engine.node, engine.cli] : [
+    ...(windows ? ['cmd', '/c'] : []),
+    ...(commandOnPath('topotopo') ? ['topotopo'] : ['npx', '-y', 'topotopo']),
+  ];
   const mcp = ['mcp', ...(folder ? ['--package', folder] : [])];
   const [command, ...args] = [...launch, ...mcp];
   const line = [...(engine ? launch.map(quotePath) : launch), 'mcp', ...(folder ? ['--package', quotePath(folder)] : [])];
@@ -36,7 +39,9 @@ export function agentConnection(engine: { node: string; cli: string } | null, fo
 
 export function addToClaude(claude: string, folder: string, server: ReturnType<typeof agentConnection>['server']) {
   const args = ['mcp', 'add', 'topotopo', '--', server.command, ...server.args];
-  const options = { cwd: folder, windowsHide: true, timeout: 15_000, maxBuffer: 128 * 1024 };
+  // An npm shim can call node by name while its working folder belongs to the package.
+  const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' };
+  const options = { cwd: folder, env, windowsHide: true, timeout: 15_000, maxBuffer: 128 * 1024 };
   return new Promise<{ ok: boolean; message: string }>((resolve) => {
     const done = (error: Error | null, stdout: string, stderr: string) => {
       if (!error) resolve({ ok: true, message: 'TopoTopo was added to Claude Code. Start Claude Code in this package folder.' });
@@ -47,9 +52,9 @@ export function addToClaude(claude: string, folder: string, server: ReturnType<t
       // cmd expands each variable once inside quotes, with delayed expansion off. Keep paths out of shell syntax.
       const values = [claude, ...args];
       const refs = values.map((_, i) => `"%TOPOTOPO_CONNECT_ARG_${i}%"`);
-      const env = { ...process.env, ...Object.fromEntries(values.map((value, i) => [`TOPOTOPO_CONNECT_ARG_${i}`, value])) };
+      const batchEnv = { ...env, ...Object.fromEntries(values.map((value, i) => [`TOPOTOPO_CONNECT_ARG_${i}`, value])) };
       const cmd = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
-      execFile(cmd, ['/d', '/v:off', '/s', '/c', `"${refs.join(' ')}"`], { ...options, env, windowsVerbatimArguments: true }, done);
+      execFile(cmd, ['/d', '/v:off', '/s', '/c', `"${refs.join(' ')}"`], { ...options, env: batchEnv, windowsVerbatimArguments: true }, done);
     } else {
       execFile(claude, args, options, done);
     }
