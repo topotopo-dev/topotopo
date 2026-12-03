@@ -5,9 +5,12 @@
 //   node test/library.ts
 import './cache-guard.ts';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { addLibrary, addWorkspace, loadConfig, removeLibrary } from '../src/config.ts';
 import { initPackage, manifestAt, manifestFile, oldManifest, packageId, startPackage, notPackageFiles, parseManifest, packageDirOf, readManifest, slugify, writeManifest } from '../src/package.ts';
 import { bakeKey, createPackage, isStale, readBakeState, scanAll, scanLibrary } from '../src/web/library.ts';
@@ -329,6 +332,61 @@ section('bakes of one package across web sessions');
   check(!fs.readdirSync(out).some((name) => name.startsWith('.preview-')),
     'stopping a terminal queue waits for its child and removes the stage');
   await stopping.idle();
+}
+
+section('a bake child follows its parent');
+{
+  const server = http.createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as { port: number };
+  const p = createPackage({ name: 'lifeline', path: tmp }, 'lifeline', {
+    graph: { nodes: { f: { type: 'file', params: { path: `http://127.0.0.1:${port}/pending.glb` } } }, output: 'f' },
+  });
+  const marker = path.join(tmp, 'bake-child.pid'), preload = path.join(tmp, 'bake-child.mjs');
+  fs.writeFileSync(preload, `import fs from 'node:fs';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+if (process.argv[2] === 'library' && process.argv[3] === 'bake') {
+  fs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+} else if (process.platform === 'win32') {
+  // Exercise the stdin lifeline independently of libuv's Windows job object.
+  const spawn = childProcess.spawn;
+  childProcess.spawn = (file, args, options) => spawn(file, args, { ...options, detached: true });
+  syncBuiltinESMExports();
+}`);
+  const parent = spawn(process.execPath, ['--input-type=module', '-e', `
+import { BakeQueue } from ${JSON.stringify(new URL('../src/web/bake.ts', import.meta.url).href)};
+const queue = new BakeQueue();
+queue.add(${JSON.stringify(p.dir)});
+await queue.idle();`], {
+    env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim() },
+    stdio: 'ignore',
+  });
+  let running = false, disconnected = false;
+  server.once('request', (_req, res) => {
+    running = true;
+    res.once('close', () => { disconnected = true; });
+  });
+  const wait = async (ready: () => boolean, ms: number) => {
+    const deadline = Date.now() + ms;
+    while (!ready() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    return ready();
+  };
+  try {
+    if (!await wait(() => running, 15_000)) throw new Error('the bake child did not reach its input request');
+    const exit = once(parent, 'exit');
+    parent.kill('SIGKILL');
+    await exit;
+    check(await wait(() => disconnected, 5000), 'a running bake child exits within five seconds of losing its parent');
+  } finally {
+    if (parent.exitCode === null && parent.signalCode === null) parent.kill('SIGKILL');
+    if (!disconnected && fs.existsSync(marker)) {
+      try { process.kill(Number(fs.readFileSync(marker, 'utf8')), 'SIGKILL'); } catch { /* already gone */ }
+    }
+    server.close();
+    server.closeAllConnections();
+  }
 }
 
 section('the scan: what it skips, what it enters, how deep');

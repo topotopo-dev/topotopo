@@ -249,14 +249,14 @@ export async function libraryCommand(argv: string[], prog: string, io: Io = cons
       return 0;
     }
     if (sub === 'bake') {
-      const { bakePackage } = await import('../web/bake.ts');
+      const { bakePackage, bakeWithLifeline } = await import('../web/bake.ts');
       let dirs: string[];
       if (a.has('--all') || a.has('--stale')) dirs = [...new Set(scanAll(cfg).flatMap((s) => s.packages).filter((p) => a.has('--all') || isStale(p)).map((p) => p.dir))];
       else if (x) dirs = [packageOf(x, prog)];
       else return fail(usage);
       let failed = 0;
       for (const d of dirs) {
-        const s = await bakePackage(d);
+        const s = await (process.env.TOPOTOPO_BAKE_OUTPUT ? bakeWithLifeline(d) : bakePackage(d));
         if (!s.ok) failed++;
         io.out(`${s.ok ? 'ok  ' : 'FAIL'} ${d}  ${s.ok ? `${s.ms} ms, ${s.points} points, ${s.prims} prims${s.glb ? '' : ', no preview.glb'}` : s.error}`);
       }

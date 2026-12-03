@@ -4,6 +4,7 @@ import os
 import copy
 import struct
 import sys
+import threading
 import traceback
 from collections import Counter
 
@@ -148,9 +149,20 @@ def apply_scene_units(output, units):
 
 def main():
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    if len(args) != 1:
+    if len(args) not in (1, 2):
         raise RuntimeError("Expected one output .glb path after --")
     output = os.path.abspath(args[0])
+    if len(args) == 2:
+        # The host keeps stdin open. Start watching before loading the scene.
+        def watch_parent():
+            try:
+                while os.read(0, 4096):
+                    pass
+            finally:
+                os._exit(1)
+
+        threading.Thread(target=watch_parent, daemon=True).start()
+        bpy.ops.wm.open_mainfile(filepath=args[1], use_scripts=False)
     units = {scene.name: scene.unit_settings.scale_length for scene in bpy.data.scenes}
     static_copies()
     properties = bpy.ops.export_scene.gltf.get_rna_type().properties

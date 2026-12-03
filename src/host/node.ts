@@ -330,7 +330,7 @@ export function createNodeHost(opts: NodeHostOptions = {}): NodeHost {
             const outputFile = path.join(tempDir, 'scene.glb');
             const start = performance.now();
             // Factory settings keep user add-ons/startup handlers out of deterministic batch conversions.
-            const output = await runBlender(executable, ['--factory-startup', '--disable-autoexec', '-b', absolute, '--python', blenderScript(), '--', outputFile], Math.ceil(seconds * 1000));
+            const output = await runBlender(executable, ['--factory-startup', '--disable-autoexec', '-b', '--python', blenderScript(), '--', outputFile, absolute], Math.ceil(seconds * 1000));
             opts.onBlenderRun?.({ executable, durationMs: performance.now() - start, output });
             const bytes = new Uint8Array(await fs.promises.readFile(outputFile));
             await fs.promises.rename(outputFile, cached);

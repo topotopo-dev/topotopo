@@ -10,6 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import '../nodes/index.ts';
 import { Engine } from '../graph/engine.ts';
 import { createNodeHost } from '../host/node.ts';
@@ -75,6 +76,24 @@ export async function bakePackage(dir: string): Promise<BakeState> {
 // ------------------------------------------------------------------------------------------------------ BakeQueue
 
 const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', import.meta.url.endsWith('.ts') ? 'cli.ts' : 'cli.js');
+
+/** A queued bake keeps its main thread free to hear EOF, even during synchronous geometry work. */
+export async function bakeWithLifeline(dir: string): Promise<BakeState> {
+  const end = () => process.exit(1);
+  if (process.stdin.readableEnded) end();
+  process.stdin.once('end', end).once('error', end).resume();
+  try {
+    const url = new URL(import.meta.url.endsWith('.ts') ? './bake-worker.ts' : './bake-worker.js', import.meta.url);
+    return await new Promise<BakeState>((resolve, reject) => {
+      const worker = new Worker(url, { workerData: dir });
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', (code) => reject(new Error(`the preview worker stopped unexpectedly (code ${code})`)));
+    });
+  } finally {
+    process.stdin.removeListener('end', end).removeListener('error', end).pause();
+  }
+}
 
 export interface BakeQueueOptions {
   /** called after each bake with the package folder and its new state (null: the child died without one) */
@@ -396,7 +415,7 @@ export class BakeQueue {
       // The child prepares files privately so Skip can leave the previous preview untouched.
       const child = spawn(process.execPath, [cli, 'library', 'bake', dir], {
         env: { ...process.env, TOPOTOPO_BAKE_OUTPUT: stage, TOPOTOPO_SIM_TIMEOUT_MS: process.env.TOPOTOPO_SIM_TIMEOUT_MS ?? String(BAKE_SIM_TIMEOUT_MS) },
-        stdio: ['ignore', 'ignore', 'pipe'],
+        stdio: ['pipe', 'ignore', 'pipe'],
         windowsHide: true,
         detached: this.opts.session && sessionChildDetached,
       });
