@@ -54,7 +54,7 @@ export interface FileRow { path: string; size: number; image: boolean }
  * its kind and tags (none in a version published before TopoTopo recorded kinds), and its thumbnail when the package
  * keeps one (thumbs/<output>.png: TopoTopo's built-in packages do).
  */
-export interface OutputRow { type: string; alias?: string; label: string; kind?: string; tags: string[]; graph: string; node: string; params: string[]; inputs: string[]; thumb?: string }
+export interface OutputRow { type: string; alias?: string; label: string; kind?: string; tags: string[]; graph: string; node: string; params: string[]; inputs: string[]; thumb?: string; view?: string }
 /** A published version: `big` when it starts a big version, `marked` when its author marked it big; its outputs. */
 export interface VersionRow { version: string; note: string; published: string; big: boolean; marked: boolean; outputs?: OutputRow[] }
 export interface PackageData extends CardData {
@@ -425,7 +425,11 @@ function outputsSection(pk: NonNullable<PackageData['package']>): string {
   const outputs = pk.outputs.map((o) => {
     const what = [`node "${o.node}" of graph "${o.graph}"`, o.params.length ? `params ${o.params.join(', ')}` : '', o.inputs.length ? `input${o.inputs.length > 1 ? 's' : ''} ${o.inputs.join(', ')}` : ''].filter(Boolean).join(' · ');
     const marks = kindTagMarks(o);
-    return `<tr><th>${o.thumb ? `<img class="othumb" src="${esc(o.thumb)}" alt="" loading="lazy" width="96" height="96">` : ''}<code>${esc(o.type)}</code>${o.alias ? `<br><code>${esc(o.alias)}</code> <span class="dim">(the default)</span>` : ''}</th><td>${esc(o.label)}${marks ? `<span class="tags">${marks}</span>` : ''}</td><td class="dim">${esc(what)}</td></tr>`;
+    const thumb = o.thumb ? `<img class="othumb" src="${esc(o.thumb)}" alt="" loading="lazy" width="96" height="96">` : '';
+    const name = o.label || o.type;
+    const picture = o.view && thumb ? `<a href="${esc(o.view)}" aria-label="View ${esc(name)} in 3D">${thumb}</a>` : thumb;
+    const label = o.view ? `<a href="${esc(o.view)}">${esc(name)}</a>` : esc(o.label);
+    return `<tr><th>${picture}<code>${esc(o.type)}</code>${o.alias ? `<br><code>${esc(o.alias)}</code> <span class="dim">(the default)</span>` : ''}</th><td>${label}${marks ? `<span class="tags">${marks}</span>` : ''}</td><td class="dim">${esc(what)}</td></tr>`;
   }).join('');
   return `<h2>Published outputs <span class="count">${pk.outputs.length}</span></h2>
     <div class="table"><table class="vars outputs"><tbody>${outputs}</tbody></table></div>
@@ -616,10 +620,15 @@ export function modelPage(m: { title: string; src: string; link: string }, u: Ur
   return viewPage({ title: m.title, poster: null, src: m.src, link: m.link, wheel: 'zoom' }, u);
 }
 
+/** A published output's model, with the package page as its way back. */
+export function outputPage(m: { title: string; src: string | null; link: string; poster: string | null; error?: string }, u: Urls): string {
+  return viewPage({ ...m, wheel: 'zoom', output: true }, u);
+}
+
 /** The import map the 3D views load three.js with (inline: its hash is in their content policy). */
 export const importMap = (u: Urls) => JSON.stringify({ imports: { three: `${u.three}build/three.module.js`, 'three/addons/': `${u.three}examples/jsm/` } });
 
-function viewPage(e: { title: string; poster: string | null; src: string | null; link: string; wheel: 'click' | 'zoom' }, u: Urls): string {
+function viewPage(e: { title: string; poster: string | null; src: string | null; link: string; wheel: 'click' | 'zoom'; output?: boolean; error?: string }, u: Urls): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -630,21 +639,29 @@ function viewPage(e: { title: string; poster: string | null; src: string | null;
 <style>
 html, body { margin: 0; height: 100%; background: #2b2d31; overflow: hidden; font: 12px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; color: #d6d9dd; }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+canvas[data-output][hidden] { display: none; }
 .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .badge { position: absolute; left: 8px; bottom: 8px; padding: 3px 7px; border-radius: 3px; background: rgba(31, 33, 36, 0.8); color: inherit; text-decoration: none; }
 .badge:hover { color: #f0a030; }
 .note { position: absolute; right: 8px; bottom: 8px; color: #8c939b; }
 .hint { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 3px; background: rgba(31, 33, 36, 0.8); color: #8c939b; pointer-events: none; transition: opacity 0.2s; }
+.output-head { position: absolute; left: 16px; top: 16px; padding: 8px 12px; border-radius: 4px; background: rgba(31, 33, 36, 0.85); }
+.output-head h1 { margin: 4px 0 0; font-size: 20px; }
+.output-head a { color: inherit; }
+.note.output-note:not(:empty) { right: 16px; bottom: 16px; padding: 8px 12px; border-radius: 4px; background: #1f2124; color: inherit; }
 </style>
 ${e.src ? `<script type="importmap">${importMap(u)}</script>
 <script type="module" src="${esc(u.app('embed.js'))}"></script>` : ''}
 </head>
 <body>
 ${e.poster ? `<img class="poster" id="poster" src="${esc(e.poster)}" alt="${esc(e.title)}">` : ''}
-${e.src ? `<canvas id="gl" data-src="${esc(e.src)}" data-wheel="${e.wheel}"></canvas>` : ''}
+${e.src ? `<canvas id="gl" data-src="${esc(e.src)}" data-wheel="${e.wheel}"${e.output ? ' data-output hidden' : ''}></canvas>` : ''}
 ${e.src && e.wheel === 'click' ? '<span class="hint" id="hint" hidden>Click to zoom with the wheel</span>' : ''}
-<a class="badge" href="${esc(e.link)}" target="_blank" rel="noopener">${esc(e.title)} · TopoTopo</a>
-<span class="note" id="note">${e.src && !e.poster ? 'Loading…' : ''}</span>
+${e.output
+    ? `<header class="output-head"><a href="${esc(e.link)}">Back to package</a><h1>${esc(e.title)}</h1></header>
+<span class="note output-note" id="note" role="status">${e.src ? 'Preparing the 3D view…' : esc(e.error)}</span>`
+    : `<a class="badge" href="${esc(e.link)}" target="_blank" rel="noopener">${esc(e.title)} · TopoTopo</a>
+<span class="note" id="note">${e.src && !e.poster ? 'Loading…' : ''}</span>`}
 </body>
 </html>
 `;

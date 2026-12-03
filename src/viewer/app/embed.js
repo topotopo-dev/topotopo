@@ -11,7 +11,15 @@ import { parseGLB, createLights } from './scene.js';
 
 const canvas = document.getElementById('gl');
 const note = document.getElementById('note');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const output = canvas.hasAttribute('data-output');
+const unavailable = 'The 3D view could not be displayed.';
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+} catch (e) {
+  if (output) note.textContent = unavailable;
+  throw e;
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setClearColor(0x2b2d31, 1);
 const scene = new THREE.Scene();
@@ -69,7 +77,13 @@ async function load() {
   try {
     const src = new URL(canvas.dataset.src, location.href);
     const res = await fetch(src);
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    if (!res.ok) {
+      if (output && res.headers.get('content-type')?.startsWith('text/plain')) {
+        note.textContent = await res.text();
+        return;
+      }
+      throw new Error(`${res.status} ${res.statusText}`);
+    }
     // a .gltf finds its buffers and textures beside it
     const root = await parseGLB(await res.arrayBuffer(), new URL('.', src).href);
     root.traverse((o) => {
@@ -78,6 +92,7 @@ async function load() {
       if (o.isMesh) for (const m of [o.material].flat()) m.side = THREE.DoubleSide;
     });
     scene.add(root);
+    canvas.hidden = false;
     resize();
     frame(root);
     const poster = document.getElementById('poster');
@@ -86,7 +101,7 @@ async function load() {
     if (hint) hint.hidden = false;
   } catch (e) {
     canvas.hidden = true;
-    note.textContent = `3D preview unavailable (${e.message})`;
+    note.textContent = output ? unavailable : `3D preview unavailable (${e.message})`;
   }
 }
 

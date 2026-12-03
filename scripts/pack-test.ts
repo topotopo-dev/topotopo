@@ -206,7 +206,10 @@ try {
     fs.mkdirSync(kit, { recursive: true });
     sh(`npm exec --no -- ${BIN} init "${kit}"`, app);
     const log = path.join(home, 'browser.log');
-    const openEnv = { ...process.env, TOPOTOPO_HOME: home, TOPOTOPO_CONFIG: path.join(home, 'config.json'), TOPOTOPO_BROWSER_LOG: log };
+    const openEnv = {
+      ...process.env, TOPOTOPO_HOME: home, TOPOTOPO_CONFIG: path.join(home, 'config.json'), TOPOTOPO_CACHE: path.join(home, 'cache'),
+      TOPOTOPO_WEB_PORT: String(port), TOPOTOPO_BROWSER_LOG: log,
+    };
     let lockPid = 0;
     try {
       const said = sh(`npm exec --no -- ${BIN} open "${path.join(kit, 'demo-kit.topo')}"`, app, openEnv);
@@ -215,6 +218,8 @@ try {
       const url = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
       const res = url ? await fetch(url, { headers: { connection: 'close' }, signal: AbortSignal.timeout(20000) }).catch(() => null) : null;
       check(/^opening http:\/\/127\.0\.0\.1:\d+\/l\/demo-kit\/$/m.test(said) && url === said.trim().replace(/^opening /, '') && lock.port === port && res?.status === 200, `open starts the web app from the installed dist/ and the package's page answers (${url}: ${res?.status})`);
+      const model = await fetch(new URL('/p/topotopo/architecture/output/arch/model.glb', url), { signal: AbortSignal.timeout(30_000) });
+      check(model.ok && Buffer.from(await model.arrayBuffer()).subarray(0, 4).toString() === 'glTF', 'the installed web app bakes a published output in a child');
       sh(`npm exec --no -- ${BIN} open "${kit}"`, app, openEnv);
       check(JSON.parse(fs.readFileSync(path.join(home, 'web.lock'), 'utf8')).pid === lockPid && fs.readFileSync(log, 'utf8').trim().split(String.fromCharCode(10)).length === 2, 'a second open reuses that web app');
     } finally {

@@ -40,8 +40,8 @@ import { isPublishedCopy } from '../host/godot.ts';
 import { CACHE_MAX_BYTES, cacheClear, cacheRoot, cacheUsage } from '../host/cook.ts';
 import { NODE_CACHE_MAX_BYTES, clearNodeCache, nodeCacheFolder, nodeCacheUsage } from '../host/diskcache.ts';
 import { TOPOTOPO_VERSION, fetchLatestVersion, isNewerVersion } from '../host/version.ts';
-import { BakeQueue } from './bake.ts';
-import { editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, previewPlaceholder, previewsPage, previewSummary, previewView, runningWords, shell, count, storagePage } from './pages.ts';
+import { BakeQueue, is3DOutput, OutputPreviews } from './bake.ts';
+import { editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, previewPlaceholder, previewsPage, previewSummary, previewView, runningWords, shell, count, storagePage } from './pages.ts';
 import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RootCardData, Urls, UserRow } from './pages.ts';
 import { PICTURE_STRIP, folderPage } from './folder-page.ts';
 import type { FileItem, FolderCard, FolderPageData, NoteBox } from './folder-page.ts';
@@ -53,6 +53,12 @@ const assetDir = path.join(here, 'app');
 const cli = path.resolve(here, '..', import.meta.url.endsWith('.ts') ? 'cli.ts' : 'cli.js');
 const RESCAN_MS = 5 * 60_000;
 const EDITOR_START_MS = 60_000;
+const DEFAULT_OUTPUT = '@default';
+const OUTPUT_ERRORS = {
+  unsupported: { status: 415, text: 'This kind of output cannot be shown in 3D.' },
+  'too-large': { status: 413, text: 'This output is too large to show in 3D.' },
+  failed: { status: 500, text: 'This output could not be cooked for the 3D view.' },
+};
 /** a folder page shows this many notes as boxes (a README first, documents before text files); the rest are listed with its other files */
 const MAX_NOTE_BOXES = 24;
 /** TopoTopo's built-in library is read again for its page at most this often */
@@ -212,6 +218,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     ? (Number.isInteger(idleOverride) && idleOverride > 0 && idleOverride <= 2 ** 31 - 1 ? idleOverride : 120_000)
     : undefined;
   const storage = { nodes: o.storage?.nodes ?? nodeCacheFolder(), cooks: o.storage?.cooks ?? cacheRoot() };
+  const outputPreviews = new OutputPreviews({ session: o.session, log });
   // what /api/health says of this server, hashed now so that a health check never waits for it (topotopo open compares them)
   const engine = engineSha256();
   let base = '';
@@ -777,6 +784,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const close = (hard = false) => {
     stopWatchingAll();
     safe('stop bakes', () => { queue.close(hard); });
+    safe('stop output previews', () => { outputPreviews.close(hard); });
     for (const { child } of editors.values()) killEditor(child, hard);
     closeServer();
   };
@@ -785,6 +793,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     await Promise.all([
       new Promise<void>((resolve) => setTimeout(resolve, 50)), // allow the stop response to reach the client
       queue.stop(BAKE_STOP_MS),
+      outputPreviews.stop(BAKE_STOP_MS),
       ...[...editors.values()].map(({ child }) => new Promise<void>((resolve) => {
         if (!editorAlive(child)) return resolve();
         const t = setTimeout(() => { killEditor(child); if (!o.session) resolve(); }, EDITOR_STOP_MS);
@@ -845,6 +854,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   };
   /** A package's folder page. */
   const pageOf = (p: Package) => { const r = rootOf(p); return urls.folder(r.kind, r.name, p.rel); };
+  const outputUrl = (p: Package, output = DEFAULT_OUTPUT) => `${urls.package(p.lib, p.id)}/output/${enc(output)}`;
 
   // ---------------------------------------------------------------- page data
   /** A package's thumbnail of one of its outputs (thumbs/<output>.png, which TopoTopo's built-in packages keep). */
@@ -902,9 +912,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const isDefault = (x: { graph: string; node: string }) => isDefaultOutput(v, x);
     const row = (type: string, x: VersionInfo['default'], dflt: boolean, output?: string): OutputRow => {
       const thumb = p && output ? outputThumb(p, output) : undefined;
+      const view = p && is3DOutput(x.kind) ? outputUrl(p, output) : undefined;
       return {
         type, ...(dflt ? { alias: name } : {}), label: x.label ?? '', ...(x.kind ? { kind: x.kind } : {}), tags: x.tags ?? [],
-        graph: x.graph, node: x.node, params: Object.keys(x.sliders), inputs: x.inputs.map((i) => i.label || `input ${i.index}`), ...(thumb ? { thumb } : {}),
+        graph: x.graph, node: x.node, params: Object.keys(x.sliders), inputs: x.inputs.map((i) => i.label || `input ${i.index}`), ...(thumb ? { thumb } : {}), ...(view ? { view } : {}),
       };
     };
     const rows = Object.entries(v.outputs).map(([k, x]) => row(`${name}/${k}`, x, isDefault(x), k));
@@ -1547,6 +1558,31 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const p = find(decodeURIComponent(seg[1]), decodeURIComponent(seg[2]));
         // a package's stable address leads to its folder page
         if (!rest.length || (rest.length === 1 && !rest[0])) return redirect(302, pageOf(p));
+        if (rest[0] === 'output' && (rest.length === 2 || (rest.length === 3 && rest[2] === 'model.glb'))) {
+          if (write) throw new HttpError(405, 'GET');
+          const output = decodeURIComponent(rest[1]);
+          const version = p.manifest.name ? publishedVersions(p.dir, p.manifest.name).at(-1) : undefined;
+          const named = output !== DEFAULT_OUTPUT;
+          const info = version && (!named ? version.default : Object.hasOwn(version.outputs, output) ? version.outputs[output] : undefined);
+          if (!version || !info) return html(missingPage('This package has no published output at this address.', pageOf(p)), false, 404);
+          const type = named ? `${version.package}/${output}` : version.package;
+          const error = is3DOutput(info.kind) ? undefined : OUTPUT_ERRORS.unsupported;
+          if (rest.length === 2) {
+            return html(outputPage({
+              title: info.label || type, link: pageOf(p), poster: named ? outputThumb(p, output) ?? null : null,
+              src: error ? null : `${outputUrl(p, output)}/model.glb`, error: error?.text,
+            }, urls), 'view');
+          }
+          if (error) return send(error.status, error.text);
+          const key = crypto.createHash('sha256').update(JSON.stringify([
+            'output-preview', TOPOTOPO_VERSION, engine, folderKey(p.dir), version.version, version.hash, type,
+          ])).digest('hex');
+          const model = await outputPreviews.get(path.join(storage.cooks, key), path.join(p.dir, 'versions', version.version), type);
+          if (res.destroyed) return;
+          if ('file' in model) return sendFile(req, res, model.file);
+          const unavailable = OUTPUT_ERRORS[model.error];
+          return send(unavailable.status, unavailable.text);
+        }
         // a package's thumbnail of one of its outputs (thumbs/<output>.png), nothing else of that folder
         if (rest[0] === 'thumbs' && rest.length === 2) {
           const file = decodeURIComponent(rest[1]);
