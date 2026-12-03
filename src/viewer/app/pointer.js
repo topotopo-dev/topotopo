@@ -82,9 +82,9 @@ export const SELECTION_ROWS = [
   ['select a guide, a CV or an input', 'L click it'],
   ['move a guide or one of its points', 'L drag it'],
   ['orbit with the left button', 'L drag a result or empty space'],
-  ['read a result\'s info', 'Shift + L click it'],
-  ['add to / take out of the selection', 'Shift + L click / Ctrl + L click'],
-  ['box-select guides and CVs / take out', 'Shift + L drag / Ctrl + L drag'],
+  ['see a result’s details', 'Shift + L click it'],
+  ['add to / remove from the selection', 'Shift + L click / Ctrl + L click'],
+  ['box-select guides and CVs / remove from the selection', 'Shift + L drag / Ctrl + L drag'],
   ['clear the selection', 'L click empty space, Esc'],
-  ['menu for what is under the pointer', 'Right click'],
+  ['open the menu for the item under the pointer', 'Right click'],
 ];

@@ -112,7 +112,7 @@ export function controlSections(params = {}, vars = {}) {
   const s = [];
   if (loose.length) s.push({ key: '', group: null, keys: loose, other: false });
   for (const [g, keys] of groups) s.push({ key: 'g:' + g, group: g, keys, other: false });
-  if (other.length) s.push({ key: 'other', group: declared.length ? 'other vars' : null, keys: other, other: true });
+  if (other.length) s.push({ key: 'other', group: declared.length ? 'Other values' : null, keys: other, other: true });
   return s;
 }
 
@@ -150,8 +150,8 @@ export function serverValueWins(st, k, issued) {
 /** The line above the Controls over a graph file: how many values differ from it. */
 export function sessionText(changed, file) {
   const where = file ?? 'the graph';
-  if (!changed) return `values as in ${where}`;
-  return `${changed} value${changed === 1 ? '' : 's'} differ${changed === 1 ? 's' : ''} from ${where}`;
+  if (!changed) return `Values match ${where}`;
+  return `${changed} value${changed === 1 ? '' : 's'} changed from ${where}`;
 }
 
 const localTime = (ms) => {
@@ -161,7 +161,7 @@ const localTime = (ms) => {
 
 export function packageSaveText({ pending, error, savedAt }) {
   if (pending) return 'Saving…';
-  if (error) return `Not saved: ${error}`;
+  if (error) return `Could not save. ${error}`;
   return savedAt == null ? '' : `Saved ${localTime(savedAt)}`;
 }
 
@@ -182,14 +182,14 @@ export function rememberOpening(opening, part, data) {
   opening[part] = structuredClone(data);
 }
 
-export const revertTitle = (at) => `Put back the values and guides as they were when you opened this tab (${localTime(at)})`;
+export const revertTitle = (at) => `Restore the values and guides from when you opened this tab (${localTime(at)})`;
 
 export function revertAsk(at, values, guides, newGraphs) {
   const changes = [];
   if (values) changes.push(`${values} value${values === 1 ? '' : 's'}`);
   if (guides) changes.push(`${guides} guide${guides === 1 ? '' : 's'}`);
-  const kept = newGraphs.map((name) => ` ${name} is new since then and stays.`).join('');
-  return `Put back ${changes.join(' and ')} as they were at ${localTime(at)}, when you opened this tab? Undo brings your changes back.${kept}`;
+  const kept = newGraphs.map((name) => ` ${name} was added later and will stay.`).join('');
+  return `Restore ${changes.join(' and ')} to how they were when you opened this tab at ${localTime(at)}? Use Undo to bring back your changes.${kept}`;
 }
 
 /** Only graphs read when the tab opened have values to put back. Null removes a stored value. */
@@ -235,5 +235,5 @@ export function pastRangeText(name, vd, value) {
   if (!pastDeclared(vd, value)) return '';
   const range = isNum(vd.min) && isNum(vd.max) ? `range ${fmt(vd.min)} to ${fmt(vd.max)}`
     : isNum(vd.min) ? `minimum of ${fmt(vd.min)}` : `maximum of ${fmt(vd.max)}`;
-  return `${name} = ${fmt(value)} is past its ${range}: kept. Undo or ↺ brings it back.`;
+  return `Kept ${name} = ${fmt(value)} outside its ${range}. Use Undo or ↺ to bring it back.`;
 }

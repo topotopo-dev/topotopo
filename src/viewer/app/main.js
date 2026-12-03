@@ -123,7 +123,7 @@ $('status-cook').querySelector('.cstop').onclick = async (e) => {
   if (ctx.packageEdits) props.controls.flush();
   const j = await api.stop(graph);
   if (!j.ok) ctx.message(j.error, 'err');
-  else ctx.message(j.stopping ? 'stopping: the cook ends when the node it is on has finished' : 'nothing is cooking');
+  else ctx.message(j.stopping ? 'Stopping after the current node finishes.' : 'Nothing is building.');
 };
 
 /** A small question with the messages; resolves to the answer. */
@@ -782,15 +782,15 @@ function run(action, point = null) {
       }
       const n = ctx.guides.remove(ids), c = cvs.size ? ctx.guides.removeCVs(cvs) : { removed: 0, kept: 0 };
       const done = [n ? `deleted ${n} guide${n === 1 ? '' : 's'}` : '', c.removed ? `removed ${c.removed} CV${c.removed === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
-      const kept = c.kept ? `${c.kept} CV${c.kept === 1 ? '' : 's'} kept: a curve needs 2, an area 3` : '';
+      const kept = c.kept ? `Kept ${c.kept} CV${c.kept === 1 ? '' : 's'}. Curves need 2 points and areas need 3.` : '';
       if (done) ctx.message(`${done}${kept ? ` · ${kept}` : ''} · ${KM.keyOf('undo')} brings ${n + c.removed === 1 ? 'it' : 'them'} back`, '', 2000);
       else if (kept) ctx.message(kept, '', 2000);
-      else if (ctx.selection.size) ctx.message('Delete removes guides and CVs; the output and reference layers are files and stay (hide them with H)');
+      else if (ctx.selection.size) ctx.message('Delete removes guides and CVs. Press H to hide outputs or reference files.');
       return;
     }
     case 'undo': case 'redo': {
       const label = action === 'undo' ? ctx.undo.undo() : ctx.undo.redo();
-      return ctx.message(label ? `${action === 'undo' ? 'undid' : 'redid'} ${label}` : `nothing to ${action}`, '', 2000);
+      return ctx.message(label ? `${action === 'undo' ? 'undid' : 'redid'} ${label}` : `Nothing to ${action}.`, '', 2000);
     }
     case 'hide': {
       if (selectedOf('output').length || ctx.selection.items.some((id) => parseId(id).obj === 'out')) ctx.output.setVisible(false);

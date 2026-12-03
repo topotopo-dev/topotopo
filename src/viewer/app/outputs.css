@@ -1,7 +1,7 @@
 /* the left panel's tabs: Scene, Outputs, Inputs, and Packages while the package uses packages; a panel too narrow
    for all four puts the last on a second row (no label is cut) */
 .phead.tabs { padding: 0; gap: 0; align-items: stretch; flex-wrap: wrap; }
-.phead.tabs [role=tab] { flex: none; white-space: nowrap; padding: 6px 5px 5px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); font: inherit; letter-spacing: .05em; text-transform: uppercase; }
+.phead.tabs [role=tab] { flex: none; white-space: nowrap; padding: 6px 5px 5px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); font: inherit; letter-spacing: .02em; text-transform: none; }
 .phead.tabs [role=tab]:hover { color: var(--text); }
 .phead.tabs [role=tab].on { color: var(--text); border-bottom-color: var(--sel); }
 .phead.tabs [role=tab]:focus-visible { outline: 1px solid var(--sel); outline-offset: -1px; }

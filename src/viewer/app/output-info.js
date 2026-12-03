@@ -16,10 +16,10 @@ export function detailLine(item) {
 }
 
 /** An output's kind and tags in words, as the CLI says them: "mesh [crate, wood]" (the badges read in the same order). */
-export const kindTagsLine = (o) => `${o.kind || 'kind not pinned'}${o.tags?.length ? ` [${o.tags.join(', ')}]` : ''}`;
+export const kindTagsLine = (o) => `${o.kind || 'No type set'}${o.tags?.length ? ` [${o.tags.join(', ')}]` : ''}`;
 
 /** What a result that uses packages shown live says: it shows their unpublished edits; its exports and downloads use the published versions. */
-export const liveText = (item) => (item.live?.length ? `shows the unpublished edits of ${item.live.join(', ')} (live this session, for looking): Export and Download write the published version` : '');
+export const liveText = (item) => (item.live?.length ? `This preview shows unpublished edits from ${item.live.join(', ')} for this session. Export and Download use the published version.` : '');
 
 /** What it is in a line, its kind first: "terrain · 2049 × 2049 samples, 2 m apart · 4096 × 312 × 4096 m" (its view before it has cooked). */
 export function kindLine(item) {
@@ -91,7 +91,7 @@ export function detailChoices(hf) {
     const spacing = +(hf.cell * s.step).toPrecision(3);
     out.push({
       value, step: s.step, triangles: s.triangles, disabled: s.triangles > MAX_PREVIEW_TRIANGLES,
-      label: `${name} (${s.step === 1 ? 'every sample' : `${spacing} m`}, ${tri(s.triangles)}${s.triangles > MAX_PREVIEW_TRIANGLES ? ': too many for the viewer' : ''})`,
+      label: `${name} (${s.step === 1 ? 'every sample' : `${spacing} m`}, ${tri(s.triangles)}${s.triangles > MAX_PREVIEW_TRIANGLES ? ', too many to display' : ''})`,
     });
   }
   return out;

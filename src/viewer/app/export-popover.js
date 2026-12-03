@@ -32,9 +32,9 @@ export function inFolder(folder, p) {
  */
 export function exportPathError(p) {
   p = p.replace(/\\/g, '/');
-  if (p.startsWith(GONE)) return `the "${GONE}" prefix is gone: write the path inside exports/ ("${p.slice(GONE.length)}")`;
+  if (p.startsWith(GONE)) return `Use “${p.slice(GONE.length)}” as the file path inside exports/.`;
   if (p.startsWith('/') || /^[A-Za-z]:/.test(p)) return SAVE_COPY;
-  if (!p || p.split('/').some((s) => !s || s === '.' || s === '..')) return 'a path inside exports/, without ".." or a drive';
+  if (!p || p.split('/').some((s) => !s || s === '.' || s === '..')) return 'Enter a file path inside exports/. Leave out “..” and drive letters.';
   return '';
 }
 const SAVE_COPY = 'To save a copy anywhere else, use Download. It saves where your browser saves files.';
@@ -57,7 +57,7 @@ export function offeredFormats(item, formats) {
   const t = item.target?.format;
   if (!t || fits.some((f) => f.format === t)) return fits;
   const f = formats.find((x) => x.format === t) ?? { format: t, label: t, extension: '' };
-  return [...fits, { ...f, writes: 'does not fit this output: it writes none of it', leaves: [], oneFile: false, misfit: true }];
+  return [...fits, { ...f, writes: 'This format can’t save this output.', leaves: [], oneFile: false, misfit: true }];
 }
 
 /**
@@ -67,7 +67,7 @@ export function offeredFormats(item, formats) {
 export const writesLine = (fit, download = false) => {
   if (!fit) return '';
   const writes = download ? fit.writes.replace(/\s*\(\+ [^)]*in exports\/\)/, '') : fit.writes;
-  return `${writes}${fit.leaves?.length ? ` · not the ${fit.leaves.join(' or the ')}` : ''}`;
+  return `${writes}${fit.leaves?.length ? ` · leaves out ${fit.leaves.join(' and ')}` : ''}`;
 };
 
 /**
@@ -109,10 +109,10 @@ export function exportPopover({ anchor, item, formats, directory, mode = 'export
     const startFormat = offered.find((f) => f.format === item.target?.format)?.format ?? offered[0]?.format;
     const box = el('form', 'export-popover');
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', `${download ? 'Download' : 'Export'} ${item.label}`);
-    const title = el('div', 'export-title', download ? `Download ${item.label}` : item.target ? `Export target of ${item.label}` : `Export ${item.label}`);
+    const title = el('div', 'export-title', download ? `Download ${item.label}` : item.target ? `Export file for ${item.label}` : `Export ${item.label}`);
     const about = el('div', 'export-about dim', item.about ?? '');
     // a result that uses a package shown live: the file holds the published version, not the edits shown
-    const live = item.live?.length ? el('div', 'export-live', `Writes the published ${item.live.join(', ')}, not the live edits shown`) : null;
+    const live = item.live?.length ? el('div', 'export-live', `Uses the published version of ${item.live.join(', ')}.`) : null;
     const format = el('select'); format.setAttribute('aria-label', 'Format');
     for (const f of offered) format.append(new Option(f.misfit ? `${f.label} (does not fit)` : f.label, f.format));
     if (startFormat) format.value = startFormat;
@@ -136,7 +136,7 @@ export function exportPopover({ anchor, item, formats, directory, mode = 'export
     if (offered.length) box.append(field('Format', format), writes);
     else box.append(el('div', 'export-writes err', item.kind === 'volume'
       ? 'no format writes an SDF volume of functions: sdf_to_mesh makes it a mesh to export'
-      : 'no format writes this output: it holds nothing to export'));
+      : 'There is nothing to export from this output.'));
     if (!download && offered.length) box.append(field('File in exports/', file), where, hint);
     box.append(error, actions);
     go.disabled = !offered.length;

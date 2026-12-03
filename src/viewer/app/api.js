@@ -2,7 +2,7 @@
 // come back as {ok: false, error} so the page can show them in the status bar.
 
 const fail = (error) => ({ ok: false, error: String(error) });
-const offline = 'the viewer server is not answering';
+const offline = 'Could not reach the editor.';
 const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v ?? '')}`).join('&');
 
 async function json(url, init) {

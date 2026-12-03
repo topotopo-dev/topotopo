@@ -91,7 +91,7 @@ export function createOutputPanel(ctx) {
   const live = document.createElement('div'), saved = document.createElement('details'), savedRows = document.createElement('div');
   saved.className = 'saved-outputs'; saved.open = ctx.store.get('outputs.savedOpen', false);
   saved.append(text('summary', 'Saved files'), savedRows); saved.ontoggle = () => ctx.store.set('outputs.savedOpen', saved.open);
-  const empty = text('div', 'No outputs yet: the results of the package\'s graphs show here.', 'empty');
+  const empty = text('div', 'No outputs yet. Results from this package’s graphs appear here.', 'empty');
   const cards = new Map(), groups = new Map(); let input = null;
   // a result's textures fold under its card, closed until the person opens them; remembered for this viewer
   const folds = createFolds(ctx.store);
@@ -134,7 +134,7 @@ export function createOutputPanel(ctx) {
     }
     if (item.error) details.append(text('p', item.error, 'err'));
     else if (item.summary) { const f = document.createElement('details'); f.className = 'fold'; f.append(text('summary', 'Geometry details'), text('pre', item.summary, 'summary')); details.append(f); }
-    if (item.exportable) details.append(text('p', item.target ? `Export writes ${targetFile(item)} (${item.target.format})` : 'Export asks for a format and a file in exports/ the first time; Download gives you a copy without that', 'dim'));
+    if (item.exportable) details.append(text('p', item.target ? `Export writes ${targetFile(item)} (${item.target.format})` : 'On your first export, choose a format and a file in exports/. Download gives you a copy without setting an export file.', 'dim'));
     if (item.target?.refused) details.append(text('p', item.target.refused, 'warn'));
     if (item.live?.length) details.append(text('p', liveText(item), 'live'));
     if (item.files) {
@@ -145,7 +145,7 @@ export function createOutputPanel(ctx) {
     }
     if (item.files?.length > 1) { const a = text('a', `Download all as ${item.download?.zip ? item.download.name : item.label + '.zip'}`); a.href = url('zip', item); a.download = item.download?.name ?? item.label + '.zip'; details.append(a); }
   }
-  const targetLine = (item) => !item.target ? 'no export target'
+  const targetLine = (item) => !item.target ? 'No export file set'
     : `${item.target.path}${item.saved ? ` · saved ${ago(item.saved.at)} · ${fmtBytes(item.saved.size)}` : ' · not exported yet'}`;
 
   async function exportWithConfirmation(route, body) {
@@ -153,13 +153,13 @@ export function createOutputPanel(ctx) {
     catch (e) {
       if (!e.changed?.length) throw e;
       const lines = e.changed.slice(0, 5).map((p) => {
-        const why = e.message.includes(`${p} was not written by TopoTopo\n`) ? 'was not written by TopoTopo' : 'changed after TopoTopo wrote it';
-        return `${p} ${why}. Replace it with this export? The changed file is lost.`;
+        const why = e.message.includes(`${p} was not written by TopoTopo\n`) ? 'came from outside TopoTopo' : 'has changed since TopoTopo wrote it';
+        return `${p} ${why}. Replace it with this export? This will overwrite the existing file.`;
       });
       if (e.changed.length > 5) lines.push(`and ${e.changed.length - 5} more`);
       document.getElementById('ask-text')?.style.setProperty('white-space', 'pre-line');
       if (await ctx.ask(lines.join('\n'), 'Replace', 'Keep')) return post(route, { ...body, overwrite: true });
-      ctx.message(`Not exported: ${e.changed[0]} was kept`);
+      ctx.message(`Kept ${e.changed[0]}. Export canceled.`);
       return null;
     }
   }
@@ -173,7 +173,7 @@ export function createOutputPanel(ctx) {
       if (choice.download) return downloadItem(item, button, choice.format);
     }
     busy = true; render();
-    ctx.message(`exporting ${item.label}…`, 'busy');
+    ctx.message(`Exporting ${item.label}…`, 'busy');
     try {
       const j = await exportWithConfirmation('export', { id: item.id, ...(choice ? { export: targetSpec(item, choice, formats) } : {}) });
       if (!j) return;
@@ -190,30 +190,30 @@ export function createOutputPanel(ctx) {
     }
     const chosen = format ?? (await exportPopover({ anchor: button, item, formats, directory, mode: 'download' }))?.format;
     if (!chosen) return;
-    ctx.message(`preparing the download of ${item.label}…`, 'busy');
+    ctx.message(`Preparing ${item.label} for download…`, 'busy');
     try {
       const r = await fetch('/api/output/download', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, export: downloadSpec(item, chosen) }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `download failed (${r.status})`);
       const blob = await r.blob(), name = filenameOf(r.headers.get('content-disposition')) ?? `${item.label}.zip`, n = Number(r.headers.get('x-file-count') ?? 1);
       const href = URL.createObjectURL(blob);
       save(href, name); setTimeout(() => URL.revokeObjectURL(href), 60000);
-      ctx.message(`downloaded ${name} · ${fmtBytes(blob.size)}${n > 1 ? ` · ${n} files` : ''}`, 'ok', 7000);
+      ctx.message(`Downloaded ${name} · ${fmtBytes(blob.size)}${n > 1 ? ` · ${n} files` : ''}`, 'ok', 7000);
     } catch (e) { ctx.message(e.message, 'err', 10000); }
   }
   async function clearTarget(item) {
-    try { await post('export', { id: item.id, export: null }); ctx.message(`${item.label} has no export target now`); }
+    try { await post('export', { id: item.id, export: null }); ctx.message(`Cleared the export file for ${item.label}.`); }
     catch (e) { ctx.message(e.message, 'err', 10000); }
     await P.refresh();
   }
   const showExport = ({ text, kind, warnings }) => ctx.message(text, kind, 7000, undefined, warnings);
   all.onclick = async () => {
     if (busy) return;
-    busy = true; render(); ctx.message('exporting all outputs with a target…', 'busy');
+    busy = true; render(); ctx.message('Exporting all outputs with export files set…', 'busy');
     try {
       const j = await exportWithConfirmation('export-all', {});
       if (!j) return;
       const [first, ...rest] = j.written;
-      const skipped = j.skipped.length ? ` · ${j.skipped.length} without a target (their Export button sets one)` : '';
+      const skipped = j.skipped.length ? ` · ${j.skipped.length} skipped. Use Export on each to set its file.` : '';
       if (first) showExport(exportNotice({
         file: inFolder(directory, first.path), warnings: j.written.flatMap((w) => w.warnings ?? []),
         extra: `${rest.length ? ` and ${rest.length} more output${rest.length === 1 ? '' : 's'}` : ''}${skipped}`,
@@ -235,8 +235,8 @@ export function createOutputPanel(ctx) {
     const published = list.filter((v) => v.exportable), withTarget = published.filter((v) => v.target);
     all.disabled = busy || !withTarget.length;
     all.textContent = busy ? 'Exporting…' : 'Export all';
-    all.title = withTarget.length ? `write every output that has an export target (${withTarget.length}) into ${directory}` : 'export an output with its button first: that sets its target';
-    barNote.textContent = published.length ? `${withTarget.length} of ${published.length} with an export target` : '';
+    all.title = withTarget.length ? `Export ${withTarget.length} to their saved files in ${directory}` : 'Use an output’s Export button to set its file first.';
+    barNote.textContent = published.length ? `Export files set for ${withTarget.length} of ${published.length}` : '';
     // the bar holds the thumbnail size while there are cards; Export all while some are published
     all.hidden = barNote.hidden = !published.length; bar.hidden = !list.length; empty.hidden = !!list.length;
     progressRow.hidden = progress.hidden;
@@ -269,7 +269,7 @@ export function createOutputPanel(ctx) {
           const down = text('button', 'Download', 'primary output-download'), go = text('button', 'Export', 'output-export');
           // "6 textures ▸": opens and closes the result's textures under its card
           const fold = text('button', '', 'output-fold');
-          target.title = 'change where this output exports'; go.type = target.type = down.type = fold.type = 'button';
+          target.title = 'Change the export file'; go.type = target.type = down.type = fold.type = 'button';
           head.append(label, badges);
           actions.append(down, go); body.append(head, info, tags, target, actions, fold); row.append(pic, body);
           card = { row, thumb, icon, cooking, label, badges, info, tags, target, down, go, fold, item }; cards.set(item.id, card);
@@ -288,15 +288,15 @@ export function createOutputPanel(ctx) {
         const waiting = !!wait && item.line > 0;
         row.classList.toggle('selected', item.id === selected); row.classList.toggle('child', !!item.parent);
         row.classList.toggle('cooking', !!wait); row.classList.toggle('waiting', waiting); row.classList.toggle('stale', !!item.stale && !wait);
-        cooking.textContent = waiting ? 'waiting' : 'cooking…';
+        cooking.textContent = waiting ? 'Waiting' : 'Building…';
         row.setAttribute('aria-label', `${item.label} — ${what || item.view}`); row.setAttribute('aria-pressed', String(item.id === selected));
         go.hidden = target.hidden = !item.exportable; go.disabled = busy || !!wait;
-        go.title = wait || (item.target ? `export to ${targetFile(item)}` : `choose a format and a file in ${directory || 'exports/'}, then export`);
+        go.title = wait || (item.target ? `export to ${targetFile(item)}` : `Choose a format and file in ${directory || 'exports/'}`);
         go.setAttribute('aria-label', `Export ${item.label}`);
         // Download: every card that has something to give (a published output, a texture, saved files)
         down.hidden = !(item.exportable || (item.generated && item.view === 'image') || item.download);
         down.disabled = !!wait || item.exportable && (item.status !== 'ready' || !item.formats?.length);
-        down.title = wait || (item.exportable ? (item.formats?.length ? 'choose a format and download the export (its files as one zip when there are several)' : item.status === 'ready' ? 'no format writes this output' : 'cooking…')
+        down.title = wait || (item.exportable ? (item.formats?.length ? 'Choose a download format. Multiple files come in a ZIP.' : item.status === 'ready' ? 'This output has no download format.' : 'cooking…')
           : item.download ? `download ${item.download.name}` : `download ${item.label}.png`);
         down.setAttribute('aria-label', `Download ${item.label}`);
         target.textContent = item.exportable ? targetLine(item) : ''; target.classList.toggle('unset', !item.target);
@@ -311,7 +311,7 @@ export function createOutputPanel(ctx) {
         // the default output, and the kind in the words everything uses
         const marks = [];
         // the default among a graph's several results
-        if (item.default && entries.filter((v) => !v.parent && v.exportable).length > 1) { const b = text('span', 'default', 'badge default'); b.title = 'the graph\'s default output: what the graph shows and exports when no output is named'; marks.push(b); }
+        if (item.default && entries.filter((v) => !v.parent && v.exportable).length > 1) { const b = text('span', 'default', 'badge default'); b.title = 'The graph shows and exports this output by default.'; marks.push(b); }
         const kind = kindBadge(item);
         if (kind) { const b = text('span', kind, 'badge kind'); b.title = 'what it is'; marks.push(b); }
         // it uses a package shown live: unpublished edits on show (its exports use the published version)
@@ -325,7 +325,7 @@ export function createOutputPanel(ctx) {
         const warned = !item.error && item.warning;
         const said = item.error ?? (item.stale ? `out of date: its cook was stopped · ${detail}` : warned ? `not a "${item.pinned}" · ${detail}` : detail);
         info.textContent = wait && said ? `${wait} · ${said}` : wait || said;
-        info.className = item.error ? 'err' : warned || item.stale ? 'warn' : 'dim'; info.title = item.error ?? (warned ? `${what}\n${item.warning}` : item.stale ? 'its cook was stopped: the card shows the last finished result; change a value to cook it again' : what);
+        info.className = item.error ? 'err' : warned || item.stale ? 'warn' : 'dim'; info.title = item.error ?? (warned ? `${what}\n${item.warning}` : item.stale ? 'Showing the last finished result. Change a value to build again.' : what);
         const next = previous ? previous.nextSibling : group.rows.firstChild; if (row !== next) group.rows.insertBefore(row, next); previous = row;
       }
     }
@@ -352,7 +352,7 @@ export function createOutputPanel(ctx) {
       if (item.formats?.length) add('Download…', () => downloadItem(item, card?.down));
       add(item.target ? `Export to ${item.target.path}` : 'Export…', () => exportItem(item, card?.go));
       add('Change export target…', () => exportItem(item, card?.go, true));
-      if (item.target) add('Remove export target', () => clearTarget(item));
+      if (item.target) add('Clear export file', () => clearTarget(item));
     } else if (item.generated && item.view === 'image') add('Download PNG', () => downloadItem(item));
     else if (item.download) add(item.download.zip ? `Download ${item.download.name}` : 'Download', () => downloadItem(item));
     document.body.append(menu); menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + 'px'; menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + 'px';
@@ -369,7 +369,7 @@ export function createOutputPanel(ctx) {
     render(); showDetails(item);
     if (item.status === 'loading') {
       const line = item.parent ? list.find((v) => v.id === item.parent)?.line : item.line;
-      ctx.message(line > 0 ? `${item.label} is waiting to cook: ${line} before it · it cooks next now` : `${item.label} is cooking`);
+      ctx.message(line > 0 ? `${item.label} is queued (${line} ahead). Selected outputs go next.` : `Building ${item.label}…`);
       if (!update) void post('first', { id }).then(({ moved }) => { if (moved) void P.refresh(); }).catch(() => {});
       ctx.emit('output'); return;
     }
@@ -378,7 +378,7 @@ export function createOutputPanel(ctx) {
     if (seq !== sequence) return;
     if (item.view === 'image') { ctx.hideModelPreview(); image.show(item); ctx.emit('output'); return; }
     image.hide();
-    if (item.view !== 'model') { ctx.hideModelPreview(); ctx.message(`${item.label}: ${kindLine(item) || 'a file'} · Download gets it`); return; }
+    if (item.view !== 'model') { ctx.hideModelPreview(); ctx.message(`${item.label} (${kindLine(item) || 'file'}). Click Download for a copy.`); return; }
     try {
       let bytes;
       if (item.load) bytes = await item.load();

@@ -12,7 +12,7 @@ export const ROWS = [
   { label: 'perspective / top / front / right', text: '1 / 2 / 3 / 4', keys: { 1: 'viewPersp', 2: 'viewTop', 3: 'viewFront', 4: 'viewRight' } },
   { label: 'orthographic on / off', text: 'O', keys: { O: 'ortho' } },
   { label: 'wire / shaded / shaded + wire', text: '5 / 6 / 7', keys: { 5: 'displayWire', 6: 'displayShaded', 7: 'displayShadedWire' } },
-  { label: 'select tool (leaves placing)', text: 'Q', keys: { Q: 'selectMode' } },
+  { label: 'select tool (exit placement)', text: 'Q', keys: { Q: 'selectMode' } },
   { label: 'move tool (handles on the selection)', text: 'W', keys: { W: 'moveMode' } },
   { label: 'rotate tool (rings on the selection)', text: 'E', keys: { E: 'rotateMode' } },
   { label: 'scale tool (handles on the selection)', text: 'R', keys: { R: 'scaleMode' } },
@@ -26,7 +26,7 @@ export const ROWS = [
   { label: 'add a point to a curve or an area / remove one', text: 'double-click its line / the point, or right click' },
   { label: 'delete the selection', text: 'Delete', keys: { Delete: 'delete' } },
   {
-    label: 'undo / redo (guides and vars)', text: 'Ctrl+Z / Ctrl+Y, Ctrl+Shift+Z',
+    label: 'undo / redo (guides and values)', text: 'Ctrl+Z / Ctrl+Y, Ctrl+Shift+Z',
     keys: { 'Ctrl+Z': 'undo', 'Ctrl+Y': 'redo', 'Ctrl+Shift+Z': 'redo' },
   },
   { label: 'hide the selection / show all', text: 'H / Shift+H', keys: { H: 'hide', 'Shift+H': 'showAll' } },
@@ -156,7 +156,7 @@ export function toggleOverlay(host) {
   }
   const foot = doc.createElement('div');
   foot.className = 'km-foot';
-  foot.textContent = 'results (cooked geometry) never select on a plain click: Shift-click one to read it · guides and CVs win a click within a few pixels, even behind geometry · ? or Esc closes';
+  foot.textContent = 'A plain click skips results. Shift-click a result to see its details. Guides and CVs take priority within a few pixels, even behind geometry. Press ? or Esc to close.';
   panel.append(head, table, foot);
   box.append(panel);
   box.addEventListener('pointerdown', (e) => { if (e.target === box) box.remove(); });

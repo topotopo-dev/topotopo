@@ -2,13 +2,13 @@
 // the status bar keeps only the cook line and what is shown. Plain functions, tested in Node (test/viewer-logic.ts).
 
 /** While the event stream is down: it stays until the page reconnects. */
-export const DISCONNECTED_LINE = 'the viewer server is not answering (stopped?): this page reconnects when it runs again';
+export const DISCONNECTED_LINE = 'Connection lost. This tab will reconnect when the editor is back.';
 /** When the event stream comes back. */
-export const RECONNECTED_LINE = 'connected again';
+export const RECONNECTED_LINE = 'Reconnected.';
 
 export function disconnectedNotice(reopen) {
   return reopen ? {
-    text: 'The editor is not answering. It stops by itself 10 minutes after its last tab is closed.',
+    text: 'Connection lost. The editor closes 10 minutes after its last tab closes.',
     links: [{ text: 'Open it again', href: reopen }],
   } : { text: DISCONNECTED_LINE, links: [] };
 }
@@ -17,7 +17,7 @@ export function otherPackageNotice(title, other, reopen) {
   const links = [];
   if (reopen) links.push({ text: `Open ${title} again`, href: reopen });
   links.push({ text: `Show ${other}`, href: null });
-  return { text: `This tab was for ${title}. The editor at this address now shows ${other}.`, links };
+  return { text: `This editor now shows ${other}. You opened this tab for ${title}.`, links };
 }
 
 /** A successful write always names the file first. Warnings go in the expandable part of the message. */
