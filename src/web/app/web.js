@@ -7,9 +7,26 @@ const page = document.body.dataset.page;
 const data = document.body.dataset.json ? JSON.parse(document.body.dataset.json) : {};
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
-if (page === 'new-package') {
-  const form = document.getElementById('new-package');
+for (const form of $$('[data-folder-form]')) {
   const submit = form.querySelector('button[type="submit"]'), error = form.querySelector('[role="alert"]');
+  const browse = form.querySelector('[data-pick-folder]');
+  if (browse && window.topotopoDesktop) {
+    const folder = form.querySelector('#folder-path');
+    browse.hidden = false;
+    browse.addEventListener('click', async () => {
+      browse.disabled = true;
+      error.hidden = true;
+      try {
+        const path = await window.topotopoDesktop.pickFolder(browse.dataset.pickFolder);
+        if (path !== null) folder.value = path;
+      } catch {
+        error.textContent = 'Could not open the folder picker. Try again.';
+        error.hidden = false;
+      } finally {
+        browse.disabled = false;
+      }
+    });
+  }
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(form));
@@ -21,14 +38,36 @@ if (page === 'new-package') {
       });
       const result = await res.json();
       if (res.ok && result.url) { location.assign(result.url); return; }
-      error.textContent = result.error || 'Could not create the package. Try again.';
+      error.textContent = result.error || form.dataset.error;
     } catch {
       error.textContent = 'Could not reach TopoTopo. Open it again, then try again.';
+    } finally {
+      submit.disabled = false;
     }
     error.hidden = false;
-    submit.disabled = false;
   });
 }
+
+// Reloads for live previews or audits do not count as visits.
+if (data.open) {
+  const rememberOpen = () => fetch('/api/open', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' },
+    body: JSON.stringify(data.open),
+  }).catch(() => {});
+  if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') void rememberOpen();
+  window.addEventListener('pageshow', (event) => { if (event.persisted) void rememberOpen(); });
+}
+
+let recentRequest = 0;
+const refreshRecent = async () => {
+  const current = ++recentRequest;
+  try {
+    const res = await fetch('/api/recent');
+    if (!res.ok) return;
+    const markup = await res.text();
+    if (current === recentRequest) document.getElementById('recent-cards').innerHTML = markup;
+  } catch { /* the running bar reports lost contact */ }
+};
 
 if (page === 'front') {
   const search = document.getElementById('search'), clear = document.getElementById('clear');
@@ -60,6 +99,7 @@ if (page === 'front') {
   clear.addEventListener('click', reset);
   for (const b of $$('[data-clear]')) b.addEventListener('click', reset);
   document.addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement !== search) { e.preventDefault(); search.focus(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshRecent(); });
   filter();
 }
 
@@ -413,6 +453,7 @@ es.onmessage = (m) => {
     bakeRevision++;
     showPreviewBar(ev.previewBar);
     for (const card of ev.cards) updateCard(card);
+    if (page === 'front' && ev.cards.length) void refreshRecent();
     if (previews) {
       previewSummary.textContent = ev.previews.summary;
       previewPause.dataset.action = ev.bakes.paused ? 'resume' : 'pause';
@@ -426,6 +467,7 @@ es.onmessage = (m) => {
   }
   if (page === 'front') {
     if (ev.list) location.reload();
+    else if (ev.recent) void refreshRecent();
   } else if (page === 'folder') {
     if (data.package && ev.package === data.package) {
       if (playing()) offerReload(); else location.reload();
@@ -459,7 +501,7 @@ const showStatus = (status) => {
   const parts = runningBarWords(words, status);
   runningParts.forEach((el, i) => { if (el.textContent !== parts[i]) el.textContent = parts[i]; });
   running.classList.toggle('warning', status === 'lost');
-  stopButton.hidden = !status.stoppable;
+  if (stopButton) stopButton.hidden = !status.stoppable;
   if (typeof status === 'string') showPreviewBar('');
 };
 

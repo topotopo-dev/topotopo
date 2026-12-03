@@ -95,7 +95,8 @@ export interface FolderPageData {
    * what the page script needs: the root and folder (live updates), the package shown, and when the page is made from no
    * audit or an older one, the number of the one it shows (0: none; it reloads when the tree's next audit is made)
    */
-  live: { root: string; rel: string; package?: string; wait?: number; reveal: string };
+  newPackage?: string;
+  live: { root: string; rel: string; package?: string; wait?: number; reveal: string; open?: { kind: 'package' | 'workspace'; dir: string } };
 }
 
 /** Each flag's chip: what is wrong, in two words. */
@@ -261,6 +262,7 @@ export function folderPage(d: FolderPageData, u: Urls): string {
     <p class="kicker">${esc(d.kicker)}</p>
     <h1>${esc(d.title)}</h1>
     <p class="hstats">${esc(d.stats)}</p>
+    ${d.newPackage ? `<a class="btn primary" href="${esc(d.newPackage)}">New package here</a>` : ''}
   </div>
   ${d.notice ? `<p class="notice">${esc(d.notice)}</p>` : ''}
   ${look}

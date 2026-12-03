@@ -11,7 +11,7 @@ import { loadConfig } from '../config.ts';
 import type { WebConfig, LibraryRef } from '../config.ts';
 import type { PackageLink, PackageManifest } from '../package.ts';
 import { manifestAt, parseManifest, packageRepoFiles, slugify, within, writeManifest } from '../package.ts';
-import { folderKey, forgetScans, scanTree, unscanned } from '../scan.ts';
+import { folderKey, forgetScans, scanLibraryFolder, unscanned } from '../scan.ts';
 import type { Package, Scan } from '../scan.ts';
 import { engineFile, readWorkspace, scanWorkspace } from '../workspace.ts';
 import { godotIgnore, isEngineFile } from '../engines.ts';
@@ -54,11 +54,11 @@ export type PlaceRef = LibraryRef & { workspace?: boolean };
 // ------------------------------------------------------------------------------------------------------------ scan
 
 /**
- * Every package below a library's (or, `workspace`, a workspace's) root, sorted by path (src/scan.ts). A workspace goes
- * by the name in its file, which its packages carry, whatever name it was registered under.
+ * A library or workspace's packages, sorted by path (src/scan.ts). A library registered at a package's own folder
+ * holds that package alone. A workspace's packages carry the name in its file, whatever name it was registered under.
  */
 export function scanLibrary(lib: PlaceRef): LibraryScan {
-  if (!lib.workspace) return scanTree(lib.name, lib.path);
+  if (!lib.workspace) return scanLibraryFolder(lib.name, lib.path);
   try { return { ...scanWorkspace(path.resolve(lib.path)), workspace: true }; }
   catch (e: any) { return { name: lib.name, root: path.resolve(lib.path), packages: [], problems: [e.message], workspaces: [], workspace: true }; }
 }

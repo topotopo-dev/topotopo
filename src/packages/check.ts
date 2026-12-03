@@ -11,7 +11,7 @@ import { graphFiles } from '../session.ts';
 import { loadConfig } from '../config.ts';
 import { librariesFor, locate, program, readManifest, resolveListed } from '../package.ts';
 import { readWorkspace, scanWorkspace } from '../workspace.ts';
-import { scanTree } from '../scan.ts';
+import { scanLibraryFolder } from '../scan.ts';
 import type { Package } from '../scan.ts';
 import { godotIgnore } from '../engines.ts';
 import { libraryText, loadPackage, openPackages, packageOutputs, publishedVersions } from './registry.ts';
@@ -138,7 +138,7 @@ export async function checkAll(start: string, o: { progress?: (what: string) => 
   }
   const items = await checkVersions(versions, seen, o.progress);
   for (const lib of libs) {
-    const scan = scanTree(lib.name, lib.root);
+    const scan = scanLibraryFolder(lib.name, lib.root);
     problems.push(...scan.problems.map((p) => `${libraryText(lib.name)}: ${p}`));
     items.push(...await checkVersions(scan.packages, seen, o.progress));
   }

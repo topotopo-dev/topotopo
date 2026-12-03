@@ -9,6 +9,7 @@ import type { BakeItem, BakeSnapshot } from './bake.ts';
 
 export interface Urls {
   home: string;
+  desktop?: boolean;
   /** a package's stable address (/p/<library or workspace>/<id>): it leads to its folder page */
   package(lib: string, id: string): string;
   thumb(lib: string, id: string, version?: string | number): string;
@@ -76,6 +77,7 @@ export interface PackageData extends CardData {
   glb: boolean;
   /** it has a preview picture (a baked thumb.png, a built-in package's output's) */
   thumb: boolean;
+  defaultOutputView?: string;
   bake: { at: number; ok: boolean; error?: string; ms?: number; glb?: boolean; points?: number; prims?: number; warnings?: string[] } | null;
   created: string;
   /** absolute URLs for the copy boxes (the board pastes them) */
@@ -90,6 +92,7 @@ export interface PackageData extends CardData {
 export interface RootCardData {
   kind: 'w' | 'l';
   name: string;
+  title?: string;
   dir: string;
   url: string;
   /** "Godot · My Game" for a workspace with an engine project */
@@ -114,7 +117,8 @@ export interface RootCardData {
 }
 
 /** The front page's data: the workspaces, the libraries (TopoTopo's built-in one last), every package for the search. */
-export interface WebData { workspaces: RootCardData[]; libraries: RootCardData[]; packages: CardData[]; problems: string[] }
+export interface RecentCard { kind: 'package' | 'workspace'; title: string; url: string; thumbs: string[] }
+export interface WebData { workspaces: RootCardData[]; libraries: RootCardData[]; packages: CardData[]; problems: string[]; recent?: RecentCard[] }
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -151,7 +155,7 @@ export function shell(title: string, u: Urls, body: string, opts: { page: string
 ${body}
 <footer class="running" id="running" data-words="${esc(JSON.stringify(runningWords()))}">
   <span role="status"><span id="running-state">TopoTopo is running</span><span id="running-editors" title="An editor stops by itself 10 minutes after its last tab is closed."></span><span id="running-memory"></span><a id="running-previews" href="/previews" hidden></a></span>
-  <button class="btn" type="button" data-stop-topotopo title="Stops TopoTopo and its editors. Open a file to start it again." hidden>Stop TopoTopo</button>
+  ${u.desktop ? '' : '<button class="btn" type="button" data-stop-topotopo title="Stops TopoTopo and its editors. Open a file to start it again." hidden>Stop TopoTopo</button>'}
   <span class="running-version">version ${esc(TOPOTOPO_VERSION)} · ${opts.page === 'storage' ? 'Storage' : '<a href="/storage">Storage</a>'}</span>
 </footer>
 </body>
@@ -347,13 +351,22 @@ function rootCard(r: RootCardData) {
   ${mosaic(r.thumbs, r.name.slice(0, 2).toUpperCase())}
   <span class="rbody">
     <span class="rsub">${esc(sub)}</span>
-    <span class="rtitle">${esc(r.name)}</span>
+    <span class="rtitle">${esc(r.title ?? r.name)}</span>
     <span class="stats">${stats}</span>
     ${r.problem ? `<span class="rprob">${esc(r.problem)}</span>` : ''}
     ${r.cut ? '<span class="rcut">Audited in part: a very large tree (its page says where it stopped)</span>' : ''}
     <span class="path">${esc(r.dir)}</span>
   </span>
 </a>`;
+}
+
+export function recentCards(items: RecentCard[]) {
+  if (!items.length) return '<p class="empty">No recent packages or workspaces.</p>';
+  return `<div class="recent-grid">${items.map((item) => `<a class="recent-card" href="${esc(item.url)}">
+  ${item.thumbs.length ? mosaic(item.thumbs, '') : `<span class="mosaic icon ${item.kind === 'workspace' ? 'dir' : 'cube'}"></span>`}
+  <span class="recent-title">${esc(item.title)}</span>
+  <span class="recent-kind">${item.kind === 'workspace' ? 'Workspace' : 'Package'}</span>
+</a>`).join('\n')}</div>`;
 }
 
 /**
@@ -366,25 +379,33 @@ export function frontPage(d: WebData, u: Urls): string {
   const total = d.packages.length;
   const ws = d.workspaces.length
     ? `<div class="rgrid big">${d.workspaces.map(rootCard).join('\n')}</div>`
-    : `<p class="empty">No workspace registered yet. Make a folder one with <code>topotopo workspace init &lt;folder&gt;</code>, or register one with <code>topotopo workspace add &lt;folder&gt;</code>.</p>`;
+    : '<p class="empty">No workspace registered yet.</p>';
   const own = d.libraries.filter((l) => !l.builtin);
-  const libs = `<div class="rgrid">${d.libraries.map(rootCard).join('\n')}</div>${own.length ? '' : `<p class="empty small">No library of your own yet. Add a folder with <code>topotopo library add &lt;name&gt; &lt;folder&gt;</code>.</p>`}`;
-  return shell('TopoTopo', u, `<header class="bar">
+  const libs = `<div class="rgrid">${d.libraries.map(rootCard).join('\n')}</div>${own.length ? '' : '<p class="empty small">No library of your own yet.</p>'}`;
+  return shell('TopoTopo', u, `<header class="bar front-bar">
   <a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a>
   <input id="search" type="search" placeholder="Search ${total} package${total === 1 ? '' : 's'}${outputs ? ` and ${outputs} output${outputs === 1 ? '' : 's'}` : ''}" autocomplete="off" aria-label="Search packages${outputs ? ' and their outputs' : ''}">
   <button id="clear" class="btn" type="button" hidden title="clear the search">Clear</button>
   <a class="btn primary" href="/new-package">New package</a>
+  <a class="btn" href="/new-workspace">New workspace…</a>
+  <a class="btn" href="/add-library">Add a library…</a>
   <a href="/previews">Previews</a>
   <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
 </header>
 <main class="wrap front">
+<section class="roots" id="recent">
+  <h2>Recent</h2>
+  <div id="recent-cards">${recentCards(d.recent ?? [])}</div>
+</section>
 <section class="roots" id="workspaces">
   <h2>Workspaces <span class="count">${d.workspaces.length}</span></h2>
   ${ws}
+  ${u.desktop || d.workspaces.length ? '' : '<p class="dim small">From a terminal: <code>topotopo workspace init &lt;folder&gt;</code> or <code>topotopo workspace add &lt;folder&gt;</code></p>'}
 </section>
 <section class="roots" id="libraries">
   <h2>Libraries <span class="count">${d.libraries.length}</span></h2>
   ${libs}
+  ${u.desktop || own.length ? '' : '<p class="dim small">From a terminal: <code>topotopo library add &lt;name&gt; &lt;folder&gt;</code></p>'}
 </section>
 <section id="results" hidden>
   <h2>Packages <span class="count" id="found" data-total="${total}">${total}</span></h2>
@@ -395,21 +416,44 @@ ${d.problems.length ? `<details class="problems"><summary>${d.problems.length} p
 </main>`, { page: 'front', data: { statusWords: STATUS } });
 }
 
-export function newPackagePage(u: Urls, target: { parent: string; use?: string } | { dir: string; token: string }) {
+interface PackageParts { title: string; thumb: string; first: string; count: number }
+const folderField = (name: string, label: string, value: string, title: string) => `<div class="folder-field">
+  <label for="folder-path">${label}</label>
+  <div class="folder-input"><input id="folder-path" name="${name}" value="${esc(value)}" required>
+  <button class="btn" type="button" data-pick-folder="${title}" hidden>Browse…</button></div>
+</div>`;
+
+const formActions = (submit: string, back: string) => `<p class="new-package-error" role="alert" hidden></p>
+  <div class="actions"><button class="btn primary" type="submit">${submit}</button>
+  <a class="btn" href="${esc(back)}">Cancel</a></div>`;
+
+export function placeFormPage(u: Urls, kind: 'workspace' | 'library') {
+  const workspace = kind === 'workspace';
+  const title = workspace ? 'New workspace' : 'Add a library';
+  return shell(`${title} · TopoTopo`, u, `<header class="bar"><a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a></header>
+<main class="wrap folder"><div class="head"><h1>${title}</h1></div>
+<form class="new-package" data-folder-form data-error="${workspace ? 'Could not create the workspace. Try again.' : 'Could not add the library. Try again.'}" action="${workspace ? '/api/workspace/new' : '/api/library/add'}" method="post">
+  ${workspace ? '<label>Name <input name="name" required></label>' : ''}
+  ${folderField('folder', 'Folder', '', workspace ? 'Choose a workspace folder' : 'Choose a library folder')}
+  ${formActions(workspace ? 'Create workspace' : 'Add library', u.home)}
+</form></main>`, { page: 'place-form' });
+}
+
+export function newPackagePage(u: Urls, target: { parent: string; use?: PackageParts; back?: string } | { dir: string; token: string }) {
   const existing = 'dir' in target;
   const title = existing ? 'This folder is not a TopoTopo package yet' : 'New package';
+  const use = existing ? undefined : target.use;
+  const parts = use ? (use.count === 1 ? use.first : `${use.first} and ${count(use.count - 1, 'more part')}`) : '';
   return shell(`${title} · TopoTopo`, u, `<header class="bar"><a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a></header>
 <main class="wrap folder"><div class="head"><h1>${title}</h1>
-${existing ? `<p class="hstats">${esc(target.dir)}</p>` : `
-<p>You can also right-click any folder and choose <b>Open in TopoTopo</b>.</p>
-${target.use ? `<p>Find <code>${esc(target.use)}</code> in your new package’s Packages tab.</p>` : ''}`}</div>
-<form id="new-package" class="new-package" action="/api/package/new" method="post">
+${existing ? `<p class="hstats">${esc(target.dir)}</p>` : ''}</div>
+${use ? `<div class="package-parts"><img src="${esc(use.thumb)}" alt="" width="96" height="96">
+  <p><strong>${esc(use.title)}:</strong> ${esc(parts)} will be ready to use in your new package.</p></div>` : ''}
+<form id="new-package" class="new-package" data-folder-form data-error="Could not create the package. Try again." action="/api/package/new" method="post">
   ${existing ? `<input type="hidden" name="folder" value="${esc(target.token)}">` : `
   <label>Name <input name="name" required></label>
-  <label>Parent folder <input name="parent" value="${esc(target.parent)}" required></label>`}
-  <p class="new-package-error" role="alert" hidden></p>
-  <div class="actions"><button class="btn primary" type="submit">${existing ? 'Make it a package' : 'Create package'}</button>
-  <a class="btn" href="${esc(u.home)}">Cancel</a></div>
+  ${folderField('parent', 'Parent folder', target.parent, 'Choose a parent folder')}`}
+  ${formActions(existing ? 'Make it a package' : 'Create package', existing ? u.home : target.back ?? u.home)}
 </form></main>`, { page: 'new-package' });
 }
 
@@ -501,10 +545,12 @@ export function packageBlock(p: PackageData, u: Urls): string {
   const b = bakeOf(p);
   // the 3D view; else the preview picture at its own size; else a short word that there is none yet, and why
   const none = previewPlaceholder(p.status, b);
+  const picture = `<img class="view pic" src="${esc(u.thumb(p.lib, p.id, p.version))}" alt="${esc(p.title)}" width="512" height="512">`;
+  const cover = p.defaultOutputView
+    ? `<a class="cover-link" href="${esc(p.defaultOutputView)}" aria-label="View ${esc(p.title)} in 3D">${picture}</a>` : picture;
   const view = p.glb
     ? `<iframe class="view" src="${esc(u.embed(p.lib, p.id))}" title="${esc(p.title)} in 3D" allow="fullscreen"></iframe>`
-    : p.thumb ? `<img class="view pic" src="${esc(u.thumb(p.lib, p.id, p.version))}" alt="${esc(p.title)}" width="512" height="512">`
-    : `<div class="view none"><span class="cube"></span><p>${esc(none)}</p></div>`;
+    : p.thumb ? cover : `<div class="view none"><span class="cube"></span><p>${esc(none)}</p></div>`;
   // a bake that failed leaves the last good preview: marked as such
   const old = !!b && !b.ok && (p.glb || p.thumb);
   return `<section class="pkgblock" data-key="${esc(`${p.lib}/${p.id}`)}">
