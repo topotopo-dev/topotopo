@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const {
@@ -89,7 +90,7 @@ function splashPage(mark, message) {
 }
 
 function runDesktop() {
-  const { app, BrowserWindow, Menu, dialog, nativeTheme, screen, shell } = require('electron');
+  const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, shell } = require('electron');
   const initial = fileArgument(process.argv.slice(1), process.cwd());
   // Resolve paths in the launching process, before Electron or Windows can change argv.
   if (!app.requestSingleInstanceLock({ target: initial })) {
@@ -108,6 +109,7 @@ function runDesktop() {
     ? path.join(process.resourcesPath, 'mark.svg')
     : path.join(__dirname, '../docs/brand/mark.svg');
   let session;
+  ipcMain.handle('topotopo:pick-folder', (event, title) => session?.pickFolder(event, title) ?? null);
 
   function enqueue(target) {
     queue.push(target);
@@ -122,6 +124,7 @@ function runDesktop() {
     const pending = new Map();
     const loads = new Map();
     const shown = new WeakSet();
+    const pickerWindows = new WeakSet();
     let phase = 'starting';
     let draining = false;
 
@@ -136,17 +139,34 @@ function runDesktop() {
         throw new Error('The engine is closing');
       }
     }
-    function createWindow(options) {
+    function createWindow(options, engineOrigin) {
       const win = new BrowserWindow({
         ...options, show: false, backgroundColor: BACKGROUND,
         webPreferences: {
           sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged,
           // A file dropped where a page does not take it reaches the app as a file: URL, which it opens or ignores.
           navigateOnDragDrop: true,
+          ...(engineOrigin ? {
+            preload: path.join(__dirname, 'preload.cjs'),
+            additionalArguments: ['--topotopo-origin=' + engineOrigin],
+          } : {}),
         },
       });
       installShortcuts(win);
+      if (engineOrigin) pickerWindows.add(win);
       return win;
+    }
+    async function pickFolder(event, title) {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const frame = event.senderFrame;
+      if (phase !== 'running' || !win || !pickerWindows.has(win) || !frame ||
+          frame !== event.sender.mainFrame || localUrl(frame.url)?.origin !== engine.base.origin) return null;
+      const result = await dialog.showOpenDialog(win, {
+        title: typeof title === 'string' ? title.slice(0, 120) : undefined,
+        defaultPath: os.homedir(),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      return result.canceled ? null : result.filePaths[0] ?? null;
     }
 
     // Chromium turns a file dropped where a page does not take it into a new-tab request for its file: URL. Open
@@ -188,7 +208,7 @@ function runDesktop() {
       if (existing && !existing.win.isDestroyed()) { focus(existing.win); return existing; }
       const saved = state[kind];
       const bounds = restoreBounds(saved, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
-      const win = createWindow(bounds);
+      const win = createWindow(bounds, kind === 'package' ? undefined : engine.base.origin);
       const entry = { win };
       windows.set(key, entry);
       let timer;
@@ -396,7 +416,7 @@ function runDesktop() {
         void shutdown();
       }
     };
-    session = { drain: () => void drain(), shutdown: () => void shutdown() };
+    session = { drain: () => void drain(), shutdown: () => void shutdown(), pickFolder };
     void (async () => {
       try {
         mark = fs.readFileSync(markFile).toString('base64');
