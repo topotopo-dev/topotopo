@@ -1,141 +1,489 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, shell } = require('electron');
-const { Engine, editRoute, fileArgument, localUrl, canonicalDir, folderKey } = require('./engine.cjs');
+const fs = require('node:fs');
 const path = require('node:path');
+const {
+  Engine, EngineLog, EngineResponseError, editRoute, fileArgument, droppedFile,
+  localUrl, canonicalDir, folderKey, workspaceKey,
+} = require('./engine.cjs');
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  const engine = new Engine(process.resourcesPath);
-  const windows = new Map();
-  const editors = new Map(); // editor origin -> window, folder and current route
-  const pending = new Map();
-  let stopping = false;
-  let ready;
+const BACKGROUND = '#1f2124';
+const WINDOW_KINDS = ['home', 'workspace', 'package'];
 
-  function error(err) {
-    if (!stopping) dialog.showErrorBox('TopoTopo', err instanceof Error ? err.message : String(err));
-  }
-  function active() {
-    if (stopping || !engine.child || engine.child.exitCode !== null || engine.child.signalCode !== null) {
-      throw new Error('TopoTopo is closing');
-    }
-  }
-  function focus(win) {
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  }
-  function windowFor(key) {
-    active();
-    const existing = windows.get(key);
-    if (existing && !existing.isDestroyed()) { focus(existing); return existing; }
-    const win = new BrowserWindow({ width: 1280, height: 850, show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    windows.set(key, win);
-    win.once('ready-to-show', () => { if (!stopping && !win.isDestroyed()) win.show(); });
-    win.on('closed', () => {
-      if (windows.get(key) === win) windows.delete(key);
-      for (const [origin, editor] of editors) {
-        if (editor.win === win) editors.delete(origin);
+function readWindowState(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const state = {};
+    for (const kind of WINDOW_KINDS) {
+      const entry = data?.[kind];
+      if (entry && [entry.x, entry.y, entry.width, entry.height].every(value => Number.isInteger(value) && Math.abs(value) <= 0x7fffffff) &&
+          entry.width > 0 && entry.height > 0 && typeof entry.maximized === 'boolean') {
+        const { x, y, width, height, maximized } = entry;
+        state[kind] = { x, y, width, height, maximized };
       }
-    });
-    win.webContents.setWindowOpenHandler(({ url }) => { void routeLink(url).catch(error); return { action: 'deny' }; });
-    const navigation = details => {
-      let url;
-      try { url = new URL(details.url); } catch { details.preventDefault(); return; }
-      // Subframes may only load the engine itself; editor and external pages cannot become frames.
-      if (url.protocol === 'http:' && url.origin === engine.base.origin && !editRoute(url, engine.base)) return;
-      details.preventDefault();
-      if (details.isMainFrame) void routeLink(url.href).catch(error);
+    }
+    return state;
+  } catch { return {}; }
+}
+
+function writeWindowState(file, state) {
+  fs.writeFileSync(file + '.tmp', JSON.stringify(state, null, 2) + '\n');
+  fs.renameSync(file + '.tmp', file);
+}
+
+function restoreBounds(saved, areas, primary) {
+  // A usable part of the title bar must still be on a display.
+  const area = saved && areas.find(({ x, y, width, height }) =>
+    Math.min(saved.x + saved.width, x + width) - Math.max(saved.x, x) >= Math.min(64, saved.width) &&
+    saved.y >= y && saved.y + Math.min(32, saved.height) <= y + height);
+  if (area) return { x: saved.x, y: saved.y, width: saved.width, height: saved.height };
+  const width = Math.min(saved?.width ?? 1280, primary.width);
+  const height = Math.min(saved?.height ?? 850, primary.height);
+  return {
+    x: primary.x + Math.round((primary.width - width) / 2),
+    y: primary.y + Math.round((primary.height - height) / 2),
+    width, height,
+  };
+}
+
+function installShortcuts(win) {
+  const contents = win.webContents;
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.alt || input.meta) return;
+    if (input.code === 'F11' && !input.control && !input.shift) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
+      return;
+    }
+    if (!input.control) return;
+    const zoom = contents.getZoomFactor();
+    switch (input.code) {
+      case 'KeyW': win.close(); break;
+      case 'KeyR': contents.reload(); break;
+      case 'Equal':
+      case 'NumpadAdd': contents.setZoomFactor(Math.min(3, zoom * 1.2)); break;
+      case 'Minus':
+      case 'NumpadSubtract': contents.setZoomFactor(Math.max(0.5, zoom / 1.2)); break;
+      case 'Digit0':
+      case 'Numpad0': contents.setZoomFactor(1); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+}
+
+const DROP_WORLD = 'TopoTopo file drop';
+const DROP_BINDING = 'topoFileDropped';
+
+// The browser owns the native File objects. An isolated world handles only trusted
+// drops and lets the main process read their paths without exposing a page API.
+async function installDrops(contents, open, onError) {
+  const debug = contents.debugger;
+  debug.attach();
+  const contexts = new Map();
+  debug.on('message', (_event, method, params) => {
+    if (method === 'Runtime.executionContextCreated') {
+      const { id, uniqueId, name, auxData } = params.context;
+      if (name === DROP_WORLD && auxData?.type === 'isolated') contexts.set(id, uniqueId);
+    }
+    if (method === 'Runtime.executionContextDestroyed') contexts.delete(params.executionContextId);
+    if (method === 'Runtime.executionContextsCleared') contexts.clear();
+    if (method !== 'Runtime.bindingCalled' || params.name !== DROP_BINDING || !/^\d+$/.test(params.payload)) return;
+    const context = contexts.get(params.executionContextId);
+    if (!context) return;
+    const read = async () => {
+      const { result } = await debug.sendCommand('Runtime.evaluate', {
+        expression: 'takeTopoDrop(' + params.payload + ')', uniqueContextId: context,
+      });
+      if (!result.objectId) return;
+      let file;
+      try {
+        ({ path: file } = await debug.sendCommand('DOM.getFileInfo', { objectId: result.objectId }));
+      } finally {
+        await debug.sendCommand('Runtime.releaseObject', { objectId: result.objectId }).catch(() => {});
+      }
+      const target = await droppedFile(file);
+      if (target) open(target);
     };
-    win.webContents.on('will-frame-navigate', navigation);
-    win.webContents.on('will-redirect', navigation);
-    return win;
+    void read().catch(err => { if (!contents.isDestroyed()) onError(err); });
+  });
+  await debug.sendCommand('Runtime.enable');
+  await debug.sendCommand('Runtime.addBinding', { name: DROP_BINDING, executionContextName: DROP_WORLD });
+  await debug.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
+    worldName: DROP_WORLD,
+    runImmediately: true,
+    source: '(' + (() => {
+      const files = new Map();
+      let next = 0;
+      globalThis.takeTopoDrop = id => {
+        const file = files.get(id);
+        files.delete(id);
+        return file;
+      };
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        window.addEventListener(type, event => {
+          if (!event.dataTransfer?.types.includes('Files')) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (type !== 'drop') event.dataTransfer.dropEffect = 'copy';
+          if (!event.isTrusted || type !== 'drop') return;
+          for (const file of event.dataTransfer.files) {
+            if (!/\.(topo|topows)$/i.test(file.name)) continue;
+            const id = ++next;
+            files.set(id, file);
+            globalThis.topoFileDropped(String(id));
+          }
+        }, true);
+      }
+    }).toString() + ')()',
+  });
+}
+
+function splashPage(mark, message) {
+  const escape = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const content = message
+    ? '<h1>TopoTopo could not start</h1><p>' + escape(message) + '</p><button onclick="window.close()">Close</button>'
+    : '<h1>Starting TopoTopo…</h1>';
+  return 'data:text/html;charset=utf-8,' + encodeURIComponent(
+    '<!doctype html><html lang="en"><meta charset="utf-8"><title>TopoTopo</title>' +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
+    '<style>html{color-scheme:dark;background:' + BACKGROUND + ';color:#d6d9dd;font:14px "Segoe UI",sans-serif}' +
+    'body{min-height:100vh;margin:0;display:grid;place-items:center;text-align:center}' +
+    'main{padding:16px;max-width:360px}h1{font-size:20px;margin:0}p{line-height:1.45;overflow-wrap:anywhere;white-space:pre-line}' +
+    'button{font:inherit;padding:5px 20px;cursor:pointer}</style>' +
+    '<main><img alt="" width="76" height="76" src="data:image/svg+xml;base64,' + mark + '">' + content + '</main>');
+}
+
+function runDesktop() {
+  const { app, BrowserWindow, Menu, dialog, nativeTheme, screen, shell } = require('electron');
+  const initial = fileArgument(process.argv.slice(1), process.cwd());
+  // Resolve paths in the launching process, before Electron or Windows can change argv.
+  if (!app.requestSingleInstanceLock({ target: initial })) {
+    app.quit();
+    return;
   }
-  async function showEditor(route, expectedDir) {
-    active();
-    if (pending.has(route)) return pending.get(route);
-    const task = (async () => {
-      const editor = await engine.editor(route);
+  app.setAppUserModelId('dev.topotopo.desktop');
+  nativeTheme.themeSource = 'dark';
+  Menu.setApplicationMenu(null);
+
+  const queue = [initial];
+  const userData = app.getPath('userData');
+  const stateFile = path.join(userData, 'window-state.json');
+  const state = readWindowState(stateFile);
+  const markFile = app.isPackaged
+    ? path.join(process.resourcesPath, 'mark.svg')
+    : path.join(__dirname, '../docs/brand/mark.svg');
+  let session;
+
+  function enqueue(target) {
+    queue.push(target);
+    session?.drain();
+  }
+
+  function startSession() {
+    const log = new EngineLog(userData);
+    const engine = new Engine(process.resourcesPath, log);
+    const windows = new Map();
+    const editors = new Map(); // editor origin -> window, folder and current route
+    const pending = new Map();
+    const loads = new Map();
+    const shown = new WeakSet();
+    let phase = 'starting';
+    let draining = false;
+
+    const withLog = message => message + '\n\nFor details, see the engine log at "' + log.file + '".';
+    function report(err, message) {
+      if (phase !== 'running') return;
+      log.error(err);
+      dialog.showErrorBox('TopoTopo', withLog(message));
+    }
+    function active() {
+      if (phase !== 'running' || engine.child.exitCode !== null || engine.child.signalCode !== null) {
+        throw new Error('The engine is closing');
+      }
+    }
+    function createWindow(options) {
+      const win = new BrowserWindow({
+        ...options, show: false, backgroundColor: BACKGROUND,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged },
+      });
+      installShortcuts(win);
+      return win;
+    }
+
+    const splash = createWindow({ width: 420, height: 320, resizable: false, maximizable: false, center: true });
+    splash.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    splash.webContents.on('will-frame-navigate', event => event.preventDefault());
+    splash.webContents.on('will-redirect', event => event.preventDefault());
+    const splashReady = new Promise(resolve => {
+      splash.once('ready-to-show', () => resolve(true));
+      splash.once('closed', () => resolve(false));
+    });
+    let mark = '';
+
+    function focus(win) {
+      if (!shown.has(win)) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+
+    function windowFor(key, kind) {
       active();
-      if (expectedDir && folderKey(editor.dir) !== folderKey(expectedDir)) throw new Error('The editor opened a different package');
+      const existing = windows.get(key);
+      if (existing && !existing.win.isDestroyed()) { focus(existing.win); return existing; }
+      const saved = state[kind];
+      const bounds = restoreBounds(saved, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
+      const win = createWindow(bounds);
+      const entry = { win };
+      windows.set(key, entry);
+      let timer;
+      function save() {
+        clearTimeout(timer);
+        if (!shown.has(win) || win.isMinimized() || win.isFullScreen()) return;
+        const next = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+        const before = state[kind];
+        if (before && Object.keys(next).every(name => next[name] === before[name])) return;
+        state[kind] = next;
+        try { writeWindowState(stateFile, state); } catch (err) { log.error(err); }
+      }
+      for (const event of ['move', 'resize', 'maximize', 'unmaximize', 'leave-full-screen']) {
+        win.on(event, () => { clearTimeout(timer); timer = setTimeout(save, 150); });
+      }
+      win.on('close', save);
+      win.once('ready-to-show', async () => {
+        try { await loads.get(win)?.task; } catch { return; }
+        if (phase !== 'running' || win.isDestroyed()) return;
+        shown.add(win);
+        if (saved?.maximized) win.maximize();
+        win.show();
+        if (!splash.isDestroyed()) splash.destroy();
+      });
+      win.on('closed', () => {
+        clearTimeout(timer);
+        if (windows.get(key) === entry) windows.delete(key);
+        for (const [origin, editor] of editors) {
+          if (editor.win === win) editors.delete(origin);
+        }
+      });
+      const follow = url => void routeLink(url).catch(err =>
+        report(err, 'TopoTopo could not open this page. Try opening it again.'));
+      win.webContents.setWindowOpenHandler(({ url }) => { follow(url); return { action: 'deny' }; });
+      const navigation = event => {
+        let url;
+        try { url = new URL(event.url); } catch { event.preventDefault(); return; }
+        if (url.protocol === 'http:' && url.origin === engine.base.origin && !editRoute(url, engine.base)) {
+          const workspace = workspaceKey(url);
+          if (!event.isMainFrame || !workspace || workspace === key) return;
+        }
+        event.preventDefault();
+        if (event.isMainFrame) follow(url.href);
+      };
+      win.webContents.on('will-frame-navigate', navigation);
+      win.webContents.on('will-redirect', navigation);
+      return entry;
+    }
+    function load(entry, url) {
+      const { win } = entry;
+      const previous = loads.get(win);
+      if (previous?.url === url) return previous.task;
+      if (!previous && win.webContents.getURL() === url) return;
+      const task = Promise.resolve().then(() => {
+        active();
+        return win.loadURL(url);
+      }).then(() => {
+        if (!entry.drops) {
+          entry.drops = installDrops(win.webContents, enqueue, err => log.error(err)).catch(err => log.error(err));
+        }
+        return entry.drops;
+      }).catch(err => {
+        if (!win.isDestroyed() && !shown.has(win) && loads.get(win)?.task === task) win.destroy();
+        throw err;
+      }).finally(() => {
+        if (loads.get(win)?.task === task) loads.delete(win);
+      });
+      loads.set(win, { url, task });
+      return task;
+    }
+    async function showEditor(route, expectedDir) {
+      active();
+      let task = pending.get(route);
+      if (!task) {
+        task = engine.editor(route).finally(() => pending.delete(route));
+        pending.set(route, task);
+      }
+      const editor = await task;
+      active();
       const dir = folderKey(editor.dir);
-      const win = windowFor(`package:${dir}`);
+      if (expectedDir && dir !== folderKey(expectedDir)) throw new Error('The editor opened a different package');
+      const entry = windowFor('package:' + dir, 'package');
+      const { win } = entry;
       for (const [origin, record] of editors) {
         if (record.win === win && origin !== editor.url.origin) editors.delete(origin);
       }
-      editors.set(editor.url.origin, { win, dir, route });
+      editors.set(editor.url.origin, { entry, win, dir, route });
       const current = localUrl(win.webContents.getURL());
-      if (current?.origin === editor.url.origin) return;
-      try { await win.loadURL(editor.url.href); } catch (e) { if (!win.isDestroyed()) win.destroy(); throw e; }
-    })();
-    pending.set(route, task);
-    try { await task; } finally { pending.delete(route); }
-  }
-  async function routeLink(value) {
-    active();
-    const url = new URL(value, engine.base);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-    const route = editRoute(url, engine.base);
-    if (route) return showEditor(route);
-    if (url.origin === engine.base.origin) {
-      const win = windowFor(`page:${url.pathname}`);
-      return win.loadURL(url.href);
+      if (current?.origin !== editor.url.origin) await load(entry, editor.url.href);
     }
-    const record = editors.get(url.origin);
-    if (record) {
-      const owned = await engine.currentEditor(record.route);
+    async function routeLink(value) {
       active();
-      if (owned?.url?.origin === url.origin && typeof owned.dir === 'string' &&
-          folderKey(owned.dir) === record.dir &&
-          localUrl(url.href) && !record.win.isDestroyed()) {
-        active();
-        focus(record.win);
-        return record.win.loadURL(url.href);
+      const url = new URL(value, engine.base);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+      const route = editRoute(url, engine.base);
+      if (route) {
+        try { await showEditor(route); } catch (err) {
+          report(err, 'TopoTopo could not open the package editor. Try opening the package again.');
+        }
+        return;
       }
-      // A claimed editor port may have been reused; never hand it to the browser.
-      return;
+      if (url.origin === engine.base.origin) {
+        const workspace = workspaceKey(url);
+        const key = workspace || (url.pathname === '/' ? 'home' : 'page:' + url.pathname);
+        return load(windowFor(key, workspace ? 'workspace' : 'home'), url.href);
+      }
+      const record = editors.get(url.origin);
+      if (record) {
+        const owned = await engine.currentEditor(record.route);
+        active();
+        if (owned?.url?.origin === url.origin && typeof owned.dir === 'string' &&
+            folderKey(owned.dir) === record.dir &&
+            localUrl(url.href) && !record.win.isDestroyed()) {
+          focus(record.win);
+          return load(record.entry, url.href);
+        }
+        // A claimed editor port may have been reused; never hand it to the browser.
+        return;
+      }
+      await shell.openExternal(url.href);
     }
-    await shell.openExternal(url.href);
+    async function openTarget(target) {
+      if (!target) return load(windowFor('home', 'home'), engine.base.href);
+      let dir;
+      try { dir = await canonicalDir(target.file); } catch (err) {
+        report(err, 'TopoTopo could not read this file. Check that the file exists and you have permission to open it.');
+        return;
+      }
+      active();
+      let result;
+      try { result = await engine.open({ kind: target.kind, dir }); } catch (err) {
+        if (!(err instanceof EngineResponseError) || err.status >= 500) throw err;
+        report(err, target.kind === 'package'
+          ? 'TopoTopo could not open this package. Open the .topo file from the working package folder and try again.'
+          : 'TopoTopo could not open this workspace. Check the .topows file in the workspace folder and try again.');
+        return;
+      }
+      active();
+      if (typeof result.dir !== 'string' || !path.isAbsolute(result.dir) || folderKey(result.dir) !== folderKey(dir)) {
+        throw new Error('The engine opened a different folder');
+      }
+      if (target.kind === 'package') {
+        const route = editRoute(result.url, engine.base);
+        if (!route) throw new Error('The engine did not return an editor route');
+        await showEditor(route, dir);
+      } else {
+        const key = workspaceKey(result.url);
+        if (!key) throw new Error('The engine did not return a workspace route');
+        await load(windowFor(key, 'workspace'), result.url.href);
+      }
+      active();
+      app.addRecentDocument(target.file);
+    }
+    async function drain() {
+      if (draining || phase !== 'running') return;
+      draining = true;
+      try {
+        while (queue.length && phase === 'running') {
+          const target = queue[0];
+          try { await openTarget(target); } catch (err) {
+            report(err, target
+              ? 'TopoTopo could not open this file. Try opening it again.'
+              : 'TopoTopo could not open the home page. Close TopoTopo and start it again.');
+          }
+          // Keep the active file in the queue if shutdown interrupted its open.
+          if (phase !== 'running') break;
+          queue.shift();
+        }
+        if (phase === 'running' && !windows.size) {
+          try { await openTarget(null); } catch (err) {
+            report(err, 'TopoTopo could not open the home page. Close TopoTopo and start it again.');
+            if (phase === 'running') void shutdown();
+          }
+        }
+      } finally {
+        draining = false;
+        if (queue.length && phase === 'running') void drain();
+      }
+    }
+    async function shutdown() {
+      if (phase === 'stopping') return;
+      // Closing the startup or failure window cancels that launch.
+      if (phase === 'starting') queue.shift();
+      else if (draining && queue[0] === null) queue.shift();
+      phase = 'stopping';
+      if (!splash.isDestroyed()) splash.destroy();
+      for (const { win } of windows.values()) if (!win.isDestroyed()) win.destroy();
+      await engine.stop();
+      session = null;
+      if (queue.length) startSession();
+      else app.quit();
+    }
+
+    engine.onExit = code => {
+      if (phase !== 'running') return;
+      if (code !== 0) {
+        // Begin shutdown before the native dialog pumps Windows messages.
+        void shutdown();
+        dialog.showErrorBox('TopoTopo', withLog('The TopoTopo engine stopped unexpectedly. Open TopoTopo again.'));
+      } else {
+        void shutdown();
+      }
+    };
+    session = { drain: () => void drain(), shutdown: () => void shutdown() };
+    void (async () => {
+      try {
+        mark = fs.readFileSync(markFile).toString('base64');
+        await splash.loadURL(splashPage(mark));
+        await installDrops(splash.webContents, enqueue, err => log.error(err)).catch(err => log.error(err));
+        if (!await splashReady || phase !== 'starting') return;
+        splash.show();
+        await engine.start();
+        if (phase !== 'starting') return;
+        phase = 'running';
+        await drain();
+      } catch (err) {
+        if (phase !== 'starting') return;
+        log.error(err);
+        phase = 'failed';
+        queue.length = 0;
+        const stopped = engine.stop();
+        if (!splash.isDestroyed()) {
+          await splash.loadURL(splashPage(mark, withLog('Close this window and try opening TopoTopo again.')));
+          if (!splash.isDestroyed()) splash.show();
+        }
+        await stopped;
+      }
+    })().catch(err => log.error(err));
   }
-  async function openArguments(argv, cwd) {
-    await ready; active();
-    const target = fileArgument(argv, cwd);
-    if (!target) {
-      const win = windowFor('home');
-      if (win.webContents.getURL() !== engine.base.href) await win.loadURL(engine.base.href);
-      return;
-    }
-    const dir = await canonicalDir(target.file);
-    active();
-    const result = await engine.open({ kind: target.kind, dir });
-    active();
-    if (typeof result.dir !== 'string' || !path.isAbsolute(result.dir) || folderKey(result.dir) !== folderKey(dir)) {
-      throw new Error('The engine opened a different folder');
-    }
-    const route = editRoute(result.url, engine.base);
-    if (target.kind === 'package' && !route) throw new Error('The engine did not return an editor route');
-    if (route) return showEditor(route, dir);
-    const win = windowFor(`workspace:${folderKey(dir)}`);
-    // A workspace window may have navigated elsewhere since it was last opened.
-    if (win.webContents.getURL() !== result.url.href) await win.loadURL(result.url.href);
-  }
-  app.on('second-instance', (_event, argv, cwd) => { void openArguments(argv, cwd).catch(error); });
-  app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', event => {
-    if (stopping) return;
-    event.preventDefault();
-    stopping = true;
-    void engine.stop().finally(() => app.quit());
+
+  app.on('second-instance', (_event, argv, cwd, data) => {
+    enqueue(data?.target ?? fileArgument(argv.slice(1), cwd));
   });
-  engine.onExit = code => {
-    if (stopping) return;
-    stopping = true;
-    for (const win of windows.values()) if (!win.isDestroyed()) win.destroy();
-    if (code !== 0) dialog.showErrorBox('TopoTopo', 'The TopoTopo engine stopped unexpectedly. Please open the app again.');
-    app.exit(code === 0 ? 0 : 1);
-  };
-  ready = app.whenReady().then(() => engine.start());
-  void openArguments(process.argv.slice(1), process.cwd()).catch(err => { error(err); app.quit(); });
+  app.on('window-all-closed', () => session?.shutdown());
+  app.on('before-quit', event => {
+    if (!session) return;
+    event.preventDefault();
+    session.shutdown();
+  });
+  app.on('will-quit', event => {
+    if (queue.length) {
+      event.preventDefault();
+      startSession();
+    } else {
+      app.releaseSingleInstanceLock();
+    }
+  });
+  void app.whenReady().then(startSession);
 }
+
+if (process.versions.electron) runDesktop();
+module.exports = { readWindowState, writeWindowState, restoreBounds };

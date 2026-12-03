@@ -1,10 +1,14 @@
 # TopoTopo desktop
 
-The Windows app opens a `.topo` package in its editor and a `.topows` workspace in its browser. Opening the same file again brings its window forward. Starting the app without a file opens the home page. Closing the last window also closes its engine and editors.
+The Windows app opens a `.topo` package in its editor and a `.topows` workspace in its browser. Double-click a file or drop it onto a TopoTopo window. Opening the same file again brings its window forward. Files opened this way appear in the taskbar icon's recent list. Starting the app without a file opens the home page. Closing the last window also closes its engine and editors.
+
+TopoTopo remembers the size, position and maximized state separately for the home page, workspace windows and package editors. Use Ctrl+W to close a window, Ctrl+= and Ctrl+- to zoom, Ctrl+0 to reset zoom, F11 for full screen and Ctrl+R to reload.
+
+If the engine fails to start or a file cannot open, the message points to `engine.log` in TopoTopo's app data folder. TopoTopo keeps the current log and the two previous runs, each up to 256 KiB.
 
 ## Install on Windows
 
-Run the installer and open TopoTopo from the Start menu. Windows uses TopoTopo for unassociated `.topo` and `.topows` files. If you already have a default handler for either format, use **Open with** to choose TopoTopo.
+Run the installer and open TopoTopo from the Start menu. The installer registers TopoTopo for unassociated `.topo` and `.topows` files and replaces associations left by the old `topotopo setup` command. If you use another default handler for either format, use **Open with** to choose TopoTopo.
 
 Uninstall TopoTopo from **Settings > Apps > Installed apps**. Uninstall removes the app and its browser data. Your packages, workspaces and shared `~/.topotopo` settings stay in place.
 

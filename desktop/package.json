@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "main": "main.cjs",
   "scripts": {
-    "test": "node --test engine.test.cjs",
+    "test": "node --test engine.test.cjs main.test.cjs",
     "unpack": "node build.mjs dir",
     "installer": "node build.mjs nsis"
   },
@@ -20,7 +20,10 @@
     "electronVersion": "45.5.0",
     "files": ["main.cjs", "engine.cjs"],
     "extraFiles": ["FFmpeg-source.txt"],
-    "extraResources": [{ "from": "../assets/icons/topotopo-workspace.ico", "to": "topotopo-workspace.ico" }],
+    "extraResources": [
+      { "from": "../assets/icons/topotopo-workspace.ico", "to": "topotopo-workspace.ico" },
+      { "from": "../docs/brand/mark.svg", "to": "mark.svg" }
+    ],
     "asar": true,
     "electronFuses": {
       "runAsNode": false,
