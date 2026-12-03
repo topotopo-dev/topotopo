@@ -1,0 +1,17 @@
+.agent-panel { color: var(--text); font-size: 13px; line-height: 1.5; min-width: 0; }
+.agent-panel .agent-title { color: var(--text); font-size: 21px; font-weight: 650; letter-spacing: -.02em; text-transform: none; margin: 0 0 8px; }
+.agent-panel h3 { color: var(--text); font-size: 13px; font-weight: 650; margin: 16px 0 6px; }
+.agent-panel p { margin: 8px 0; }
+.agent-panel ul { margin: 0; padding-left: 19px; }
+.agent-panel li + li { margin-top: 4px; }
+.agent-code { display: flex; align-items: flex-start; gap: 8px; }
+.agent-code pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+.agent-code code { font: var(--mono); }
+.agent-panel button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; cursor: pointer; }
+.agent-panel :is(button, summary):hover { border-color: var(--dim); }
+.agent-panel .agent-add { color: var(--accent, var(--sel)); border-color: var(--accent, var(--sel)); }
+.agent-panel button:disabled { opacity: .6; cursor: default; }
+.agent-panel .agent-result:empty { margin: 0; }
+.agent-panel details { margin-top: 14px; padding-top: 9px; border-top: 1px solid var(--line); }
+.agent-panel summary { cursor: pointer; }
+.agent-panel details .agent-code { margin-top: 8px; }

@@ -239,6 +239,11 @@ off). Threads start on first use and stop after 30 s idle (`TOPOTOPO_WORKERS_IDL
 thread.
 
 ### Connect to Claude Code
+
+Open a package in TopoTopo and choose **Build with an AI agent**. If Claude Code is on your PATH, click **Add to Claude Code**.
+You can also copy the command and run it in the package folder. The Windows desktop app fills in the paths to its bundled engine.
+Start Claude Code in that folder, then ask it what to build. The package editor shows its changes live.
+
 With TopoTopo installed globally and on `PATH`:
 
 ```bash

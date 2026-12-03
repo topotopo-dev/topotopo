@@ -43,7 +43,8 @@ import { CACHE_MAX_BYTES, cacheClear, cacheRoot, cacheUsage } from '../host/cook
 import { NODE_CACHE_MAX_BYTES, clearNodeCache, nodeCacheFolder, nodeCacheUsage } from '../host/diskcache.ts';
 import { TOPOTOPO_VERSION, fetchLatestVersion, isNewerVersion } from '../host/version.ts';
 import { BakeQueue, is3DOutput, OutputPreviews } from './bake.ts';
-import { editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
+import { connectPage, editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
+import { agentConnection } from './connect.ts';
 import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, ThumbnailFrame, Urls, UserRow } from './pages.ts';
 import { recentKey, recentStore } from './recent.ts';
 import type { RecentOpen } from './recent.ts';
@@ -811,7 +812,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (!pending || !('dir' in pending) || !isDir(pending.dir)) throw new HttpError(404, 'Open the folder again to make it a package.');
       const dir = folderInput(pending.dir);
       if (workspaceAt(dir) || oldWorkspace(dir)) throw new HttpError(400, 'This folder is a workspace. Choose a different folder for the package.');
-      initPackage(dir);
+      initPackage(dir, { empty: true });
       return openPage('package', dir, true);
     }
     const name = typeof ask?.name === 'string' ? ask.name.trim() : '';
@@ -842,7 +843,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (e?.code === 'EEXIST') throw new HttpError(409, 'That name is already taken in this parent folder. Choose another name.');
       throw e;
     }
-    try { initPackage(dir); }
+    try { initPackage(dir, { empty: true }); }
     catch (e) {
       try { fs.rmdirSync(dir); } catch { /* keep anything that was written */ }
       throw e;
@@ -1545,6 +1546,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         } : undefined;
         return html(newPackagePage(urls, { parent: workspace?.dir ?? defaultPackageFolder, use,
           back: workspace && urls.folder('w', workspace.name, '') }));
+      }
+      if (u.pathname === '/connect') {
+        if (write) throw new HttpError(405, 'GET');
+        return html(connectPage(urls, agentConnection(o.session ? { node: process.execPath, cli } : null)));
       }
       if (u.pathname === '/new-workspace' || u.pathname === '/add-library') {
         if (write) throw new HttpError(405, 'GET');

@@ -16,6 +16,7 @@
 import { api } from './api.js';
 import { compareLine, fmtDuration } from './cooking.js';
 import { kindTagsLine } from './output-info.js';
+import { CONNECT_TITLE } from './connect-panel.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
@@ -290,7 +291,13 @@ export function createPackagesPanel(ctx, host) {
     if (P.package?.name) parts.push(authorBox());
     if (!rows.length && P.package) {
       const e = el('div', 'pkg-empty');
-      e.append(el('p', '', 'No packages in use yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads in TopoTopo or your team’s libraries. Copy a name and ask your AI agent to use it. For example, “Add topotopo/street/lamp_post along the road.”'));
+      e.append(el('p', '', 'No packages in use yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads in TopoTopo or your team’s libraries.'));
+      if (ctx.package?.connect) {
+        const connect = el('button', '', CONNECT_TITLE);
+        connect.type = 'button';
+        connect.onclick = ctx.openConnection;
+        e.append(connect);
+      }
       parts.push(e);
     }
     for (const p of rows) parts.push(card(p));

@@ -374,13 +374,13 @@ const STARTER = { description: 'A starting point: replace it with the package\'s
 /**
  * Make a folder a package (`topotopo init`), in a workspace, a library or anywhere: <id>.topo (the id and title from the
  * folder's name, or from `title`; the graph it shows; and the name it publishes under, `name`, "owner/name"), graphs/
- * with a starter graph when it holds none (so that
+ * with a starter graph when it holds none (unless empty is requested, so that
  * the graph the manifest shows is there: graphs/main.json, a box), a .gitignore for the derived files and a
  * .gitattributes that keeps its versions and package copies byte for byte (both completed when they exist). In a folder
  * that is a package already, `name` sets the name it publishes under (when it has none yet); without it, that is an
  * error. Fails for a folder inside another package, and for one that holds project.json (oldManifest).
  */
-export function initPackage(dir: string, o: { name?: string; title?: string; main?: Uint8Array } = {}): { dir: string; id: string; manifest: PackageManifest; said: string } {
+export function initPackage(dir: string, o: { name?: string; title?: string; main?: Uint8Array; empty?: boolean } = {}): { dir: string; id: string; manifest: PackageManifest; said: string } {
   const abs = path.resolve(dir);
   if (o.name !== undefined) ownPackageName(o.name);
   const at = manifestAt(abs);
@@ -411,7 +411,7 @@ export function initPackage(dir: string, o: { name?: string; title?: string; mai
   if (o.main) {
     if (fs.existsSync(main)) throw new Error(`${main} already exists. Choose another folder for --example.`);
     fs.writeFileSync(main, o.main, { flag: 'wx' });
-  } else if (!held.length) fs.writeFileSync(main, JSON.stringify(STARTER, null, 2) + '\n');
+  } else if (!held.length && !o.empty) fs.writeFileSync(main, JSON.stringify(STARTER, null, 2) + '\n');
   const raw = { title, graph, created: new Date().toISOString().slice(0, 10), ...(o.name !== undefined ? { name: o.name } : {}) };
   const manifest = parseManifest(raw, id);
   writeAtomic(path.join(abs, `${id}${MANIFEST_EXT}`), JSON.stringify(raw, null, 2) + '\n');

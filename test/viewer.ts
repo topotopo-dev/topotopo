@@ -33,6 +33,8 @@ import { packedFromMatrices } from '../src/core/packed.ts';
 import { previewGLB, heightfieldRes, HEIGHTFIELD_PREVIEW_RES } from '../src/render/preview.ts';
 import { importGeometryAsync } from '../src/io/import.ts';
 import { MeshObject, parseGLB } from '../src/viewer/app/scene.js';
+import { CLI_PATH } from '../src/host/godot.ts';
+import { connectionPanel } from '../src/viewer/app/connect-panel.js';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-viewer-'));
@@ -1091,12 +1093,73 @@ section('a package\'s graph files beside its manifest (examples/ keeps its graph
       check(info.package?.id === 'beside' && info.package.graph === 'tower' && info.folder === dir && Array.isArray(info.builtin),
         `GET /api/package: the package, its default graph and the folder (${JSON.stringify({ ...info, builtin: info.builtin?.length })})`);
       check(info.builtin.some((k: any) => k.name === 'topotopo/street' && /outputs: bench/.test(k.outputs)), 'and TopoTopo\'s built-in packages with their outputs');
-      check(typeof info.connect === 'string' && info.connect.startsWith('claude mcp add topotopo -- "')
-        && info.connect.endsWith(`mcp --package "${dir}"`), 'and the Claude Code command to connect to this package folder');
     } finally { v.close(); }
   } catch (e: any) {
     check(false, stopped(e));
   } finally { a.unwatch(); b.unwatch(); }
+}
+
+section('connecting Claude Code from a package');
+{
+  const dir = path.join(tmp, 'Agent & %Path% Package'), bin = path.join(tmp, 'test commands');
+  fs.mkdirSync(dir);
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(dir, 'agent.topo'), JSON.stringify({ title: 'Agent', graph: 'main' }));
+  const e = new Engine(createNodeHost({ baseDir: dir }));
+  await e.init();
+  const ws = new Session(dir, e);
+  ws.load();
+  const oldPath = process.env.PATH, oldSession = process.env.TOPOTOPO_EDITOR_SESSION;
+  const windows = process.platform === 'win32';
+  const record = path.join(dir, 'claude-args.json');
+  const writeCommand = (name: string, command: string) =>
+    fs.writeFileSync(path.join(bin, name + (windows ? '.cmd' : '')), command, { mode: 0o755 });
+  let browser = await startViewer(ws, 0);
+  const info = async () => (await (await fetch(browser.url + 'api/package')).json() as any).connect;
+  const add = (origin: string | null, key: string, method = 'POST') => fetch(browser.url + 'api/connect/claude', {
+    method, headers: { ...(origin ? { origin } : {}), 'x-topotopo-connect': key },
+  });
+  try {
+    process.env.PATH = bin;
+    delete process.env.TOPOTOPO_EDITOR_SESSION;
+    browser.close();
+    browser = await startViewer(ws, 0);
+    const fallback = await info();
+    check(fallback.commandLine === `claude mcp add topotopo -- npx -y topotopo mcp --package "${dir}"`
+      && fallback.server.command === 'npx' && !fallback.addKey && !connectionPanel(fallback).includes('Add to Claude Code'),
+      'without topotopo or claude on PATH, the panel copies the npx command and omits Add to Claude Code');
+    writeCommand('topotopo', windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+    const installed = await info();
+    check(installed.commandLine === `claude mcp add topotopo -- topotopo mcp --package "${dir}"`
+      && installed.server.command === 'topotopo' && installed.server.args.join('|') === `mcp|--package|${dir}`,
+      'with topotopo on PATH, the command and JSON both use topotopo');
+
+    fs.writeFileSync(path.join(bin, 'record.cjs'), `require('node:fs').writeFileSync('claude-args.json', JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));\n`);
+    writeCommand('claude', windows ? `@echo off\r\n"${process.execPath}" "%~dp0record.cjs" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'record.cjs')}" "$@"\n`);
+    process.env.TOPOTOPO_EDITOR_SESSION = '1';
+    browser.close();
+    browser = await startViewer(ws, 0);
+    const desktop = await info();
+    const engineArgs = [CLI_PATH, 'mcp', '--package', dir];
+    check(desktop.commandLine === `claude mcp add topotopo -- "${process.execPath}" "${CLI_PATH}" mcp --package "${dir}"`
+      && desktop.server.command === process.execPath && JSON.stringify(desktop.server.args) === JSON.stringify(engineArgs)
+      && connectionPanel(desktop).includes('Add to Claude Code'), 'the desktop editor quotes both bundled engine paths and the package folder');
+    const origin = new URL(browser.url).origin;
+    check((await add('https://other.invalid', desktop.addKey)).status === 403
+      && (await add(null, desktop.addKey)).status === 403 && (await add(origin, 'invalid')).status === 403
+      && (await add(origin, desktop.addKey, 'GET')).status === 405
+      && !fs.existsSync(record), 'the Add endpoint rejects cross-origin, unguarded and GET requests without running Claude Code');
+    const result = await add(origin, desktop.addKey);
+    const ran = fs.existsSync(record) ? JSON.parse(fs.readFileSync(record, 'utf8')) : null;
+    check(result.ok && /TopoTopo was added/.test((await result.json() as any).message)
+      && ran?.cwd === dir && JSON.stringify(ran.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', process.execPath, ...engineArgs]),
+      'Add runs the stand-in from the package folder with the same arguments and reports the result');
+  } finally {
+    browser.close();
+    if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+    if (oldSession === undefined) delete process.env.TOPOTOPO_EDITOR_SESSION; else process.env.TOPOTOPO_EDITOR_SESSION = oldSession;
+  }
 }
 
 section('the editor on a package with an unreadable graph file');

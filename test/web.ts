@@ -123,6 +123,11 @@ try {
       const front = (await get('/')).body.toString(), status = JSON.parse((await get('/api/status')).body.toString());
       check(front.includes('id="recent" hidden') && !(await get('/api/recent')).body.length,
         'Recent is hidden while there are no entries');
+      check(front.match(/href="\/connect"/g)?.length === 2, 'the first home page links to the agent panel from its header and a card');
+      const connect = (await get('/connect')).body.toString();
+      check(connect.includes('Build with an AI agent') && connect.includes('claude mcp add topotopo -- &quot;')
+        && !connect.includes('--package') && connect.includes('TopoTopo uses a topotopo subfolder there.'),
+        'the desktop web connection page uses its bundled engine and explains the default folder');
       check(front.includes('New workspace…') && front.includes('Add a library…') && !front.includes('topotopo workspace init'),
         'the desktop home offers folder forms without terminal instructions');
       check(!front.includes('data-stop-topotopo') && status.stoppable === false, 'a private session has no Stop TopoTopo button');
@@ -165,6 +170,9 @@ try {
       check(kit.url === '/p/studio/workshop-kit/edit' && (await page('/p/studio/workshop-kit', web.port)).url === '/w/studio/Props/Workshop%20Kit/'
         && !loadConfig().libraries.some((l) => l.path === workspaceSubfolder), 'a new package inside a workspace subfolder uses the workspace route');
       const first = await make('Garden Shed', documents), second = await make('Greenhouse', documents);
+      check(!fs.existsSync(path.join(documents, 'Garden Shed', 'graphs', 'main.json'))
+        && (await get('/')).body.toString().match(/href="\/connect"/g)?.length === 1,
+        'new packages start empty and the home page keeps only the header link after the first one');
       const elsewhere = path.join(home, 'Furniture');
       const third = await make('Bench', elsewhere);
       const registered = loadConfig().libraries;

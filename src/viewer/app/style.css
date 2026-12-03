@@ -1,5 +1,7 @@
 /* The viewer page: a neutral editor UI around the viewport. Colours: viewport
    #2b2d31, selection orange #f0a030, guides one desaturated cyan. */
+@import './connect.css';
+
 :root {
   --bg: #1f2124; --panel: #26282c; --panel2: #2c2f33; --line: #3a3d42; --text: #d6d9dd; --dim: #8c939b; --faint: #5d636b;
   --view: #2b2d31; --sel: #f0a030; --sel-bg: rgba(240, 160, 48, 0.16); --hover-bg: #31353a; --guide: #7fb4c1;
@@ -33,6 +35,8 @@ input:focus, select:focus { outline: 1px solid var(--faint); outline-offset: -1p
 #top .tb { display: flex; align-items: center; gap: 4px; color: var(--dim); }
 #top .tb select { color: var(--text); max-width: 180px; }
 #top .tbtn { width: 24px; height: 24px; }
+#connect-agent { color: var(--sel); border-color: var(--sel); padding: 2px 8px; }
+#connect-agent:hover { background: var(--sel-bg); }
 .grow { flex: 1; }
 
 /* panels */
@@ -134,13 +138,18 @@ input:focus, select:focus { outline: 1px solid var(--faint); outline-offset: -1p
 .vw .lbl.sel { color: var(--sel); }
 .vw .lbl.dimen { transform: translate(-50%, -130%); font: var(--mono); color: var(--sel); }
 /* while there is no graph: the package's name, what to do, TopoTopo's built-in packages (welcome.js) */
-#welcome { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; overflow: auto; background: rgba(43, 45, 49, 0.82); }
+#welcome { position: absolute; inset: 0; z-index: 3; display: grid; place-items: safe center; padding: 24px; overflow: auto; background: rgba(43, 45, 49, 0.82); }
 .welcome-box { max-width: 560px; padding: 20px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 13px; line-height: 1.5; }
 .welcome-box h1 { margin: 0; font-size: 20px; font-weight: 600; }
 .welcome-box h2 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
 .welcome-box p { margin: 8px 0; }
-.welcome-box code { font: var(--mono); color: var(--text); background: var(--bg); padding: 1px 4px; border-radius: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.welcome-box button { font-size: 11px; padding: 0 6px; }
+.welcome-box > p code { font: var(--mono); color: var(--text); background: var(--bg); padding: 1px 4px; border-radius: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.welcome-box > p button { font-size: 11px; padding: 0 6px; }
+.agent-welcome { width: 100%; }
+.agent-welcome > div:has(.agent-panel) { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--line); }
+.agent-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px 24px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.agent-dialog::backdrop { background: #101113b3; }
+.agent-dialog > form { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .welcome-sub { color: var(--dim); font: var(--mono); overflow-wrap: anywhere; }
 .welcome-lead { font-size: 14px; color: var(--sel); }
 .welcome-builtin { margin: 0; padding-left: 18px; }

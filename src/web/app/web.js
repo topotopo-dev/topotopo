@@ -3,9 +3,13 @@
 // long notes folded with a Show all (at the height the page's style gives each, --clip), a linked note or heading
 // opened, each sound's length, the viewer (an image large with the folder's other images a key away, a model in 3D),
 // copy buttons and actions; and live updates from the server's event stream (a bake finished, the folder changed).
+import { wireConnectionPanel } from '/app/connect-panel.js';
+
 const page = document.body.dataset.page;
 const data = document.body.dataset.json ? JSON.parse(document.body.dataset.json) : {};
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+if (page === 'connect') wireConnectionPanel(document);
 
 for (const form of $$('[data-folder-form]')) {
   const submit = form.querySelector('button[type="submit"]'), error = form.querySelector('[role="alert"]');

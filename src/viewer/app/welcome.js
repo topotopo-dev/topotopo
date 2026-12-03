@@ -1,6 +1,5 @@
 // What the viewer says about the package it shows (GET /api/package): the page's title, the graph shown first, and the
-// welcome in the viewport while there is no graph: how graphs get built, the line that connects Claude Code to this
-// folder and TopoTopo's built-in packages. A folder that is no package also says how to make it one. The plain
+// welcome in the viewport while there is no graph. A folder that is no package also says how to make it one. The plain
 // functions are tested in Node (test/viewer-logic.ts).
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -33,8 +32,6 @@ export function unreadMessage(unread = [], names = []) {
  */
 export function welcomeOf(info) {
   const builtin = info?.builtin ?? [];
-  const connect = typeof info?.connect === 'string' && info.connect
-    ? ['To connect Claude Code, run: ' + info.connect] : [];
   const unread = info?.unread?.length ? {
     lead: info.file ? 'Could not read this graph file.' : `Could not read a graph file in this ${info.package ? 'package' : 'folder'}.`,
     steps: [...info.unread.map(({ file, error }) => `${file}: ${error}`), 'Fix the file or restore an earlier copy to see it here.'],
@@ -45,11 +42,7 @@ export function welcomeOf(info) {
     return {
       kind: 'package', title: p.title || p.id, sub: `package ${p.id}${p.name ? ` · publishes as ${p.name}` : ''}`, builtin,
       lead: 'This package has no graphs yet.',
-      steps: [
-        'Ask an AI agent connected to TopoTopo to build a graph. For example, “Build a street with two houses, lamp posts and trees from TopoTopo’s built-in packages.”',
-        'The graph and its changes appear here as soon as they’re ready.',
-        ...connect,
-      ],
+      steps: [],
       ...unread,
     };
   }
@@ -61,14 +54,13 @@ export function welcomeOf(info) {
       'A package groups graphs, the packages they use and their exports. You can open it in the web app.',
       `To make this folder a package, run: topotopo init "${folder}"`,
       'An AI agent connected to TopoTopo, such as Claude Code, can build a graph in this folder too. It appears here when ready.',
-      ...connect,
     ],
     ...unread,
   };
 }
 
 /** The welcome panel in the viewport: shown while `show`, built from `info` (GET /api/package). */
-export function renderWelcome(host, info, show) {
+export function renderWelcome(host, info, show, connection) {
   host.hidden = !show;
   if (!show) { host.replaceChildren(); return; }
   const w = welcomeOf(info), box = el('div', 'welcome-box');
@@ -99,7 +91,10 @@ export function renderWelcome(host, info, show) {
     }
     box.append(p);
   }
-  if (w.builtin.length) {
+  if (connection) {
+    box.classList.add('agent-welcome');
+    box.append(connection);
+  } else if (w.builtin.length) {
     box.append(el('h2', '', 'TopoTopo’s built-in parts'));
     const list = el('ul', 'welcome-builtin');
     for (const k of w.builtin) {

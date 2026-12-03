@@ -4,6 +4,9 @@
 // URL builder. Styles and the small page script are files: app/web.css and app/web.js here, app/embed.js in the viewer.
 
 import { TOPOTOPO_VERSION } from '../host/version.ts';
+import { BUILTIN_LIBRARY } from '../config.ts';
+import { CONNECT_TITLE, connectionPanel } from '../viewer/app/connect-panel.js';
+import type { agentConnection } from './connect.ts';
 import type { RenderOptions } from '../render/raster.ts';
 import type { BakeItem, BakeSnapshot } from './bake.ts';
 
@@ -149,6 +152,7 @@ export function shell(title: string, u: Urls, body: string, opts: { page: string
 <title>${esc(title)}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="${esc(u.asset('web.css'))}">
+${opts.page === 'connect' ? `<link rel="stylesheet" href="${esc(u.app('connect.css'))}">` : ''}
 <script type="module" src="${esc(u.asset('web.js'))}"></script>
 </head>
 <body data-page="${opts.page}"${opts.data ? ` data-json="${esc(JSON.stringify(opts.data))}"` : ''}>
@@ -369,6 +373,11 @@ export function recentCards(items: RecentCard[]) {
 </a>`).join('\n')}</div>`;
 }
 
+export function connectPage(u: Urls, info: ReturnType<typeof agentConnection>) {
+  return shell(`${CONNECT_TITLE} · TopoTopo`, u, `<header class="bar"><a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a></header>
+<main class="wrap connect-page">${connectionPanel(info, true)}</main>`, { page: 'connect' });
+}
+
 /**
  * The front page: the registered workspaces as large cards, then the libraries (TopoTopo's built-in one last), each a
  * door to its folder pages; the search finds every package by name, tag and the packages it uses, and their outputs
@@ -381,6 +390,7 @@ export function frontPage(d: WebData, u: Urls): string {
     ? `<div class="rgrid big">${d.workspaces.map(rootCard).join('\n')}</div>`
     : '<p class="empty">No workspace registered yet.</p>';
   const own = d.libraries.filter((l) => !l.builtin);
+  const hasOwnPackage = d.packages.some((p) => p.lib !== BUILTIN_LIBRARY.name);
   const libs = `<div class="rgrid">${d.libraries.map(rootCard).join('\n')}</div>${own.length ? '' : '<p class="empty small">No library of your own yet.</p>'}`;
   return shell('TopoTopo', u, `<header class="bar front-bar">
   <a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a>
@@ -389,10 +399,15 @@ export function frontPage(d: WebData, u: Urls): string {
   <a class="btn primary" href="/new-package">New package</a>
   <a class="btn" href="/new-workspace">New workspace…</a>
   <a class="btn" href="/add-library">Add a library…</a>
+  <a class="btn" href="/connect">${CONNECT_TITLE}</a>
   <a href="/previews">Previews</a>
   <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
 </header>
 <main class="wrap front">
+${hasOwnPackage ? '' : `<div class="roots"><a class="connect-card" href="/connect">
+  <strong>${CONNECT_TITLE}</strong>
+  <span>Connect your agent and watch it build in TopoTopo.</span>
+</a></div>`}
 <section class="roots" id="recent"${d.recent?.length ? '' : ' hidden'}>
   <h2>Recent</h2>
   <div id="recent-cards">${recentCards(d.recent ?? [])}</div>
