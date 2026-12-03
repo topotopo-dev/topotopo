@@ -166,8 +166,10 @@ try {
     && /name="parent" value="[^"]*Documents[\\/]TopoTopo"/.test(form.text), 'New package leads to a form with a name and a prefilled parent folder');
   const parent = path.join(tmp, 'Projects');
   const newPackage = await create({ name: 'My Crate', parent });
-  check(newPackage.status === 200 && newPackage.data?.url === '/p/my-crate/my-crate/edit' && fs.existsSync(path.join(parent, 'My Crate', 'my-crate.topo')),
-    `New package creates a folder under the chosen parent, initializes it and returns its editor (${newPackage.status})`);
+  const withProjects = fs.readFileSync(cfgFile, 'utf8');
+  check(newPackage.status === 200 && newPackage.data?.url === '/p/projects/my-crate/edit' && fs.existsSync(path.join(parent, 'My Crate', 'my-crate.topo'))
+    && JSON.parse(withProjects).libraries.some((l: { name: string; path: string }) => l.name === 'projects' && l.path === fs.realpathSync.native(parent)),
+    `New package registers its parent, initializes a package below it and returns its editor (${newPackage.status})`);
 
   // ---- a package opened by itself: nothing around it is listed, baked or served
   const sib = path.join(tmp, 'siblings');
@@ -193,7 +195,7 @@ try {
   const fromFolder = await opened(ws), pkgFolder = await opened(shared), fileAgain = await opened(path.join(loose, 'demo-kit.topo'));
   check(fromFolder.url === second.url && fileAgain.url === first.url, 'a folder opens the workspace it holds like its file, and the same package again gives the same page');
   const rock = pkgFolder.url ? await get(pkgFolder.url) : { status: 0, text: '' };
-  check(pkgFolder.url === `${base}/l/shared/rock/` && rock.status === 200 && fs.readFileSync(cfgFile, 'utf8') === cfgText, `a folder holding a package opens it, in the library the config lists (${pkgFolder.url})`);
+  check(pkgFolder.url === `${base}/l/shared/rock/` && rock.status === 200 && fs.readFileSync(cfgFile, 'utf8') === withProjects, `a folder holding a package opens it, in the library the config lists (${pkgFolder.url})`);
   const inWorld = await opened(path.join(ws, 'props', 'crate'));
   check(inWorld.code === 0 && inWorld.url === `${base}/w/my-world/props/crate/` && (await get(inWorld.url!)).status === 200, `a package in an opened workspace opens in the workspace (${inWorld.url})`);
   const home1 = await opened();

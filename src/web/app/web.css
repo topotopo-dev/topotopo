@@ -53,7 +53,7 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .crumbs a:hover { color: var(--text); text-decoration: underline; }
 .crumbs .sep { color: var(--faint); }
 .crumbs [aria-current] { color: var(--text); }
-#search { flex: 1; max-width: 460px; margin-left: auto; padding: 7px 11px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; }
+#search { flex: 1; min-width: 0; max-width: 460px; margin-left: auto; padding: 7px 11px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; }
 #search:focus { outline: 1px solid var(--faint); }
 #clear { padding: 5px 10px; }
 
@@ -77,6 +77,11 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 
 /* the front page: workspaces and libraries as cards */
 .roots h2 { font-size: 18px; margin-top: 32px; }
+.recent-grid { display: flex; gap: 12px; overflow-x: auto; padding: 3px; margin: -3px; scrollbar-width: thin; }
+.recent-card { display: block; flex: 0 0 132px; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.recent-card:hover { border-color: var(--accent); }
+.recent-card .mosaic { aspect-ratio: 16 / 9; }
+.recent-title { display: block; padding: 7px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rgrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .rgrid.big { grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: 20px; }
 .rcard { display: flex; flex-direction: column; min-width: 0; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; transition: border-color 0.12s; }
@@ -130,6 +135,12 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .folder .head { padding: 26px 0 6px; }
 .new-package { max-width: 36rem; }
 .new-package label { display: grid; gap: 5px; margin: 0 0 12px; }
+.folder-field { margin-bottom: 12px; }
+.folder-field label { margin-bottom: 5px; }
+.folder-input { display: flex; gap: 8px; }
+.folder-input input { min-width: 0; }
+.package-parts { display: flex; align-items: center; gap: 16px; max-width: 36rem; margin: 0 0 20px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.package-parts img { border-radius: 4px; background: var(--view); object-fit: contain; }
 .new-package input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; }
 .new-package-error, .open-error { color: var(--err); overflow-wrap: anywhere; white-space: pre-line; }
 .kicker { margin: 0 0 6px; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; }
@@ -157,6 +168,9 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 /* a package on its folder page */
 .pkgblock { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) 360px; margin-top: 24px; }
 .stage { position: relative; min-width: 0; }
+.cover-link { display: block; width: fit-content; max-width: 100%; margin: 0 auto; border-radius: var(--radius); text-decoration: none; }
+.cover-link:has(.none) { width: 100%; }
+.cover-link:hover { outline: 1px solid var(--accent); }
 .view { display: block; width: 100%; aspect-ratio: 16 / 10; max-height: 64vh; border: 1px solid var(--line); border-radius: var(--radius); background: var(--view); object-fit: contain; }
 /* a preview picture at its own shape and size, never stretched into the 3D view's frame */
 img.view.pic { width: auto; height: auto; max-width: 100%; aspect-ratio: auto; margin: 0 auto; }
@@ -398,6 +412,8 @@ pre.txt { margin: 0.6em 0; white-space: pre-wrap; font: var(--mono); font-size: 
 .vbody iframe { width: 100%; height: 100%; border: 0; }
 
 @media (max-width: 900px) {
+  .front-bar { flex-wrap: wrap; }
+  .front-bar #search { max-width: none; flex-basis: 100%; order: 3; margin: 0; }
   .pkgblock, .pkgcols { grid-template-columns: minmax(0, 1fr); }
   .rcard.ws { display: flex; }
   .rcard.ws .mosaic { aspect-ratio: 16 / 9; min-height: 0; height: auto; }
