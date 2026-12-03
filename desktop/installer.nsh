@@ -32,20 +32,29 @@
   !insertmacro requireClosedFile "resources\engine\node.exe"
 !macroend
 
-!macro registerTopoFile EXT PROGID DESCRIPTION ICON
+!macro registerTopoFile EXT PROGID LEGACY DESCRIPTION ICON
   WriteRegStr HKCU "${TOPO_CLASSES}\${PROGID}" "" "${DESCRIPTION}"
+  WriteRegStr HKCU "${TOPO_CLASSES}\${PROGID}" "AppUserModelID" "${APP_ID}"
   WriteRegStr HKCU "${TOPO_CLASSES}\${PROGID}\DefaultIcon" "" '${ICON}'
   WriteRegStr HKCU "${TOPO_CLASSES}\${PROGID}\shell\open\command" "" '"$appExe" "%1"'
   WriteRegNone HKCU "${TOPO_CLASSES}\${EXT}\OpenWithProgids" "${PROGID}"
 
-  # Use our handler by default on a fresh machine. Preserve existing defaults
-  # at both scopes and let Windows manage the user's Explorer choice.
+  # Replace the retired command-line handler and preserve other defaults.
   ReadRegStr $0 HKCU "${TOPO_CLASSES}\${EXT}" ""
   ReadRegStr $1 HKLM "${TOPO_CLASSES}\${EXT}" ""
-  ${If} $0 == ""
+  ${If} $0 == "${LEGACY}"
+    WriteRegStr HKCU "${TOPO_CLASSES}\${EXT}" "" "${PROGID}"
+  ${ElseIf} $0 == ""
   ${AndIf} $1 == ""
     WriteRegStr HKCU "${TOPO_CLASSES}\${EXT}" "" "${PROGID}"
   ${EndIf}
+  DeleteRegValue HKCU "${TOPO_CLASSES}\${EXT}\OpenWithProgids" "${LEGACY}"
+  DeleteRegKey HKCU "${TOPO_CLASSES}\${LEGACY}"
+!macroend
+
+!macro notifyTopoAssociations
+  # SHCNE_ASSOCCHANGED, SHCNF_IDLIST
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0) v'
 !macroend
 
 !macro unregisterTopoFile EXT PROGID
@@ -65,9 +74,12 @@
   WriteRegStr HKCU "${TOPO_DISCOVERY}" "Node" "$INSTDIR\resources\engine\node.exe"
   WriteRegStr HKCU "${TOPO_DISCOVERY}" "Cli" "$INSTDIR\resources\engine\dist\cli.js"
   WriteRegStr HKCU "${TOPO_DISCOVERY}" "Version" "${VERSION}"
-  !insertmacro registerTopoFile ".topo" "${TOPO_PACKAGE}" "TopoTopo package" '"$appExe",0'
-  !insertmacro registerTopoFile ".topows" "${TOPO_WORKSPACE}" "TopoTopo workspace" '"$INSTDIR\resources\topotopo-workspace.ico",0'
-  System::Call 'shell32::SHChangeNotify(i, i, p, p) v (0x08000000, 0, 0, 0)'
+  !insertmacro registerTopoFile ".topo" "${TOPO_PACKAGE}" "TopoTopo.Package" "TopoTopo package" '"$appExe",0'
+  !insertmacro registerTopoFile ".topows" "${TOPO_WORKSPACE}" "TopoTopo.Workspace" "TopoTopo workspace" '"$INSTDIR\resources\topotopo-workspace.ico",0'
+  DeleteRegKey HKCU "${TOPO_CLASSES}\Directory\shell\TopoTopo"
+  DeleteRegKey HKCU "${TOPO_CLASSES}\Directory\Background\shell\TopoTopo"
+  DeleteRegKey HKCU "${TOPO_CLASSES}\Applications\topotopo-open.exe"
+  !insertmacro notifyTopoAssociations
 !macroend
 
 !macro customUnInstall
@@ -88,5 +100,6 @@
       DeleteRegValue HKCU "${TOPO_DISCOVERY}" "Version"
       System::Call 'shlwapi::SHDeleteEmptyKeyW(p 0x80000001, w "${TOPO_DISCOVERY}")'
     ${EndIf}
+    !insertmacro notifyTopoAssociations
   ${EndIf}
 !macroend
