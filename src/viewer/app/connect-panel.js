@@ -43,7 +43,7 @@ export function wireConnectionPanel(host, addKey) {
   const status = host.querySelector('.agent-result');
   add.onclick = async () => {
     add.disabled = true;
-    status.textContent = 'Adding TopoTopo to Claude Code…';
+    status.textContent = 'Setting up TopoTopo for Claude Code…';
     try {
       const response = await fetch('/api/connect/claude', { method: 'POST', headers: { 'x-topotopo-connect': addKey } });
       status.textContent = (await response.json()).message ?? 'Could not reach the editor. Try again.';

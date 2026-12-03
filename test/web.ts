@@ -170,9 +170,27 @@ try {
       check(kit.url === '/p/studio/workshop-kit/edit' && (await page('/p/studio/workshop-kit', web.port)).url === '/w/studio/Props/Workshop%20Kit/'
         && !loadConfig().libraries.some((l) => l.path === workspaceSubfolder), 'a new package inside a workspace subfolder uses the workspace route');
       const first = await make('Garden Shed', documents), second = await make('Greenhouse', documents);
-      check(!fs.existsSync(path.join(documents, 'Garden Shed', 'graphs', 'main.json'))
+      const shed = path.join(documents, 'Garden Shed');
+      check(!fs.existsSync(path.join(shed, 'graphs', 'main.json'))
         && (await get('/')).body.toString().match(/href="\/connect"/g)?.length === 1,
         'new packages start empty and the home page keeps only the header link after the first one');
+      check(fs.readFileSync(path.join(shed, '.gitignore'), 'utf8').split(/\r?\n/).includes('.mcp.json'),
+        'a new package ignores its local MCP configuration');
+      const homepage = (await get('/')).body.toString();
+      const ownCard = /<a class="rcard[^>]*href="\/l\/my-packages\/"[^>]*>([\s\S]*?)<\/a>/.exec(homepage)?.[1];
+      check(ownCard?.includes('<span class="stat ok"><b>0</b> <span>flags</span>'), 'a library of new empty packages has zero flags');
+      const shedPage = await page('/p/my-packages/garden-shed', web.port);
+      check(shedPage.status === 200 && shedPage.body.includes('No graphs yet.') && !/class="bake err|class="flags"/.test(shedPage.body.toString()),
+        'a new empty package opens its package page without an error');
+      const tiles = [...(await get('/api/recent')).body.toString().matchAll(/<a class="recent-card"[^>]*>([\s\S]*?)<\/a>/g)];
+      const shedTile = tiles.find((m) => m[1].includes('>Garden Shed</span>'))?.[1];
+      const thumb = await get('/p/my-packages/garden-shed/thumb.png');
+      check(shedTile?.includes('class="mosaic icon cube"') && !shedTile.includes('<img') && thumb.status === 200
+        && thumb.headers['content-type'] === 'image/png' && thumb.body.subarray(1, 4).toString() === 'PNG'
+        && !fs.existsSync(path.join(shed, '.web', 'bake.json')), 'Recent and thumbnails use placeholders for a new empty package');
+      const checkShed = spawnSync(process.execPath, ['src/cli.ts', 'check', shed], { encoding: 'utf8' });
+      check(checkShed.status === 0 && checkShed.stdout.includes('ok: package Garden Shed (0)'),
+        `topotopo check passes a new empty package with zero outputs (${checkShed.stdout.trim().split('\n').slice(-2).join(' | ')})`);
       const elsewhere = path.join(home, 'Furniture');
       const third = await make('Bench', elsewhere);
       const registered = loadConfig().libraries;

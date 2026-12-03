@@ -1,6 +1,7 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { addLines, MCP_CONFIG, writeAtomic } from '../package.ts';
 
 const windows = process.platform === 'win32';
 
@@ -37,26 +38,37 @@ export function agentConnection(engine: { node: string; cli: string } | null, fo
   return { commandLine: `claude mcp add topotopo -- ${line.join(' ')}`, server: { command, args }, forPackage: !!folder };
 }
 
-export function addToClaude(claude: string, folder: string, server: ReturnType<typeof agentConnection>['server']) {
-  const args = ['mcp', 'add', 'topotopo', '--', server.command, ...server.args];
-  // An npm shim can call node by name while its working folder belongs to the package.
-  const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' };
-  const options = { cwd: folder, env, windowsHide: true, timeout: 15_000, maxBuffer: 128 * 1024 };
-  return new Promise<{ ok: boolean; message: string }>((resolve) => {
-    const done = (error: Error | null, stdout: string, stderr: string) => {
-      if (!error) resolve({ ok: true, message: 'TopoTopo was added to Claude Code. Start Claude Code in this package folder.' });
-      else if (/already exists/i.test(stdout + stderr)) resolve({ ok: false, message: 'A server named TopoTopo is already registered in Claude Code for this folder.' });
-      else resolve({ ok: false, message: 'Claude Code could not add TopoTopo. Run the command above to see the error.' });
-    };
-    if (windows && /\.(bat|cmd)$/i.test(claude)) {
-      // cmd expands each variable once inside quotes, with delayed expansion off. Keep paths out of shell syntax.
-      const values = [claude, ...args];
-      const refs = values.map((_, i) => `"%TOPOTOPO_CONNECT_ARG_${i}%"`);
-      const batchEnv = { ...env, ...Object.fromEntries(values.map((value, i) => [`TOPOTOPO_CONNECT_ARG_${i}`, value])) };
-      const cmd = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
-      execFile(cmd, ['/d', '/v:off', '/s', '/c', `"${refs.join(' ')}"`], { ...options, env: batchEnv, windowsVerbatimArguments: true }, done);
-    } else {
-      execFile(claude, args, options, done);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function setUpClaude(folder: string, server: ReturnType<typeof agentConnection>['server']) {
+  const file = path.join(folder, MCP_CONFIG);
+  const unreadable = { status: 400, message: "This folder's .mcp.json could not be read. Fix or remove it, then try again." };
+  let settings: unknown = {}, mode = 0o600;
+  try {
+    const existing = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (existing) {
+      if (!existing.isFile()) return unreadable;
+      settings = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      mode = existing.mode & 0o777;
     }
-  });
+  } catch { return unreadable; }
+  if (!isRecord(settings)) return unreadable;
+  const servers = Object.hasOwn(settings, 'mcpServers') ? settings.mcpServers : {};
+  if (!isRecord(servers)) return unreadable;
+
+  try {
+    // Keep machine-specific paths out of Git before writing them.
+    addLines(path.join(folder, '.gitignore'), [MCP_CONFIG]);
+    if (isDeepStrictEqual(servers.topotopo, server)) {
+      return { status: 200, message: 'TopoTopo is already set up for Claude Code in this folder.' };
+    }
+    writeAtomic(file, JSON.stringify({ ...settings, mcpServers: { ...servers, topotopo: server } }, null, 2) + '\n', mode);
+    return {
+      status: 200,
+      message: 'TopoTopo is set up for Claude Code in this package folder. Open this folder in Claude Code (in the Claude app: Code, then choose the folder; in a terminal: run claude there) and allow the topotopo server if it asks.',
+    };
+  } catch {
+    return { status: 500, message: 'Could not save Claude Code setup in this folder. Check that the folder is writable, then try again.' };
+  }
 }

@@ -47,7 +47,7 @@ import { imageFromPNGFile } from '../io/textures.ts';
 import { SIDECAR_NAMES, SIDECAR_TEXT } from '../io/sidecars.ts';
 import { outputKind } from '../io/kinds.ts';
 import { CLI_PATH } from '../host/godot.ts';
-import { addToClaude, agentConnection, commandOnPath } from '../web/connect.ts';
+import { agentConnection, setUpClaude } from '../web/connect.ts';
 import { sidecarFile } from '../host/sidecars.ts';
 // the page's guide rules, shared so the page and this server check a marker list the same way
 import { MARKER_KINDS as KINDS, MarkerError, parseMarkers as parseMarkerList, boxPoints, mm, pointBounds, quatOfRotate, rotateOf, rotateOfQuat, turnY } from './app/markers.js';
@@ -306,7 +306,7 @@ export interface Viewer {
 export async function startViewer(ws: Session, port = Number(process.env.TOPOTOPO_PORT ?? 7341), opts: ViewerOptions = {}): Promise<Viewer> {
   const instanceId = randomUUID(), reopen = process.env.TOPOTOPO_EDITOR_REOPEN || null;
   const desktopEngine = process.env.TOPOTOPO_EDITOR_SESSION === '1' ? { node: process.execPath, cli: CLI_PATH } : null;
-  let connectKey = randomUUID(), addingClaude = false;
+  let connectKey = randomUUID();
   const clients = new Set<http.ServerResponse>();
   let lastPageClosed = 0, activeRequests = 0;
   const broadcast = (ev: object) => {
@@ -339,7 +339,7 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
     const pkg = packageOf(true);
     const connect = pkg && !opts.source ? {
       ...agentConnection(desktopEngine, pkg.dir),
-      addKey: commandOnPath('claude') ? connectKey : null,
+      addKey: connectKey,
     } : null;
     return { package: pkg, folder: ws.dir, file: opts.source?.label ?? null, builtin, unread: [...ws.unread, ...(opts.source?.unread ? [opts.source.unread] : [])], connect, instanceId, reopen };
   };
@@ -705,14 +705,8 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
         }
         const pkg = packageOf();
         if (!pkg || opts.source) return json(404, { message: 'Open a package to add TopoTopo to Claude Code.' });
-        const claude = commandOnPath('claude');
-        if (!claude) return json(404, { message: 'Claude Code could not be found.' });
-        if (addingClaude) return json(409, { message: 'TopoTopo is already being added to Claude Code.' });
-        addingClaude = true;
-        try {
-          const result = await addToClaude(claude, pkg.dir, agentConnection(desktopEngine, pkg.dir).server);
-          return json(result.ok ? 200 : 409, result);
-        } finally { addingClaude = false; }
+        const { status, message } = setUpClaude(pkg.dir, agentConnection(desktopEngine, pkg.dir).server);
+        return json(status, { ok: status === 200, message });
       }
       if (u.pathname === '/api/graphs') {
         const out = [...ws.graphs].map(([name, g]) => {

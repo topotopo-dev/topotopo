@@ -240,7 +240,7 @@ thread.
 
 ### Connect to Claude Code
 
-Open a package in TopoTopo and choose **Build with an AI agent**. If Claude Code is on your PATH, click **Add to Claude Code**.
+Open a package in TopoTopo and choose **Build with an AI agent**. **Add to Claude Code** writes the package folder's `.mcp.json`.
 You can also copy the command and run it in the package folder. The Windows desktop app fills in the paths to its bundled engine.
 Start Claude Code in that folder, then ask it what to build. The package editor shows its changes live.
 

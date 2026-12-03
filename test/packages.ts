@@ -268,6 +268,7 @@ writePackage(ROCKS, { name: 'nordic/rocks' }, {
   'inputs/rock.obj': triangle(2), 'inputs/moss.png': grey(90),
   // not part of a version
   'exports/old.glb': 'x', 'attachments/concept.png': grey(10), '.web/thumb.png': grey(20), 'notes.txt': 'notes', 'scripts/build.py': 'print(1)',
+  '.mcp.json': '{"mcpServers":{"topotopo":{"command":"local-engine","args":["mcp"]}}}',
 });
 
 // studio/trees: an asset, a graph_ref graph, an input, a package of its own (nordic/rocks), a viewer-only output
@@ -343,6 +344,7 @@ section('publishing: the first version, what it holds, its hash');
   const v = path.join(ROCKS, 'versions', '1.0');
   const files = listing(v);
   check(files.join() === 'graphs/main.json,inputs/moss.png,inputs/rock.obj,rocks.topo,version.json', `a version holds rocks.topo, graphs/, assets/, inputs/ and version.json (${files})`);
+  check(!files.includes('.mcp.json'), 'publishing leaves the working folder’s MCP configuration out');
   check(!files.some((f) => /exports|attachments|\.web|notes|scripts/.test(f)), 'and leaves exports/, attachments/, .web/, scripts and other files out');
   const pj = readJSON(path.join(v, 'rocks.topo'));
   check(pj.name === 'nordic/rocks' && !('libraries' in pj) && !('id' in pj), 'its rocks.topo is the package\'s');
@@ -711,8 +713,11 @@ section('outputs of the same package: by full name, the same version, no entry i
 // ------------------------------------------------------------------ first use, use, copies and the lock
 section('first use in a package: studio/trees uses nordic/rocks');
 {
+  const misplaced = path.join(ROCKS, 'versions', '1.0', '.mcp.json');
+  fs.copyFileSync(path.join(ROCKS, '.mcp.json'), misplaced);
   const o = await open(TREES);
   const notes = o.pk.addFor(treesMain);
+  fs.unlinkSync(misplaced);
   check(notes.length === 1 && /^added nordic\/rocks 1\.0 to package trees from library "lib": packages\/nordic\/rocks\/1\.0$/.test(notes[0]), `the graph names it: added on first use from another registered library (${notes})`);
   check(JSON.stringify(readManifest(TREES).uses) === '{"nordic/rocks":"1.0"}', 'the manifest\'s "uses" names the version');
   const lock = readLock(TREES);
@@ -720,6 +725,7 @@ section('first use in a package: studio/trees uses nordic/rocks');
     'the lock: the copy\'s hash, the registered library it came from, its own uses');
   check(shown(path.join(TREES, 'packages')).join() === 'lock.json,nordic/rocks/1.0/graphs/main.json,nordic/rocks/1.0/inputs/moss.png,nordic/rocks/1.0/inputs/rock.obj,nordic/rocks/1.0/rocks.topo,nordic/rocks/1.0/version.json',
     'the copy holds the version');
+  check(!fs.existsSync(path.join(TREES, 'packages', 'nordic', 'rocks', '1.0', '.mcp.json')), 'a library copy leaves MCP configuration out even if it is in the source version');
   check(o.pk.addFor(treesMain).length === 0, 'a package in uses is not added again');
   const r = await o.engine.cook(treesMain);
   check(r.ok && size(r, 0) === 2, `the package's graph cooks with the copy: ${errorOf(r)}`);
@@ -1218,8 +1224,8 @@ section('the CLI: init, libraries, use, remove, packages, publish, search');
   check(!('libraries' in pj) && pj.graph === 'main' && !('bake' in pj) && !('links' in pj) && readJSON(path.join(CLI, 'graphs', 'main.json')).output === 'box',
     `init writes no "libraries" and a starter graphs/main.json, so the graph it shows is there, and no web app fields (${JSON.stringify(pj)})`);
   check(/outside a workspace it finds packages in every registered library/.test(init.out), `init says where the package finds packages: ${init.out.split('\n')[1]}`);
-  check(fs.readFileSync(path.join(CLI, '.gitattributes'), 'utf8') === 'versions/** -text\npackages/** -text\n' && /\npackages\/\.cache\.json\npackages\/\.lock\n$/.test(fs.readFileSync(path.join(CLI, '.gitignore'), 'utf8')),
-    'init keeps versions/ and packages/ byte for byte (.gitattributes), and leaves the hash cache and the lock out (.gitignore)');
+  check(fs.readFileSync(path.join(CLI, '.gitattributes'), 'utf8') === 'versions/** -text\npackages/** -text\n' && /\npackages\/\.cache\.json\npackages\/\.lock\n\.mcp\.json\n$/.test(fs.readFileSync(path.join(CLI, '.gitignore'), 'utf8')),
+    'init keeps versions/ and packages/ byte for byte and ignores the hash cache, lock and local MCP configuration');
   check(fs.readFileSync(path.join(CLI, '.gitignore'), 'utf8').split(/\r?\n/).includes('exports/'),
     'init ignores the new package\'s exports/ folder');
   const PLAIN = path.join(dirs.repo, 'plainproj');

@@ -1110,32 +1110,36 @@ section('connecting Claude Code from a package');
   const ws = new Session(dir, e);
   ws.load();
   const oldPath = process.env.PATH, oldSession = process.env.TOPOTOPO_EDITOR_SESSION;
-  const oldSearch = process.env.NoDefaultCurrentDirectoryInExePath;
   const windows = process.platform === 'win32';
-  const record = path.join(dir, 'claude-args.json');
+  const config = path.join(dir, '.mcp.json'), ignore = path.join(dir, '.gitignore');
+  const marker = path.join(dir, 'claude-ran.txt');
   const writeCommand = (name: string, command: string) =>
     fs.writeFileSync(path.join(bin, name + (windows ? '.cmd' : '')), command, { mode: 0o755 });
   let browser = await startViewer(ws, 0);
   const info = async () => (await (await fetch(browser.url + 'api/package')).json() as any).connect;
-  const add = (origin: string | null, key: string, method = 'POST') => fetch(browser.url + 'api/connect/claude', {
-    method, headers: { ...(origin ? { origin } : {}), 'x-topotopo-connect': key },
+  const add = (origin: string | null, key?: string, method = 'POST', body?: string) => fetch(browser.url + 'api/connect/claude', {
+    method, headers: { ...(origin ? { origin } : {}), ...(key ? { 'x-topotopo-connect': key } : {}) }, body,
   });
+  const readConfig = () => fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) : null;
   try {
     process.env.PATH = bin;
-    delete process.env.NoDefaultCurrentDirectoryInExePath;
     delete process.env.TOPOTOPO_EDITOR_SESSION;
     browser.close();
     browser = await startViewer(ws, 0);
+    const origin = new URL(browser.url).origin;
     const fallback = await info();
-    check(!fallback.addKey && !connectionPanel(fallback).includes('Add to Claude Code'),
-      'without claude on PATH, the panel omits Add to Claude Code');
-
-    fs.writeFileSync(path.join(bin, 'record.cjs'), `require('node:fs').writeFileSync('claude-args.json', JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));\n`);
-    writeCommand('claude', windows ? `@echo off\r\n"${process.execPath}" "%~dp0record.cjs" %*\r\n`
-      : `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'record.cjs')}" "$@"\n`);
-    const readRecord = () => fs.existsSync(record) ? JSON.parse(fs.readFileSync(record, 'utf8')) : null;
+    check(fallback.addKey && connectionPanel(fallback).includes('Add to Claude Code'),
+      'without claude on PATH, the panel still offers Add to Claude Code');
+    check((await add('https://other.invalid', fallback.addKey)).status === 403
+      && (await add(null, fallback.addKey)).status === 403 && (await add(origin)).status === 403
+      && (await add(origin, 'invalid')).status === 403 && (await add(origin, fallback.addKey, 'GET')).status === 405
+      && !fs.existsSync(config) && !fs.existsSync(ignore), 'cross-origin, unguarded and GET requests cannot write either file');
+    fs.writeFileSync(ignore, '# My existing rules\nexports/');
     for (const launch of [['npx', '-y', 'topotopo'], ['topotopo']]) {
-      if (launch[0] === 'topotopo') writeCommand('topotopo', windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+      if (launch[0] === 'topotopo') {
+        writeCommand('topotopo', windows ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n');
+        writeCommand('claude', windows ? '@echo off\r\necho ran>claude-ran.txt\r\n' : '#!/bin/sh\necho ran >claude-ran.txt\n');
+      }
       const current = await info();
       const prefix = windows ? ['cmd', '/c', ...launch] : launch;
       const [command, ...args] = [...prefix, 'mcp', '--package', dir];
@@ -1145,12 +1149,14 @@ section('connecting Claude Code from a package');
       const json = JSON.parse(block!.replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
       check(JSON.stringify(json.mcpServers.topotopo) === JSON.stringify({ command, args }),
         `${launch[0]} has the same launcher and arguments in the MCP JSON block`);
-      const result = await add(new URL(browser.url).origin, current.addKey);
-      const ran = readRecord();
-      check(result.ok && ran?.cwd === dir && JSON.stringify(ran.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', command, ...args]),
-        `Add passes the same ${launch[0]} launcher and arguments to Claude Code`);
-      fs.rmSync(record, { force: true });
+      const result = await add(origin, current.addKey, 'POST', '{"command":"ignored"}');
+      check(result.ok && JSON.stringify(readConfig()?.mcpServers.topotopo) === JSON.stringify({ command, args })
+        && (await result.json() as any).message === "TopoTopo is set up for Claude Code in this package folder. Open this folder in Claude Code (in the Claude app: Code, then choose the folder; in a terminal: run claude there) and allow the topotopo server if it asks.",
+        `Add writes the ${launch[0]} command and arguments from the panel to the package’s .mcp.json`);
     }
+    check(!fs.existsSync(marker), 'Add does not start claude even when a command is on PATH');
+    check(fs.readFileSync(ignore, 'utf8') === '# My existing rules\nexports/\n.mcp.json\n',
+      'Add preserves .gitignore and adds one .mcp.json line across repeated writes');
 
     process.env.TOPOTOPO_EDITOR_SESSION = '1';
     browser.close();
@@ -1160,33 +1166,29 @@ section('connecting Claude Code from a package');
     check(desktop.commandLine === `claude mcp add topotopo -- "${process.execPath}" "${CLI_PATH}" mcp --package "${dir}"`
       && desktop.server.command === process.execPath && JSON.stringify(desktop.server.args) === JSON.stringify(engineArgs)
       && connectionPanel(desktop).includes('Add to Claude Code'), 'the desktop editor quotes both bundled engine paths and the package folder');
-    const origin = new URL(browser.url).origin;
-    check((await add('https://other.invalid', desktop.addKey)).status === 403
-      && (await add(null, desktop.addKey)).status === 403 && (await add(origin, 'invalid')).status === 403
-      && (await add(origin, desktop.addKey, 'GET')).status === 405
-      && !fs.existsSync(record), 'the Add endpoint rejects cross-origin, unguarded and GET requests without running Claude Code');
-    const result = await add(origin, desktop.addKey);
-    const ran = readRecord();
-    check(result.ok && /TopoTopo was added/.test((await result.json() as any).message)
-      && ran?.cwd === dir && JSON.stringify(ran.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', process.execPath, ...engineArgs]),
-      'Add runs the stand-in from the package folder with the same arguments and reports the result');
-    if (windows) {
-      fs.rmSync(record, { force: true });
-      const marker = path.join(dir, 'package-node.txt');
-      fs.copyFileSync(process.execPath, path.join(bin, 'node.exe'));
-      writeCommand('claude', '@echo off\r\nnode "%~dp0record.cjs" %*\r\n');
-      fs.writeFileSync(path.join(dir, 'node.cmd'), '@echo off\r\necho package node>package-node.txt\r\n');
-      const shim = await add(origin, desktop.addKey);
-      const shimRun = readRecord();
-      check(shim.ok && !fs.existsSync(marker) && shimRun?.cwd === dir
-        && JSON.stringify(shimRun.args) === JSON.stringify(['mcp', 'add', 'topotopo', '--', process.execPath, ...engineArgs]),
-        'the npm-style Claude shim finds node on PATH and skips a package-local node.cmd');
+    const desktopOrigin = new URL(browser.url).origin;
+    const other = { notes: { enabled: true }, mcpServers: { other: { url: 'https://other.invalid' }, topotopo: { command: 'old' } } };
+    fs.writeFileSync(config, JSON.stringify(other));
+    const merged = await add(desktopOrigin, desktop.addKey);
+    check(merged.ok && JSON.stringify(readConfig()) === JSON.stringify({ ...other, mcpServers: { ...other.mcpServers, topotopo: desktop.server } }),
+      'Add replaces topotopo and preserves the other servers and keys');
+
+    const already = JSON.stringify({ mcpServers: { topotopo: { args: engineArgs, command: process.execPath } } }, null, 4);
+    fs.writeFileSync(config, already);
+    const repeat = await add(desktopOrigin, desktop.addKey);
+    check(repeat.ok && (await repeat.json() as any).message === 'TopoTopo is already set up for Claude Code in this folder.'
+      && fs.readFileSync(config, 'utf8') === already, 'Add reports an identical entry and leaves its formatting alone');
+
+    for (const bad of ['{', '[]', '{"mcpServers":null}', '{"mcpServers":[]}']) {
+      fs.writeFileSync(config, bad);
+      const result = await add(desktopOrigin, desktop.addKey);
+      check(!result.ok && (await result.json() as any).message === "This folder's .mcp.json could not be read. Fix or remove it, then try again."
+        && fs.readFileSync(config, 'utf8') === bad, `Add refuses ${bad} and leaves .mcp.json as it is`);
     }
   } finally {
     browser.close();
     if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
     if (oldSession === undefined) delete process.env.TOPOTOPO_EDITOR_SESSION; else process.env.TOPOTOPO_EDITOR_SESSION = oldSession;
-    if (oldSearch === undefined) delete process.env.NoDefaultCurrentDirectoryInExePath; else process.env.NoDefaultCurrentDirectoryInExePath = oldSearch;
   }
 }
 

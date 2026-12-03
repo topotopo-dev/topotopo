@@ -305,9 +305,9 @@ export function writeManifest(dir: string, m: PackageManifest, id?: string) {
 }
 
 /** Written as a dot-file next to the target and renamed, so readers never see half a file. */
-export function writeAtomic(file: string, data: string | Uint8Array) {
+export function writeAtomic(file: string, data: string | Uint8Array, mode?: number) {
   const part = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}-${Date.now().toString(36)}.part`);
-  try { fs.writeFileSync(part, data); renameInto(part, file); } catch (e) { fs.rmSync(part, { force: true }); throw e; }
+  try { fs.writeFileSync(part, data, { mode }); renameInto(part, file); } catch (e) { fs.rmSync(part, { force: true }); throw e; }
 }
 
 /**
@@ -324,11 +324,13 @@ export function packageDirOf(start: string): string | null {
   }
 }
 
+export const MCP_CONFIG = '.mcp.json';
+
 /**
  * What a package's .gitignore holds: files derived from it (previews, caches, the hashes of its copies' files) and the
- * lock its package commands hold while they write.
+ * lock its package commands hold while they write, along with this machine's Claude Code setup.
  */
-const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock'];
+const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock', MCP_CONFIG];
 /**
  * What a package's .gitattributes holds: its published versions and its package copies are kept byte for byte, their
  * line ends never changed by a checkout (their hashes read text with LF line ends anyway, src/packages/registry.ts).
@@ -336,13 +338,14 @@ const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock'];
 const ATTRIBUTES = ['versions/** -text', 'packages/** -text'];
 
 /** Add to a text file the lines it does not hold yet, at its end (a new file holds just them). */
-function addLines(file: string, lines: string[]) {
+export function addLines(file: string, lines: string[]) {
   let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
+  try { text = fs.readFileSync(file, 'utf8'); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
   const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
   const missing = lines.filter((l) => !have.has(l));
   if (!missing.length) return;
-  fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+  writeAtomic(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }
 
 /** A package's .gitignore and .gitattributes, made or completed. */
