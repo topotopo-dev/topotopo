@@ -109,15 +109,23 @@ interface BakeRequest { stage: string; ticket: number }
 /** Each queue advertises its request in its own staging directory. Zero means the ticket is still being chosen. */
 function bakeRequests(out: string): BakeRequest[] {
   const requests: BakeRequest[] = [];
+  const oldest = Date.now() - BAKE_TIMEOUT_MS;
   for (const name of fs.readdirSync(out)) {
     const owner = /^\.preview-([1-9][0-9]*)-[a-zA-Z0-9]+(\.retired)?$/.exec(name);
     if (!owner) continue;
     const stage = path.join(out, name);
     if (owner[2] || !processAlive(Number(owner[1]))) { deleteStage(stage); continue; }
-    try { requests.push({ stage, ticket: Number(fs.readFileSync(path.join(stage, '.ticket'), 'utf8')) }); }
-    catch (e: any) {
+    const ticketFile = path.join(stage, '.ticket');
+    try {
+      // The OS may have reused the PID of a queue that left its stage behind.
+      if (fs.statSync(ticketFile).mtimeMs < oldest) { deleteStage(stage); continue; }
+      requests.push({ stage, ticket: Number(fs.readFileSync(ticketFile, 'utf8')) });
+    } catch (e: any) {
       if (e?.code !== 'ENOENT') throw e;
-      if (fs.existsSync(stage)) requests.push({ stage, ticket: 0 });
+      const stat = fs.statSync(stage, { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (stat.mtimeMs < oldest) deleteStage(stage);
+      else requests.push({ stage, ticket: 0 });
     }
   }
   return requests;
@@ -267,7 +275,7 @@ export class BakeQueue {
     this.dropWaiting();
     for (const t0 = Date.now(); this.running && Date.now() - t0 < limitMs; ) await new Promise((r) => setTimeout(r, 50));
     this.killChild();
-    if (this.opts.session) await this.idle();
+    await this.idle();
   }
 
   close(hard = false) {
@@ -302,13 +310,20 @@ export class BakeQueue {
       this.request = { item, ...requestBake(out) };
     }
     const { stage, ticket } = this.request;
+    const requests = bakeRequests(out);
+    // A long wait can expire our ticket too. Rejoin before trying to start a child.
+    const expired = !requests.some((r) => r.stage === stage);
+    if (expired) this.cancelRequest();
     // An earlier ticket, or a queue still choosing its ticket, may be about to enter. A name breaks a ticket tie.
-    if (bakeRequests(out).some((r) => r.stage !== stage && (!r.ticket || r.ticket < ticket || (r.ticket === ticket && r.stage < stage)))) {
+    if (expired || requests.some((r) => r.stage !== stage && (!r.ticket || r.ticket < ticket || (r.ticket === ticket && r.stage < stage)))) {
       clearTimeout(this.retry);
       this.retry = setTimeout(() => this.next(), 100);
       return;
     }
     clearTimeout(this.retry);
+    // Give the child the full bake time from when it starts.
+    const now = new Date();
+    fs.utimesSync(path.join(stage, '.ticket'), now, now);
     this.request = undefined;
     return stage;
   }

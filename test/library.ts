@@ -15,7 +15,7 @@ import { forgetScans, scanTree } from '../src/scan.ts';
 import { LIBRARY_FILE, librariesFor, libraryName, locate } from '../src/package.ts';
 import { initWorkspace, parseWorkspace, readWorkspace, workspaceText } from '../src/workspace.ts';
 import { commands } from '../src/packages/commands.ts';
-import { bakePackage, BakeQueue } from '../src/web/bake.ts';
+import { BAKE_TIMEOUT_MS, bakePackage, BakeQueue } from '../src/web/bake.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-library-'));
 process.env.TOPOTOPO_CONFIG = path.join(tmp, 'cfg', 'config.json');
@@ -308,6 +308,27 @@ section('bakes of one package across web sessions');
   await desktop.idle();
   check(desktop.state(p.dir) === 'done' && !fs.existsSync(deadStage) && readBakeState(p.dir)?.ok,
     'the next queue clears the request from a crashed process and publishes');
+
+  const staleStage = path.join(out, `.preview-${process.ppid}-reused`);
+  const ticket = path.join(staleStage, '.ticket');
+  fs.mkdirSync(staleStage);
+  fs.writeFileSync(ticket, '1');
+  const old = new Date(Date.now() - BAKE_TIMEOUT_MS - 1000);
+  fs.utimesSync(ticket, old, old);
+  const fresh = new BakeQueue();
+  fresh.add(p.dir);
+  check(fresh.state(p.dir) === 'baking' && !fs.existsSync(staleStage),
+    'an expired ticket with a live foreign PID cannot hold up the next bake');
+  if (fresh.state(p.dir) === 'waiting') fs.rmSync(staleStage, { recursive: true });
+  await fresh.idle();
+  check(fresh.state(p.dir) === 'done', 'the new bake publishes after an expired ticket');
+
+  const stopping = new BakeQueue();
+  stopping.add(p.dir);
+  await stopping.stop(0);
+  check(!fs.readdirSync(out).some((name) => name.startsWith('.preview-')),
+    'stopping a terminal queue waits for its child and removes the stage');
+  await stopping.idle();
 }
 
 section('the scan: what it skips, what it enters, how deep');
