@@ -2136,8 +2136,18 @@ export class PackageUses implements SessionPackages {
 
   /** A published version where its library holds it, read there apart from the package's copies (nothing is copied). */
   private readApart(place: Place): Loaded | PackageIssue {
+    return this.packageIn(this.apartContext(place), place.info.package);
+  }
+
+  /** Resolve the outputs of a version in its published folder, using the copies it published with. */
+  versionResolver(dir: string): PackageResolver {
+    const info = readVersionInfo(dir);
+    return this.resolverOf(this.apartContext({ dir, info, library: '', place: '' }));
+  }
+
+  private apartContext(place: Place): Context {
     const pkg = place.info.package, v = place.info.version;
-    return this.packageIn({ label: `${pkg} ${v}`, uses: { [pkg]: v }, packages: '', lock: { packages: {} }, follows: false, library: new Map([[`${pkg}@${v}`, place]]) }, pkg);
+    return { label: `${pkg} ${v}`, uses: { [pkg]: v }, packages: '', lock: { packages: {} }, follows: false, library: new Map([[`${pkg}@${v}`, place]]) };
   }
 
   /**

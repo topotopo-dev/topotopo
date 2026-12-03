@@ -125,6 +125,8 @@ export function packageBaseDir(dir: string): string {
 export interface NodeHostOptions {
   /** the graph's (or the session's) folder: relative paths resolve against its package folder (packageBaseDir) */
   baseDir?: string;
+  /** Put Blender conversions here when cooking from a read-only package. */
+  conversionCache?: string;
   /**
    * Worker threads for Host.pool. Default: TOPOTOPO_WORKERS (availableParallelism() - 1 when unset), shared by every
    * host of the process; a number gives this host its own pool (0 = none).
@@ -313,7 +315,7 @@ export function createNodeHost(opts: NodeHostOptions = {}): NodeHost {
       const stamp = this.fileStamp(absolute);
       if (stamp === 'missing') throw new Error(`cannot read "${absolute}": file is missing`);
       const key = createHash('sha256').update(JSON.stringify([absolute, stamp])).digest('hex');
-      const cacheDir = path.resolve(baseDir, '.cache', 'blend');
+      const cacheDir = opts.conversionCache ?? path.resolve(baseDir, '.cache', 'blend');
       const cached = path.join(cacheDir, `${key}.glb`);
       // In-flight conversions of the same source share a process, including concurrent file nodes.
       let job = conversions.get(key);

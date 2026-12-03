@@ -28,13 +28,14 @@ import type { WebConfig } from '../src/config.ts';
 import { startWeb, runningWeb } from '../src/web/server.ts';
 import type { WebServer } from '../src/web/server.ts';
 import type { BakeState } from '../src/web/library.ts';
-import { builtinLibrary, workingHash } from '../src/packages/registry.ts';
+import { builtinLibrary, versionHash, workingHash } from '../src/packages/registry.ts';
 import { esc, frontPage, previewRowWords, previewSummary, runningWords } from '../src/web/pages.ts';
 import type { PreviewItem, PreviewsData } from '../src/web/pages.ts';
 import { folderPage } from '../src/web/folder-page.ts';
 import { markdownLinks, renderMarkdown } from '../src/web/markdown.ts';
 import { exportSources, exportStale, imageSize, linkText, listFolder, PathError, resolveIn, resolveLink, videoPlayer, walkTree } from '../src/web/folders.ts';
 import { canonicalJSON } from '../src/io/source.ts';
+import { importGeometryAsync } from '../src/io/import.ts';
 import { sha256Hex } from '../src/core/sha256.ts';
 import { CACHE_MAX_BYTES } from '../src/host/cook.ts';
 import { NODE_CACHE_MAX_BYTES } from '../src/host/diskcache.ts';
@@ -46,6 +47,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-web-'));
 // a config of its own: the libraries registered on this machine play no part
 process.env.TOPOTOPO_CONFIG = path.join(tmp, 'config.json');
 process.env.TOPOTOPO_PORT = '0';
+process.env.TOPOTOPO_WEB_PORT = '0';
 delete process.env.TOPOTOPO_LIBRARIES;
 fs.writeFileSync(process.env.TOPOTOPO_CONFIG, JSON.stringify({ libraries: [{ name: 'game', path: path.join(tmp, 'lib') }] }));
 let failures = 0, passes = 0;
@@ -75,8 +77,8 @@ const g = await startWeb({ config: cfg, port: 0, auditWait: 60_000 });
 const bakeDetails = (state: BakeState | null) => `queue size ${g.queue.size}, ${state?.error ?? (state ? 'no bake error' : 'no bake.json yet')}`;
 let f: WebServer | null = null;
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: Buffer };
-const reqAt = (port: number, p: string, o: { method?: string; headers?: Record<string, string> } = {}) => new Promise<Res>((resolve, reject) => {
-  const r = http.request({ host: '127.0.0.1', port, path: p, method: o.method ?? 'GET', headers: o.headers }, (res) => {
+const reqAt = (port: number, p: string, o: { method?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}) => new Promise<Res>((resolve, reject) => {
+  const r = http.request({ host: '127.0.0.1', port, path: p, method: o.method ?? 'GET', headers: o.headers, signal: o.signal }, (res) => {
     const chunks: Buffer[] = [];
     res.on('data', (c) => chunks.push(c));
     res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
@@ -97,6 +99,110 @@ const page = async (p: string, port = g.port): Promise<Res & { url: string }> =>
 };
 
 try {
+  section('3D views of published outputs');
+  {
+    const home = path.join(tmp, 'output-view-home'), config = path.join(home, 'config.json'), cache = path.join(tmp, 'output-view-cache');
+    const library = { name: 'models', path: path.join(tmp, 'output-view-library') };
+    const pkg = createPackage(library, 'samples', { graph: BOX });
+    const manifest = { name: 'models/samples', title: 'Samples' };
+    write(path.join(pkg.dir, 'samples.topo'), manifest);
+    const box = { graph: 'main', node: 'b', label: 'Box', kind: 'mesh', tags: [], sliders: {}, inputs: [] };
+    const points = { ...box, node: 'p', label: 'Grid of points', kind: 'points' };
+    const terrain = { ...box, node: 't', label: 'Terrain', kind: 'terrain' };
+    const broken = { ...box, graph: 'broken', node: 'x', label: 'Broken' };
+    for (const [version, width] of [['1.0', 2], ['1.1', 4]] as const) {
+      const snapshot = path.join(pkg.dir, 'versions', version);
+      write(path.join(snapshot, 'samples.topo'), manifest);
+      write(path.join(snapshot, 'graphs', 'main.json'), {
+        params: { width: { type: 'float', default: width } }, vars: { width },
+        nodes: {
+          b: { type: 'box', params: { size: ['=width', 1, 1] } },
+          p: { type: 'point_grid' }, t: { type: 'heightfield', params: { size: [4, 4], resolution: 1 } },
+        },
+        output: 'b',
+        outputs: { box: { node: 'b', label: 'Box' }, points: { node: 'p', label: 'Grid of points' }, terrain: { node: 't', label: 'Terrain' } },
+      });
+      write(path.join(snapshot, 'graphs', 'broken.json'), {
+        nodes: { x: { type: 'file', params: { path: 'inputs/missing.glb' } } }, output: 'x', outputs: { broken: { node: 'x' } },
+      });
+      write(path.join(snapshot, 'version.json'), {
+        package: manifest.name, version, note: 'Sample models', published: '2026-10-01', hash: versionHash(snapshot),
+        default: box, outputs: { box, points, terrain, broken },
+      });
+    }
+    write(config, { libraries: [library] });
+    const listing = (root: string) => fs.readdirSync(root, { recursive: true, withFileTypes: true })
+      .map((e) => {
+        const file = path.join(e.parentPath, e.name), rel = path.relative(root, file);
+        return e.isFile() ? `${rel} ${fs.statSync(file).mtimeMs} ${sha256Hex(fs.readFileSync(file))}` : rel;
+      }).sort();
+    const before = listing(BUILTIN_LIBRARY.path), libraryBefore = listing(library.path);
+    const preload = path.join(home, 'watch-bakes.mjs'), log = path.join(home, 'bakes.log');
+    write(preload, `import fs from 'node:fs';
+import path from 'node:path';
+if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]) {
+  fs.appendFileSync(${JSON.stringify(log)}, process.argv[3] + '\\n');
+}`);
+    const app = spawn(process.execPath, ['src/cli.ts', 'web', '--port', '0', '--no-bake', '--json'], {
+      env: {
+        ...process.env, TOPOTOPO_HOME: home, TOPOTOPO_CONFIG: config, TOPOTOPO_CACHE: cache,
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`.trim(),
+      },
+    });
+    let stdout = '', stderr = '', exited = false;
+    app.stdout.setEncoding('utf8').on('data', (s) => { stdout += s; });
+    app.stderr.setEncoding('utf8').on('data', (s) => { stderr += s; });
+    app.once('close', () => { exited = true; });
+    try {
+      await until(() => stdout.includes('\n') || exited, 15_000);
+      if (!stdout.includes('\n')) throw new Error(`the output view web app did not start: ${stderr}`);
+      const port = Number(new URL(JSON.parse(stdout.split('\n')[0]).url).port);
+      const arch = '/p/topotopo/architecture/output/arch';
+      const markup = (await page('/p/topotopo/architecture', port)).body.toString();
+      check(new RegExp(`href="${arch}"[^>]*><img [^>]+/thumbs/arch[.]png"`).test(markup)
+        && markup.includes(`href="${arch}">Arch</a>`), 'the built-in package links both the Arch thumbnail and its name');
+      const view = await reqAt(port, arch), html = view.body.toString();
+      check(view.status === 200 && html.includes('<h1>Arch</h1>') && html.includes('href="/l/topotopo/architecture/"')
+        && html.includes('/thumbs/arch.png') && html.includes('Preparing the 3D view…'), 'the Arch page names the output, links back, and shows its thumbnail while loading');
+      const getModel = async (route: string) => {
+        let result: Res;
+        const signal = AbortSignal.timeout(25_000);
+        await until(async () => (result = await reqAt(port, `${route}/model.glb`, { signal })).status !== 202, 25_000);
+        return result!;
+      };
+      const cooks = (type: string) => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter((s) => s === type).length : 0;
+      const [a, b] = await Promise.all([getModel(arch), getModel(arch)]);
+      check([a, b].every((r) => r.status === 200 && r.headers['content-type'] === 'model/gltf-binary' && r.body.subarray(0, 4).toString() === 'glTF'),
+        `both requests get an Arch GLB (HTTP ${a.status}, ${b.status})`);
+      const archType = 'topotopo/architecture/arch';
+      check(cooks(archType) === 1 && a.body.equals(b.body), `two parallel first requests share one child cook (saw ${cooks(archType)})`);
+      const again = await getModel(arch);
+      check(again.status === 200 && again.body.equals(a.body) && cooks(archType) === 1
+        && fs.readdirSync(cache, { recursive: true }).some((file) => file.endsWith('.glb')), 'a later request reuses the GLB in the isolated cook cache');
+      const samples = '/p/models/samples/output';
+      const own = (await page('/p/models/samples', port)).body.toString();
+      check(own.includes(`href="${samples}/box">Box</a>`) && own.includes('Grid of points') && !own.includes(`href="${samples}/points"`),
+        'a library package links its mesh output and leaves its points output unlinked');
+      const unsupported = await reqAt(port, `${samples}/points`);
+      check(unsupported.status === 200 && unsupported.body.toString().includes('This kind of output cannot be shown in 3D.')
+        && cooks('models/samples/points') === 0, 'a direct visit to a points output explains why it cannot be shown');
+      const model = await getModel(`${samples}/box`);
+      const bounds = model.status === 200 ? (await importGeometryAsync(model.body, 'glb')).bbox() : undefined;
+      check(bounds && bounds.max[0] - bounds.min[0] === 4, 'a library package serves its newest published model with its default parameter');
+      const ground = await getModel(`${samples}/terrain`);
+      check(own.includes(`href="${samples}/terrain">Terrain</a>`) && ground.status === 200
+        && ground.body.subarray(0, 4).toString() === 'glTF', 'a published terrain is linked and exported as a preview mesh');
+      const failed = await getModel(`${samples}/broken`);
+      check(failed.status === 500 && failed.body.toString() === 'This output could not be cooked for the 3D view.',
+        'a model that fails to cook returns a plain explanation');
+      check(JSON.stringify(listing(BUILTIN_LIBRARY.path)) === JSON.stringify(before)
+        && JSON.stringify(listing(library.path)) === JSON.stringify(libraryBefore), 'viewing outputs leaves both library trees untouched');
+    } finally {
+      app.stdin.end();
+      if (!await until(() => exited, 10_000)) app.kill();
+    }
+  }
+
   section('a private web session follows its parent');
   {
     const home = path.join(tmp, 'session-home'), config = path.join(home, 'config.json'), lock = path.join(home, 'web.lock');
@@ -891,7 +997,7 @@ if (process.argv[2] === 'edit') {
       && pg.indexOf('id="v-1.1"') < pg.indexOf('id="v-1.0"') && /id="v-1\.0"[\s\S]*?<ul class="vouts"><li><code>studio\/trees\/pine<\/code>/.test(pg),
       'its versions, newest first, with their dates and notes (escaped); each opens to the outputs it published');
     check(/<h2>Used by <span class="count">1<\/span><\/h2><table class="vars uses"><tbody><tr><th><a href="\/l\/game\/levels\/forest\/">Forest<\/a><\/th><td>1\.0<\/td>/.test(pg), 'a package\'s page lists the packages that use it, linked to their folder pages');
-    check(/<code>studio\/trees\/pine<\/code><br><code>studio\/trees<\/code> <span class="dim">\(the default\)<\/span><\/th><td>Pine<span class="tags"><span class="kind"[^>]*>mesh<\/span><span class="tag">conifer<\/span><span class="tag">low-poly<\/span><\/span><\/td><td class="dim">node &quot;tree&quot; of graph &quot;main&quot; · params height · input ground<\/td>/.test(pg),
+    check(/<code>studio\/trees\/pine<\/code><br><code>studio\/trees<\/code> <span class="dim">\(the default\)<\/span><\/th><td><a href="\/p\/game\/trees\/output\/pine">Pine<\/a><span class="tags"><span class="kind"[^>]*>mesh<\/span><span class="tag">conifer<\/span><span class="tag">low-poly<\/span><\/span><\/td><td class="dim">node &quot;tree&quot; of graph &quot;main&quot; · params height · input ground<\/td>/.test(pg),
       'the outputs it publishes, by the node type a graph names them with: their kinds, tags, params and inputs, the default output');
     const user = (await page('/p/game/forest')).body.toString();
     check(/<h2>Packages it uses <span class="count">1<\/span><\/h2>/.test(user) && /<th><a href="\/l\/game\/nature\/trees\/">studio\/trees<\/a><\/th><td>1\.0<\/td><td class="unotes"><span class="urow"><span class="newer">1\.1 is out<\/span><span class="udate">2026-10-20<\/span><span class="unote" title="first trees">first trees<\/span><\/span><\/td>/.test(user) && /publishes no versions/.test(user),
@@ -911,7 +1017,7 @@ if (process.argv[2] === 'edit') {
       'TopoTopo\'s built-in library is a library card, and the search finds its packages\' outputs');
     const pp = await page('/p/topotopo/props');
     const pph = pp.body.toString();
-    check(pp.url === '/l/topotopo/props/' && /<h1>Props<\/h1>/.test(pph) && /class="pkgline">Package <span class="pkg"[^>]*>topotopo\/props 1\.0<\/span>/.test(pph) && /<img class="othumb" src="\/p\/topotopo\/props\/thumbs\/barrel\.png"[^>]*><code>topotopo\/props\/barrel<\/code>/.test(pph)
+    check(pp.url === '/l/topotopo/props/' && /<h1>Props<\/h1>/.test(pph) && /class="pkgline">Package <span class="pkg"[^>]*>topotopo\/props 1\.0<\/span>/.test(pph) && /<img class="othumb" src="\/p\/topotopo\/props\/thumbs\/barrel\.png"[^>]*><\/a><code>topotopo\/props\/barrel<\/code>/.test(pph)
       && /<h2>Used by <span class="count">0<\/span>/.test(pph) && /One of TopoTopo&#39;s own packages: every package can use its outputs by name/.test(pph) && !/Open in editor|data-post="[^"]*bake"/.test(pph),
       'a built-in package has a folder page: its versions, its outputs with their thumbnails, the packages that use it, nothing to edit or bake');
     const th = await req('/p/topotopo/props/thumbs/barrel.png'), thumb = await req('/p/topotopo/props/thumb.png');

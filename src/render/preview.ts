@@ -48,7 +48,7 @@ export function heightfieldRes(s: string | null | undefined): number {
  * a material output as spheres wearing its materials, lines as lines, no custom attributes. `compress: 'meshopt'` for
  * files kept on disk (the page's loader decodes it).
  */
-export function previewGLB(g: Geometry, o: Pick<ExportOptions, 'compress'> & { heightfieldLayer?: string; heightfieldRes?: number } = {}): Promise<Uint8Array> {
+export function previewGLB(g: Geometry, o: Pick<ExportOptions, 'compress' | 'readFile'> & { heightfieldLayer?: string; heightfieldRes?: number } = {}): Promise<Uint8Array> {
   const { heightfieldLayer, heightfieldRes: res = 256, ...rest } = o;
   return exportGeometryAsync(withImagePreview(withMaterialPreview(withHeightfieldPreview(g, res, heightfieldLayer))), 'glb', { splitByName: false, lineMode: 'lines', custom: false, ...rest });
 }

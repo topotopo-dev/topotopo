@@ -17,6 +17,8 @@ import { createNodeHost } from '../host/node.ts';
 import { previewGLB, thumbOptions } from '../render/preview.ts';
 import { renderGeometryAsync } from '../render/raster.ts';
 import { encodePNG } from '../render/png.ts';
+import { outputKind } from '../io/kinds.ts';
+import { PackageUses } from '../packages/registry.ts';
 import { bakeKey, webDir, readBakeState } from './library.ts';
 import { processAlive, readManifest, renameInto, writeAtomic } from '../package.ts';
 import type { BakeState } from './library.ts';
@@ -76,16 +78,41 @@ export async function bakePackage(dir: string): Promise<BakeState> {
 // ------------------------------------------------------------------------------------------------------ BakeQueue
 
 const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', import.meta.url.endsWith('.ts') ? 'cli.ts' : 'cli.js');
+const workerUrl = new URL(import.meta.url.endsWith('.ts') ? './bake-worker.ts' : './bake-worker.js', import.meta.url);
+
+export const is3DOutput = (kind: string | null) => kind === 'mesh' || kind === 'instances' || kind === 'scene' || kind === 'terrain';
+export type OutputBakeStatus = 'ready' | 'unsupported' | 'too-large' | 'failed';
+const OUTPUT_GLB = 'output.glb';
+const OUTPUT_STATUS = 'output.status';
+
+/** Bake just the requested output, in the scope of its immutable published version. */
+export async function bakeOutput(dir: string, type: string, stage: string): Promise<OutputBakeStatus> {
+  const host = createNodeHost({ baseDir: dir, conversionCache: path.join(path.dirname(stage), 'blend') });
+  const engine = new Engine(host);
+  await engine.init();
+  engine.root.packages = new PackageUses(engine, null, { restore: false }).versionResolver(dir);
+  const r = await engine.cook({ nodes: { output: { type } }, output: 'output' });
+  if (!r.ok || !r.geo) {
+    console.error(r.errors.map((e) => e.message).join('\n'));
+    return 'failed';
+  }
+  if (!is3DOutput(outputKind(r.geo).published)) return 'unsupported';
+  const glb = await previewGLB(r.geo, { compress: 'meshopt', readFile: (p) => host.readFile(p) });
+  if (glb.length > MAX_PREVIEW_GLB) return 'too-large';
+  writeAtomic(path.join(stage, OUTPUT_GLB), glb);
+  return 'ready';
+}
 
 /** A queued bake keeps its main thread free to hear EOF, even during synchronous geometry work. */
-export async function bakeWithLifeline(dir: string): Promise<BakeState> {
+export function bakeWithLifeline(dir: string): Promise<BakeState>;
+export function bakeWithLifeline(dir: string, type: string): Promise<OutputBakeStatus>;
+export async function bakeWithLifeline(dir: string, type?: string): Promise<BakeState | OutputBakeStatus> {
   const end = () => process.exit(1);
   if (process.stdin.readableEnded) end();
   process.stdin.once('end', end).once('error', end).resume();
   try {
-    const url = new URL(import.meta.url.endsWith('.ts') ? './bake-worker.ts' : './bake-worker.js', import.meta.url);
-    return await new Promise<BakeState>((resolve, reject) => {
-      const worker = new Worker(url, { workerData: dir });
+    return await new Promise<BakeState | OutputBakeStatus>((resolve, reject) => {
+      const worker = new Worker(workerUrl, { workerData: { dir, type } });
       worker.once('message', resolve);
       worker.once('error', reject);
       worker.once('exit', (code) => reject(new Error(`the preview worker stopped unexpectedly (code ${code})`)));
@@ -93,6 +120,37 @@ export async function bakeWithLifeline(dir: string): Promise<BakeState> {
   } finally {
     process.stdin.removeListener('end', end).removeListener('error', end).pause();
   }
+}
+
+export function saveOutputStatus(stage: string, status: OutputBakeStatus) {
+  writeAtomic(path.join(stage, OUTPUT_STATUS), status);
+}
+
+function stopBakeChild(child: ReturnType<typeof spawn>, session?: boolean, hard = false) {
+  if (session && !hard) killSessionChild(child);
+  else child.kill(hard ? 'SIGKILL' : undefined);
+}
+
+function spawnBake(args: string[], stage: string, opts: Pick<BakeQueueOptions, 'session' | 'timeoutMs'>, finish: (why: string) => void) {
+  const t0 = Date.now(), limit = opts.timeoutMs ?? BAKE_TIMEOUT_MS;
+  const child = spawn(process.execPath, args, {
+    env: { ...process.env, TOPOTOPO_BAKE_OUTPUT: stage, TOPOTOPO_SIM_TIMEOUT_MS: process.env.TOPOTOPO_SIM_TIMEOUT_MS ?? String(BAKE_SIM_TIMEOUT_MS) },
+    stdio: ['pipe', 'ignore', 'pipe'],
+    windowsHide: true,
+    detached: opts.session && sessionChildDetached,
+  });
+  try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed: normal priority */ }
+  let spawnError: string | undefined, stderr = '';
+  child.on('error', (e) => { spawnError = e.message; });
+  child.stderr?.on('data', (d) => { if (stderr.length < 4000) stderr += d; });
+  const timer = setTimeout(() => stopBakeChild(child, opts.session), limit).unref();
+  child.once('close', (code, signal) => {
+    clearTimeout(timer);
+    const why = signal ? `stopped after ${((Date.now() - t0) / 1000).toFixed(0)} s (the bake time limit is ${limit / 1000} s)`
+      : spawnError ?? (stderr.trim().split('\n').slice(-3).join(' ') || `the preview stopped unexpectedly (code ${code})`);
+    finish(why);
+  });
+  return child;
 }
 
 export interface BakeQueueOptions {
@@ -170,6 +228,107 @@ function requestBake(out: string): BakeRequest {
     writeAtomic(path.join(stage, '.ticket'), String(ticket));
     return { stage, ticket };
   } catch (e) { removeStage(stage); throw e; }
+}
+
+/** An earlier ticket, or one still being chosen, can enter first. A name breaks a tie. */
+function bakeTurn(out: string, { stage, ticket }: BakeRequest) {
+  const requests = bakeRequests(out);
+  if (!requests.some((r) => r.stage === stage)) return 'expired';
+  if (requests.some((r) => r.stage !== stage && (!r.ticket || r.ticket < ticket || (r.ticket === ticket && r.stage < stage)))) return 'waiting';
+  // Give the child the full bake time from when it starts.
+  const now = new Date();
+  fs.utimesSync(path.join(stage, '.ticket'), now, now);
+  return 'ready';
+}
+
+type OutputModel = { file: string } | { error: Exclude<OutputBakeStatus, 'ready'> };
+interface OutputJob { result: Promise<OutputModel>; child?: ReturnType<typeof spawn> }
+
+/** Share requests in this server, and use staging tickets when another server uses the same cache. */
+export class OutputPreviews {
+  private jobs = new Map<string, OutputJob>();
+  private closed = false;
+  private opts: Pick<BakeQueueOptions, 'session' | 'log'>;
+  constructor(opts: Pick<BakeQueueOptions, 'session' | 'log'>) { this.opts = opts; }
+
+  get(out: string, dir: string, type: string): Promise<OutputModel> {
+    const pending = this.jobs.get(out);
+    if (pending) return pending.result;
+    if (this.closed) return Promise.resolve({ error: 'failed' });
+    const job: OutputJob = {
+      result: Promise.resolve()
+        .then(() => this.bake(out, dir, type, (child) => { job.child = child; }))
+        .finally(() => this.jobs.delete(out)),
+    };
+    this.jobs.set(out, job);
+    return job.result;
+  }
+
+  private cached(out: string): OutputModel | undefined {
+    const file = path.join(out, OUTPUT_GLB);
+    if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return { file };
+    const status = readOutputStatus(out);
+    if (status === 'unsupported' || status === 'too-large') return { error: status };
+  }
+
+  private async bake(out: string, dir: string, type: string, started: (child: ReturnType<typeof spawn>) => void): Promise<OutputModel> {
+    let request: BakeRequest | undefined;
+    try {
+      while (!this.closed) {
+        const cached = this.cached(out);
+        if (cached) return cached;
+        request ??= requestBake(out);
+        const turn = bakeTurn(out, request);
+        if (turn === 'ready') {
+          // A different server may have published and retired its stage since the cache check above.
+          const hit = this.cached(out);
+          if (hit) return hit;
+          break;
+        }
+        if (turn === 'expired') request = undefined;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (this.closed || !request) return { error: 'failed' };
+      const { stage } = request;
+      const why = await new Promise<string>((resolve) => {
+        started(spawnBake([fileURLToPath(workerUrl), dir, type], stage, this.opts, resolve));
+      });
+      const status = readOutputStatus(stage);
+      if (status === 'ready') {
+        const file = path.join(out, OUTPUT_GLB);
+        renameInto(path.join(stage, OUTPUT_GLB), file);
+        return { file };
+      }
+      if (status === 'too-large' || status === 'unsupported') {
+        renameInto(path.join(stage, OUTPUT_STATUS), path.join(out, OUTPUT_STATUS));
+        return { error: status };
+      }
+      throw new Error(why);
+    } catch (e) {
+      this.opts.log?.(`3D preview for ${type}: ${e instanceof Error ? e.message : String(e)}`);
+      return { error: 'failed' };
+    } finally { if (request) removeStage(request.stage); }
+  }
+
+  close(hard = false) {
+    this.closed = true;
+    for (const job of this.jobs.values()) if (job.child) stopBakeChild(job.child, this.opts.session, hard);
+  }
+
+  async stop(limitMs: number) {
+    this.closed = true;
+    const done = Promise.all([...this.jobs.values()].map((job) => job.result));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([done, new Promise<void>((resolve) => { timer = setTimeout(resolve, limitMs).unref(); })]);
+    clearTimeout(timer);
+    this.close();
+    await done;
+  }
+}
+
+function readOutputStatus(out: string) {
+  try { return fs.readFileSync(path.join(out, OUTPUT_STATUS), 'utf8'); }
+  catch (e: any) { if (e?.code !== 'ENOENT') throw e; }
 }
 
 /** Bakes in child processes, one at a time, each package once however often it is asked for meanwhile. */
@@ -303,8 +462,7 @@ export class BakeQueue {
   }
 
   private killChild(hard = false) {
-    if (this.child && this.opts.session && !hard) killSessionChild(this.child);
-    else this.child?.kill(hard ? 'SIGKILL' : undefined);
+    if (this.child) stopBakeChild(this.child, this.opts.session, hard);
   }
 
   private dropWaiting() {
@@ -328,21 +486,16 @@ export class BakeQueue {
       this.cancelRequest();
       this.request = { item, ...requestBake(out) };
     }
-    const { stage, ticket } = this.request;
-    const requests = bakeRequests(out);
+    const { stage } = this.request;
+    const turn = bakeTurn(out, this.request);
     // A long wait can expire our ticket too. Rejoin before trying to start a child.
-    const expired = !requests.some((r) => r.stage === stage);
-    if (expired) this.cancelRequest();
-    // An earlier ticket, or a queue still choosing its ticket, may be about to enter. A name breaks a ticket tie.
-    if (expired || requests.some((r) => r.stage !== stage && (!r.ticket || r.ticket < ticket || (r.ticket === ticket && r.stage < stage)))) {
+    if (turn === 'expired') this.cancelRequest();
+    if (turn !== 'ready') {
       clearTimeout(this.retry);
       this.retry = setTimeout(() => this.next(), 100);
       return;
     }
     clearTimeout(this.retry);
-    // Give the child the full bake time from when it starts.
-    const now = new Date();
-    fs.utimesSync(path.join(stage, '.ticket'), now, now);
     this.request = undefined;
     return stage;
   }
@@ -372,10 +525,7 @@ export class BakeQueue {
     item.state = 'baking';
     this.waiting--;
     this.running = item;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stderr = '';
     const finish = (why: string) => {
-      clearTimeout(timer);
       if (item.state !== 'skipped') {
         let state: BakeState | null = null;
         try {
@@ -413,24 +563,7 @@ export class BakeQueue {
     };
     try {
       // The child prepares files privately so Skip can leave the previous preview untouched.
-      const child = spawn(process.execPath, [cli, 'library', 'bake', dir], {
-        env: { ...process.env, TOPOTOPO_BAKE_OUTPUT: stage, TOPOTOPO_SIM_TIMEOUT_MS: process.env.TOPOTOPO_SIM_TIMEOUT_MS ?? String(BAKE_SIM_TIMEOUT_MS) },
-        stdio: ['pipe', 'ignore', 'pipe'],
-        windowsHide: true,
-        detached: this.opts.session && sessionChildDetached,
-      });
-      this.child = child;
-      try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed: normal priority */ }
-      let spawnError: string | undefined;
-      child.on('error', (e) => { spawnError = e.message; });
-      child.stderr?.on('data', (d) => { if (stderr.length < 4000) stderr += d; });
-      timer = setTimeout(() => this.killChild(), this.opts.timeoutMs ?? BAKE_TIMEOUT_MS);
-      timer.unref();
-      child.on('close', (code, signal) => {
-        const why = signal ? `stopped after ${((Date.now() - t0) / 1000).toFixed(0)} s (the bake time limit is ${(this.opts.timeoutMs ?? BAKE_TIMEOUT_MS) / 1000} s)`
-          : spawnError ?? (stderr.trim().split('\n').slice(-3).join(' ') || `the preview stopped unexpectedly (code ${code})`);
-        finish(why);
-      });
+      this.child = spawnBake([cli, 'library', 'bake', dir], stage, this.opts, finish);
     } catch (e) {
       this.changed(dir);
       finish(e instanceof Error ? e.message : String(e));
