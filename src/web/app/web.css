@@ -81,7 +81,8 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .recent-card { display: block; flex: 0 0 132px; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .recent-card:hover { border-color: var(--accent); }
 .recent-card .mosaic { aspect-ratio: 16 / 9; }
-.recent-title { display: block; padding: 7px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-title { display: block; padding: 7px 9px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-kind { display: block; padding: 1px 9px 7px; color: var(--accent); font-size: 11px; }
 .rgrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .rgrid.big { grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: 20px; }
 .rcard { display: flex; flex-direction: column; min-width: 0; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; transition: border-color 0.12s; }
@@ -169,7 +170,6 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .pkgblock { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) 360px; margin-top: 24px; }
 .stage { position: relative; min-width: 0; }
 .cover-link { display: block; width: fit-content; max-width: 100%; margin: 0 auto; border-radius: var(--radius); text-decoration: none; }
-.cover-link:has(.none) { width: 100%; }
 .cover-link:hover { outline: 1px solid var(--accent); }
 .view { display: block; width: 100%; aspect-ratio: 16 / 10; max-height: 64vh; border: 1px solid var(--line); border-radius: var(--radius); background: var(--view); object-fit: contain; }
 /* a preview picture at its own shape and size, never stretched into the 3D view's frame */

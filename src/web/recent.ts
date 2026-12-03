@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { folderKey } from '../scan.ts';
-import { writeAtomic } from '../package.ts';
+import { manifestAt, workspaceAt, writeAtomic } from '../package.ts';
 
 export interface RecentOpen {
   kind: 'package' | 'workspace';
@@ -15,12 +15,12 @@ const LIMIT = 8;
 export const recentKey = (entry: RecentOpen) =>
   createHash('sha256').update(entry.kind + '\0' + folderKey(entry.dir)).digest('hex').slice(0, 24);
 
-function exists(dir: string): boolean {
-  try { return fs.statSync(dir).isDirectory(); } catch { return false; }
-}
-
-export function recentStore(home: string) {
+export function recentStore(home: string, packageManifestDir: (dir: string) => string) {
   const file = path.join(home, 'recent.json');
+  const exists = (entry: RecentOpen): boolean => {
+    try { return !!(entry.kind === 'package' ? manifestAt(packageManifestDir(entry.dir)) : workspaceAt(entry.dir)); }
+    catch { return false; }
+  };
   const save = (items: RecentOpen[]) => {
     fs.mkdirSync(home, { recursive: true });
     writeAtomic(file, JSON.stringify(items, null, 2) + '\n');
@@ -30,7 +30,7 @@ export function recentStore(home: string) {
     try { rows = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; }
     if (!Array.isArray(rows)) return [];
     const items: RecentOpen[] = rows.filter((entry) => (entry?.kind === 'package' || entry?.kind === 'workspace')
-      && typeof entry.edit === 'boolean' && typeof entry.dir === 'string' && path.isAbsolute(entry.dir) && exists(entry.dir)).slice(0, LIMIT);
+      && typeof entry.edit === 'boolean' && typeof entry.dir === 'string' && path.isAbsolute(entry.dir) && exists(entry)).slice(0, LIMIT);
     if (items.length !== rows.length) {
       try { save(items); } catch { /* the pruned list is still usable */ }
     }

@@ -61,7 +61,7 @@ import { graphFiles, registerAssets } from '../session.ts';
 import type { Session, SessionPackages } from '../session.ts';
 import { BUILTIN_LIBRARY, loadConfig } from '../config.ts';
 import { BUILTIN_TEXT, VERSION_RE, WORKSPACE_PACKAGES, copiesFor, isPackageName, locate, parseUses, librariesFor, libraryEntry, manifestAt, manifestFile, oldManifestAbove, placeText, workspaceFilePath, program, packageDirOf, packageId, readManifest, readUses, renameInto, withStoreLock, within, workspaceFlag, writeAtomic, writeManifest, writeUses } from '../package.ts';
-import { folderKey, forgetScans, scanTree } from '../scan.ts';
+import { folderKey, forgetScans, scanLibraryFolder } from '../scan.ts';
 import type { Scan } from '../scan.ts';
 import { readWorkspace, scanWorkspace } from '../workspace.ts';
 import { godotIgnore, isEngineFile } from '../engines.ts';
@@ -870,7 +870,7 @@ function scanPlaces(start: string, builtin: string, store: CopyStore | null): Sc
   for (const lib of libs) {
     const place = placeText(lib), library = lockLabel(lib, store), at = folderKey(lib.root);
     let scan: Scan;
-    try { scan = lib.workspace ? scanWorkspace(lib.root) : scanTree(lib.name, lib.root); } catch (e: any) { problems.push(e.message); continue; }
+    try { scan = lib.workspace ? scanWorkspace(lib.root) : scanLibraryFolder(lib.name, lib.root); } catch (e: any) { problems.push(e.message); continue; }
     problems.push(...scan.problems.map((p) => `${place}: ${p}`));
     for (const p of scan.packages) {
       const name = p.manifest.name;
@@ -1765,7 +1765,7 @@ export class PackageUses implements SessionPackages {
       const listed = new Set(s.libs.map((l) => folderKey(l.root)));
       for (const lib of cfg?.libraries ?? []) {
         if (listed.has(folderKey(lib.path)) || within(lib.path, s.workspace) || within(s.workspace, lib.path)) continue;
-        if (scanTree(lib.name, lib.path).packages.some((p) => p.manifest.name === pkg))
+        if (scanLibraryFolder(lib.name, lib.path).packages.some((p) => p.manifest.name === pkg))
           throw new Error(`${pkg} is in library "${lib.name}" (${lib.path}), which the workspace "${workspaceName(s.workspace)}" does not list: ${program()} workspace library add ${lib.name}${workspaceFlag(s.workspace)} lists it (MCP: workspace {action:"libraries", add:"${lib.name}"}, when the person says so)${scanProblems}`);
       }
       const shared = s.libs.some((l) => l.from === 'listed');
@@ -2488,7 +2488,7 @@ export async function publishPackage(pk: PackageUses, o: PublishOptions): Promis
     const own = librariesFor(dir).self;
     if (own && !isBuiltin) {
       let scan: Scan | null = null;
-      try { scan = own.workspace ? scanWorkspace(own.root) : scanTree(own.name, own.root); } catch { /* said where the place is read */ }
+      try { scan = own.workspace ? scanWorkspace(own.root) : scanLibraryFolder(own.name, own.root); } catch { /* said where the place is read */ }
       const twins = (scan?.packages ?? []).filter((p) => p.manifest.name === m.name && folderKey(p.dir) !== folderKey(dir)).map((p) => p.dir);
       if (twins.length) r.blocks.push(`${twins.join(' and ')} in ${placeText(own)} publish${twins.length === 1 ? 'es' : ''} as ${m.name} too: one name, one folder per workspace or library, or no package can use it; rename one of them ("name" in its .topo)`);
     }
@@ -2886,7 +2886,7 @@ export function searchPackages(start: string, q: SearchQuery, opts: { builtin?: 
       for (const l of [...loadConfig().libraries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
         if (seen.has(folderKey(l.path)) || scanned.libs.some((x) => within(l.path, x.root)) || within(scanned.workspace, l.path)) continue;
         seen.add(folderKey(l.path));
-        const scan = scanTree(l.name, l.path), place = `library "${l.name}"`;
+        const scan = scanLibraryFolder(l.name, l.path), place = `library "${l.name}"`;
         const folders = scan.packages.flatMap((p) => (p.manifest.name && p.manifest.name.split('/')[0] !== RESERVED_OWNER && !reached.has(folderKey(p.dir)) ? [{ package: p.manifest.name, library: l.name, place, at: folderKey(l.path), dir: p.dir, working: true }] : []));
         if (!folders.length && scan.packages.some((p) => reached.has(folderKey(p.dir)))) continue;
         for (const p of scan.problems) problems.add(`${place}: ${p}`);

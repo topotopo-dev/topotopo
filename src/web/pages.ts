@@ -364,6 +364,7 @@ export function recentCards(items: RecentCard[]) {
   return `<div class="recent-grid">${items.map((item) => `<a class="recent-card" href="${esc(item.url)}">
   ${item.thumbs.length ? mosaic(item.thumbs, '') : `<span class="mosaic icon ${item.kind === 'workspace' ? 'dir' : 'cube'}"></span>`}
   <span class="recent-title">${esc(item.title)}</span>
+  <span class="recent-kind">${item.kind === 'workspace' ? 'Workspace' : 'Package'}</span>
 </a>`).join('\n')}</div>`;
 }
 
@@ -543,13 +544,12 @@ export function packageBlock(p: PackageData, u: Urls): string {
   const b = bakeOf(p);
   // the 3D view; else the preview picture at its own size; else a short word that there is none yet, and why
   const none = previewPlaceholder(p.status, b);
-  const picture = p.thumb ? `<img class="view pic" src="${esc(u.thumb(p.lib, p.id, p.version))}" alt="${esc(p.title)}" width="512" height="512">`
-    : `<div class="view none"><span class="cube"></span><p>${esc(none)}</p></div>`;
-  const view = p.defaultOutputView
-    ? `<a class="cover-link" href="${esc(p.defaultOutputView)}" aria-label="View ${esc(p.title)} in 3D">${picture}</a>`
-    : p.glb
+  const picture = `<img class="view pic" src="${esc(u.thumb(p.lib, p.id, p.version))}" alt="${esc(p.title)}" width="512" height="512">`;
+  const cover = p.defaultOutputView
+    ? `<a class="cover-link" href="${esc(p.defaultOutputView)}" aria-label="View ${esc(p.title)} in 3D">${picture}</a>` : picture;
+  const view = p.glb
     ? `<iframe class="view" src="${esc(u.embed(p.lib, p.id))}" title="${esc(p.title)} in 3D" allow="fullscreen"></iframe>`
-    : picture;
+    : p.thumb ? cover : `<div class="view none"><span class="cube"></span><p>${esc(none)}</p></div>`;
   // a bake that failed leaves the last good preview: marked as such
   const old = !!b && !b.ok && (p.glb || p.thumb);
   return `<section class="pkgblock" data-key="${esc(`${p.lib}/${p.id}`)}">

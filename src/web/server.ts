@@ -21,7 +21,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { encodePNG } from '../render/png.ts';
 import { MIME, appDir, threeDir } from '../viewer/server.ts';
-import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary } from './library.ts';
+import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
 import { addLibrary, addWorkspace, BUILTIN_LIBRARY, loadConfig } from '../config.ts';
 import { initWorkspace, readWorkspace, engineFile } from '../workspace.ts';
 import { VERSION_RE, WORKSPACE_EXT, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath } from '../package.ts';
@@ -29,7 +29,7 @@ import type { WorkspaceManifest } from '../workspace.ts';
 import { folderKey, forgetScans, forgetScansOf, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
 import { graphFiles } from '../session.ts';
-import type { BakeState, LibraryScan, Package } from './library.ts';
+import type { BakeState, LibraryScan, Package, PlaceRef } from './library.ts';
 import type { LibraryRef, WebConfig } from '../config.ts';
 import { builtinLibrary, compareVersions, copyRecord, isDefaultOutput, publishedVersions, startsBigVersion, workingHash } from '../packages/registry.ts';
 import type { VersionInfo } from '../packages/registry.ts';
@@ -223,7 +223,6 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     : undefined;
   const storage = { nodes: o.storage?.nodes ?? nodeCacheFolder(), cooks: o.storage?.cooks ?? cacheRoot() };
   const defaultPackageFolder = path.resolve(o.defaultPackageFolder ?? path.join(os.homedir(), 'Documents', 'TopoTopo'));
-  const recent = recentStore(topotopoHome());
   const outputPreviews = new OutputPreviews({ session: o.session, log });
   // what /api/health says of this server, hashed now so that a health check never waits for it (topotopo open compares them)
   const engine = engineSha256();
@@ -242,6 +241,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
    * repository, else the newest version) and the output whose thumbnail stands for each.
    */
   const builtinAt = new Map<string, { from: string; thumb: string | null; versions: VersionInfo[] }>();
+  const recent = recentStore(topotopoHome(), (dir) => {
+    const p = byDir.get(folderKey(dir));
+    return (p && builtinAt.get(p.dir)?.from) ?? dir;
+  });
   /** TopoTopo's built-in library as a library: its packages' manifests from their working folders or newest versions */
   const scanBuiltin = (): LibraryScan => {
     builtinAt.clear();
@@ -688,22 +691,24 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     return `/open/${token}`;
   };
 
-  /** Check the existing ancestor too, so a link to the built-in library cannot be used to write into it. */
+  /** Resolve even a missing folder against its existing ancestor, which must be outside the built-in library. */
   const checkWritableLocation = (dir: string) => {
     let ancestor = dir;
     while (path.dirname(ancestor) !== ancestor && !fs.existsSync(ancestor)) ancestor = path.dirname(ancestor);
-    if (!fs.existsSync(BUILTIN_LIBRARY.path)) return;
-    const relative = path.relative(fs.realpathSync.native(BUILTIN_LIBRARY.path), fs.realpathSync.native(ancestor));
-    if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
-      throw new HttpError(400, 'Choose a folder outside the built-in library.');
+    const real = fs.realpathSync.native(ancestor);
+    if (fs.existsSync(BUILTIN_LIBRARY.path)) {
+      const relative = path.relative(fs.realpathSync.native(BUILTIN_LIBRARY.path), real);
+      if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+        throw new HttpError(400, 'Choose a folder outside the built-in library.');
+      }
     }
+    return path.resolve(real, path.relative(ancestor, dir));
   };
 
   const folderInput = (value: unknown) => {
     const folder = typeof value === 'string' ? value.trim() : '';
     if (!path.isAbsolute(folder) || folder.includes('\0')) throw new HttpError(400, 'Enter the full path of the folder.');
-    checkWritableLocation(folder);
-    return realFolder(path.resolve(folder));
+    return checkWritableLocation(path.resolve(folder));
   };
   const refreshPlaces = () => {
     rescan();
@@ -712,11 +717,17 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     rewarm();
     broadcast({ list: true });
   };
-  const libraryFor = (dir: string): LibraryRef => {
-    const same = (l: LibraryRef) => folderKey(realFolder(l.path)) === folderKey(dir);
-    const saved = loadConfig();
-    const existing = cfg.libraries.find(same) ?? saved.libraries.find(same);
-    if (existing) return existing;
+  const registeredPlaces = (saved: WebConfig): PlaceRef[] => [
+    ...games.map((g) => ({ name: g.name, path: g.dir, workspace: true })),
+    ...saved.workspaces.map(workspaceRef),
+    ...cfg.libraries, ...saved.libraries,
+  ].map((place) => ({ ...place, path: realFolder(place.path) }));
+  const holdingPlace = (places: PlaceRef[], dir: string): PlaceRef | undefined =>
+    places.filter((p) => within(dir, p.path))
+      .sort((a, b) => Number(!!b.workspace) - Number(!!a.workspace) || b.path.length - a.path.length)[0];
+  const libraryTitle = (name: string, dir: string) =>
+    folderKey(realFolder(dir)) === folderKey(realFolder(defaultPackageFolder)) ? 'My packages' : name;
+  const newLibraryRef = (dir: string, saved: WebConfig): LibraryRef => {
     const wanted = folderKey(realFolder(defaultPackageFolder)) === folderKey(dir)
       ? 'my-packages' : slugify(path.basename(dir)) || 'library';
     const diskNames = new Set([...saved.libraries, ...saved.workspaces].map((r) => r.name));
@@ -724,18 +735,34 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     for (let n = 2; diskNames.has(name); n++) name = freeName(`${wanted}-${n}`);
     return { name, path: dir };
   };
-  const registerLibrary = (lib: LibraryRef) => {
-    if (!loadConfig().libraries.some((r) => r.name === lib.name && folderKey(realFolder(r.path)) === folderKey(lib.path))) {
-      addLibrary(lib.name, lib.path);
-    }
-    if (!cfg.libraries.some((r) => r.name === lib.name)) cfg.libraries.push(lib);
+  const listLibrary = (lib: LibraryRef) => {
+    if (cfg.libraries.some((r) => r.name === lib.name)) return false;
+    cfg.libraries.push(lib);
+    return true;
   };
   const addLibraryFolder = (ask: { folder?: unknown } | null) => {
     const dir = folderInput(ask?.folder);
     if (!isDir(dir)) throw new HttpError(400, 'Choose an existing folder for the library.');
+    const saved = loadConfig(), places = registeredPlaces(saved);
+    const holding = holdingPlace(places, dir);
+    if (holding?.workspace) {
+      return games.some((g) => g.name === holding.name && folderKey(realFolder(g.dir)) === folderKey(holding.path))
+        ? urls.folder('w', holding.name, '') : openPage('workspace', holding.path);
+    }
+    if (holding) {
+      if (listLibrary(holding)) refreshPlaces();
+      return urls.folder('l', holding.name, '');
+    }
+    const enclosed = places.find((p) => within(p.path, dir));
+    if (enclosed) {
+      const kind = enclosed.workspace ? 'workspace' : 'library';
+      const title = enclosed.workspace ? enclosed.name : libraryTitle(enclosed.name, enclosed.path);
+      throw new HttpError(409, `This folder already holds the ${kind} "${title}". Choose a folder that isn't inside or around another library or workspace.`);
+    }
     if (packageDirOf(dir)) throw new HttpError(400, 'Choose a library folder outside any existing package.');
-    const lib = libraryFor(dir);
-    registerLibrary(lib);
+    const lib = newLibraryRef(dir, saved);
+    addLibrary(lib.name, lib.path);
+    listLibrary(lib);
     refreshPlaces();
     return urls.folder('l', lib.name, '');
   };
@@ -780,14 +807,19 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     checkWritableLocation(dir);
     if (packageDirOf(parent)) throw new HttpError(400, 'Choose a parent folder outside any existing package.');
     const at = locate(dir);
-    const lib = at.workspace ? null : libraryFor(parent);
-    const workspace = at.workspace && readWorkspace(at.workspace);
-    const place = workspace ? { name: workspace.name, path: at.workspace!, workspace: true } : lib!;
-    const engine = workspace ? engineFile(place.path, workspace) : null;
-    const why = at.outside?.why ?? unscanned(place.path, dir, { engine });
+    const saved = loadConfig(), places = registeredPlaces(saved);
+    const holding = holdingPlace(places, parent);
+    const workspaceDir = at.workspace ?? (holding?.workspace ? holding.path : null);
+    const workspace = workspaceDir ? readWorkspace(workspaceDir) : null;
+    // A folder around a registered place would scan the same packages twice. List only the new package in that case.
+    const root = workspaceDir ?? holding?.path ?? parent;
+    const lib = workspaceDir ? null : holding ?? newLibraryRef(places.some((p) => within(p.path, parent)) ? dir : parent, saved);
+    const engine = workspace ? engineFile(root, workspace) : null;
+    const why = at.outside?.why ?? unscanned(root, dir, { engine });
     if (why) throw new HttpError(400, `Choose another package folder. TopoTopo skips this location: ${why}.`);
     if (fs.existsSync(dir)) throw new HttpError(409, 'That name is already taken in this parent folder. Choose another name.');
-    if (scanLibrary(place).packages.some((p) => p.id === id)) {
+    const place = workspace ? { name: workspace.name, path: root, workspace: true } : lib!;
+    if (folderKey(place.path) !== folderKey(dir) && scanLibrary(place).packages.some((p) => p.id === id)) {
       throw new HttpError(409, 'That package name is already in use here. Choose another name.');
     }
     fs.mkdirSync(parent, { recursive: true });
@@ -800,7 +832,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       try { fs.rmdirSync(dir); } catch { /* keep anything that was written */ }
       throw e;
     }
-    if (lib) registerLibrary(lib);
+    if (lib) {
+      if (!holding) addLibrary(lib.name, lib.path);
+      listLibrary(lib);
+    }
     refreshPlaces();
     const url = lib ? editPageOf(find(lib.name, id)) : openPage('package', dir, true);
     rememberRecent('package', dir, true);
@@ -1355,7 +1390,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const problem = g?.problem ? 'Its workspace file cannot be read: see its page' : !fs.existsSync(r.dir) ? 'Its folder is not there' : undefined;
     return {
       kind: r.kind, name: r.name, dir: r.dir, url: urls.folder(r.kind, r.name, ''), ...(engineLabel(r) ? { engine: engineLabel(r) } : {}), ...(r.builtin ? { builtin: true } : {}),
-      ...(r.kind === 'l' && folderKey(realFolder(r.dir)) === folderKey(realFolder(defaultPackageFolder)) ? { title: 'My packages' } : {}),
+      ...(r.kind === 'l' ? { title: libraryTitle(r.name, r.dir) } : {}),
       thumbs, packages: pk.length, folders: a?.walk.folders ?? 0, files: a?.walk.files ?? 0, flags: a ? flagsNow(r, a).length : 0,
       ...(a ? {} : { checking: true }), ...(wait !== undefined ? { wait, ...(a ? { rechecking: true } : {}) } : {}), ...(problem ? { problem } : {}), ...(a?.walk.cut.length ? { cut: true } : {}),
     };
