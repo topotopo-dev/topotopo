@@ -1,6 +1,7 @@
 // The one scan: the packages of a workspace or a library, which the lookup, gathering copies, update, check, the
 // workspace text, the MCP server and the web app all read. A package is a folder holding exactly one <id>.topo file;
-// the scan never enters one (a package holds no other), and the root of a workspace or library is no package. It
+// the tree scan never enters one (a package holds no other), and its root is no package. A library registered at a
+// package's folder lists that package alone (scanLibraryFolder). The tree scan
 // lists each folder once (spotting .topo files, project.json, engine projects and subfolders in that one listing),
 // reads a manifest only for a package, and stats nothing. What it skips, anywhere (names compared without case):
 //   dot folders, node_modules, topotopo-packages (a workspace's copies);
@@ -19,7 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ID_RE } from './graph/scope.ts';
-import { MANIFEST_EXT } from './session.ts';
+import { MANIFEST_EXT, topoFiles } from './session.ts';
 import { engineTypeOf } from './engines.ts';
 import { oldManifest, readManifestFile, slugify, workspaceFileIn } from './package.ts';
 import type { PackageManifest } from './package.ts';
@@ -225,4 +226,9 @@ export function scanSingle(name: string, dir: string): Scan {
     },
   });
   return out;
+}
+
+/** A library can be a tree of packages or a package registered at its own folder. */
+export function scanLibraryFolder(name: string, root: string): Scan {
+  return topoFiles(root).length ? scanSingle(name, root) : scanTree(name, root);
 }

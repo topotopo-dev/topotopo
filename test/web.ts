@@ -23,12 +23,12 @@ import crypto from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createPackage } from '../src/web/library.ts';
-import { BUILTIN_LIBRARY } from '../src/config.ts';
+import { BUILTIN_LIBRARY, loadConfig } from '../src/config.ts';
 import type { WebConfig } from '../src/config.ts';
 import { startWeb, runningWeb } from '../src/web/server.ts';
 import type { WebServer } from '../src/web/server.ts';
 import type { BakeState } from '../src/web/library.ts';
-import { builtinLibrary, versionHash, workingHash } from '../src/packages/registry.ts';
+import { builtinLibrary, searchPackages, versionHash, workingHash } from '../src/packages/registry.ts';
 import { esc, frontPage, previewRowWords, previewSummary, runningWords } from '../src/web/pages.ts';
 import type { PreviewItem, PreviewsData } from '../src/web/pages.ts';
 import { folderPage } from '../src/web/folder-page.ts';
@@ -46,6 +46,7 @@ import { probe as probeWeb } from '../src/host/open.ts';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-web-'));
 // a config of its own: the libraries registered on this machine play no part
 process.env.TOPOTOPO_CONFIG = path.join(tmp, 'config.json');
+process.env.TOPOTOPO_HOME = path.join(tmp, 'home');
 process.env.TOPOTOPO_PORT = '0';
 process.env.TOPOTOPO_WEB_PORT = '0';
 delete process.env.TOPOTOPO_LIBRARIES;
@@ -99,6 +100,140 @@ const page = async (p: string, port = g.port): Promise<Res & { url: string }> =>
 };
 
 try {
+  section('folder forms and recent opens');
+  {
+    const home = path.join(tmp, 'form-home'), documents = path.join(home, 'Documents', 'TopoTopo');
+    const workspace = path.join(home, 'Workspaces', 'Studio'), library = path.join(home, 'Shared Models');
+    const config = process.env.TOPOTOPO_CONFIG, oldHome = process.env.TOPOTOPO_HOME;
+    process.env.TOPOTOPO_CONFIG = path.join(home, 'config.json');
+    process.env.TOPOTOPO_HOME = home;
+    fs.mkdirSync(library, { recursive: true });
+    const start = () => startWeb({ port: 0, session: true, bake: false, onStop: () => {}, defaultPackageFolder: documents });
+    let web = await start();
+    const get = (url: string) => reqAt(web.port, url);
+    const post = async (url: string, body: object, guard = true, origin = new URL(web.url).origin) => {
+      const res = await fetch(new URL(url, web.url), {
+        method: 'POST', headers: { origin, 'content-type': 'application/json', ...(guard ? { 'x-topotopo-open': '1' } : {}) },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, ...await res.json().catch(() => ({})) as { url?: string; error?: string } };
+    };
+    const recent = async () => /<section[^>]*id="recent"[^>]*>([\s\S]*?)<\/section>/.exec((await get('/')).body.toString())?.[1] ?? '';
+    try {
+      const front = (await get('/')).body.toString(), status = JSON.parse((await get('/api/status')).body.toString());
+      check(front.includes('New workspace…') && front.includes('Add a library…') && !front.includes('topotopo workspace init'),
+        'the desktop home offers folder forms without terminal instructions');
+      check(!front.includes('data-stop-topotopo') && status.stoppable === false, 'a private session has no Stop TopoTopo button');
+      const template = (await get('/new-package?use=architecture')).body.toString();
+      check(template.replace(/<\/?strong>/g, '').includes('Architecture: Arch and 17 more parts will be ready to use in your new package.')
+        && template.includes('/p/topotopo/architecture/thumb.png') && !template.includes('right-click'), 'New package previews the built-in parts');
+      for (const [url, body] of [
+        ['/api/workspace/new', { folder: workspace, name: 'Studio' }], ['/api/library/add', { folder: library }],
+      ] as const) {
+        check((await post(url, body, false)).status === 403 && (await post(url, body, true, 'https://other.invalid')).status === 403
+          && (await get(url)).status === 405, `${url} requires a guarded local POST`);
+      }
+      const ws = await post('/api/workspace/new', { folder: workspace, name: 'Studio' });
+      const lib = await post('/api/library/add', { folder: library });
+      check(ws.status === 200 && ws.url === '/w/studio/' && fs.existsSync(path.join(workspace, 'studio.topows'))
+        && loadConfig().workspaces.some((w) => w.name === 'studio'), 'New workspace creates and registers the workspace');
+      check(lib.status === 200 && lib.url === '/l/shared-models/' && loadConfig().libraries.some((l) => l.name === 'shared-models'),
+        'Add a library uses the folder name and registers the folder');
+      check((await post('/api/library/add', { folder: path.join(home, 'missing') })).status === 400, 'Add a library requires an existing folder');
+      const workspacePage = (await get('/w/studio/')).body.toString();
+      const wsForm = (await get('/new-package?workspace=studio')).body.toString();
+      check(workspacePage.includes('href="/new-package?workspace=studio">New package here') && !workspacePage.includes('studio.topows?download')
+        && wsForm.includes(esc(workspace)), 'the workspace links to its package form and does not list the workspace file for download');
+      const make = (name: string, parent: string) => post('/api/package/new', { name, parent });
+      const workspaceSubfolder = path.join(workspace, 'Props');
+      const kit = await make('Workshop Kit', workspaceSubfolder);
+      check(kit.url === '/p/studio/workshop-kit/edit' && (await page('/p/studio/workshop-kit', web.port)).url === '/w/studio/Props/Workshop%20Kit/'
+        && !loadConfig().libraries.some((l) => l.path === workspaceSubfolder), 'a new package inside a workspace subfolder uses the workspace route');
+      const first = await make('Garden Shed', documents), second = await make('Greenhouse', documents);
+      const elsewhere = path.join(home, 'Furniture');
+      const third = await make('Bench', elsewhere);
+      const registered = loadConfig().libraries;
+      check(first.url === '/p/my-packages/garden-shed/edit' && second.url === '/p/my-packages/greenhouse/edit'
+        && registered.filter((l) => l.path === documents).map((l) => l.name).join() === 'my-packages'
+        && (await get('/')).body.includes('>My packages<'), 'two new packages in the default folder share My packages');
+      check(third.url === '/p/furniture/bench/edit' && registered.some((l) => l.path === elsewhere && l.name === 'furniture')
+        && !registered.some((l) => l.path === path.join(elsewhere, 'Bench')), 'the chosen parent is registered, not the package folder');
+
+      const props = path.join(documents, 'Props');
+      const stool = await make('Stool', props);
+      const libraryNames = () => loadConfig().libraries.map((l) => l.name).sort().join();
+      const nestedHome = (await get('/')).body.toString();
+      check(stool.url === '/p/my-packages/stool/edit' && libraryNames() === 'furniture,my-packages,shared-models'
+        && [...nestedHome.matchAll(/data-key="[^"]+\/stool"/g)].map((m) => m[0]).join() === 'data-key="my-packages/stool"',
+        `a package under My packages uses one library and appears once in search (${stool.url}; ${libraryNames()})`);
+      const nestedLib = await post('/api/library/add', { folder: props });
+      const nestedWs = await post('/api/library/add', { folder: workspaceSubfolder });
+      check(nestedLib.url === '/l/my-packages/' && nestedWs.url === '/w/studio/' && libraryNames() === 'furniture,my-packages,shared-models',
+        `Add a library inside a registered library or workspace opens its root (${nestedLib.url}; ${nestedWs.url})`);
+      const enclosingLib = await post('/api/library/add', { folder: path.dirname(documents) });
+      const enclosingWs = await post('/api/library/add', { folder: path.dirname(workspace) });
+      check(enclosingLib.status === 409 && enclosingLib.error?.includes('the library "My packages"')
+        && enclosingWs.status === 409 && enclosingWs.error?.includes('the workspace "studio"')
+        && libraryNames() === 'furniture,my-packages,shared-models', 'Add a library refuses an enclosing folder and names the registered place it holds');
+
+      for (let n = 1; n <= 6; n++) await make(`Part ${n}`, documents);
+      await post('/api/open', { kind: 'workspace', dir: workspace });
+      await post('/api/open', { kind: 'package', dir: path.join(documents, 'Part 2'), edit: true });
+      const row = await recent();
+      const titles = (markup: string) => [...markup.matchAll(/class="recent-title">([^<]+)</g)].map((m) => m[1]);
+      check(titles(row).join('|') === 'Part 2|studio|Part 6|Part 5|Part 4|Part 3|Part 1|Stool',
+        `Recent keeps eight entries in newest-first order and moves reopened entries up (${titles(row).join(', ')})`);
+      check(/class="recent-title">Part 2<\/span>\s*<span class="recent-kind">Package<\/span>/.test(row)
+        && /class="recent-title">studio<\/span>\s*<span class="recent-kind">Workspace<\/span>/.test(row),
+        'Recent identifies packages and workspaces under their names');
+      const workspaceLink = /href="([^"]+)"[^>]*>[\s\S]*?class="recent-title">studio<\//.exec(row.split('</a>')[1] ?? '')?.[1];
+      web.close();
+      fs.renameSync(path.join(documents, 'Part 2'), path.join(home, 'Moved away'));
+      web = await start();
+      const after = await recent();
+      check(titles(after).join('|') === 'studio|Part 6|Part 5|Part 4|Part 3|Part 1|Stool'
+        && !!workspaceLink && (await page(workspaceLink, web.port)).url === '/w/studio/',
+        'Recent persists across restarts, drops missing folders, and reopens a workspace');
+      const part = path.join(documents, 'Part 6');
+      fs.renameSync(path.join(part, 'part-6.topo'), path.join(part, 'part-6.bak'));
+      fs.renameSync(path.join(workspace, 'studio.topows'), path.join(workspace, 'studio.bak'));
+      const pruned = titles(await recent());
+      const stored = JSON.parse(fs.readFileSync(path.join(home, 'recent.json'), 'utf8')) as { dir: string }[];
+      check(pruned.join('|') === 'Part 5|Part 4|Part 3|Part 1|Stool' && stored.length === pruned.length
+        && !stored.some(({ dir }) => dir === part || dir === workspace),
+        `Recent frees the slots of package and workspace entries whose files are gone (${stored.length} stored, ${pruned.length} shown)`);
+
+      const annex = path.join(path.dirname(documents), 'Annex');
+      const outside = await make('Annex', path.dirname(documents));
+      web.close();
+      web = await start();
+      const standaloneHome = (await get('/')).body.toString();
+      const annexPage = await page('/p/annex/annex', web.port);
+      check(outside.url === '/p/annex/annex/edit' && libraryNames() === 'annex,furniture,my-packages,shared-models'
+        && loadConfig().libraries.some((l) => l.name === 'annex' && l.path === annex)
+        && [...standaloneHome.matchAll(/data-key="[^"]+\/annex"/g)].map((m) => m[0]).join() === 'data-key="annex/annex"'
+        && annexPage.status === 200 && annexPage.url === '/l/annex/' && annexPage.body.includes('Open in editor'),
+        `a package made above an existing library registers its own folder and survives a restart (${outside.url}; ${libraryNames()})`);
+      if (outside.url === '/p/annex/annex/edit') {
+        const published = path.join(annex, 'versions', '1.0'), manifest = { name: 'models/annex', title: 'Annex' };
+        write(path.join(annex, 'annex.topo'), manifest);
+        write(path.join(published, 'annex.topo'), manifest);
+        write(path.join(published, 'graphs', 'main.json'), BOX);
+        write(path.join(published, 'version.json'), {
+          package: manifest.name, version: '1.0', note: 'Annex', published: '2026-10-01', hash: versionHash(published),
+          default: { graph: 'main', node: 'b', label: 'Annex', kind: 'mesh', tags: [], sliders: {}, inputs: [] }, outputs: {},
+        });
+        const results = searchPackages(elsewhere, { query: 'Annex' }).libraries.find((l) => l.name === 'annex');
+        check(results?.hits.map((h) => h.package).join() === manifest.name, 'the package search used by the editor finds the published single-package library');
+      }
+    } finally {
+      web.close();
+      process.env.TOPOTOPO_CONFIG = config;
+      if (oldHome === undefined) delete process.env.TOPOTOPO_HOME;
+      else process.env.TOPOTOPO_HOME = oldHome;
+    }
+  }
+
   section('3D views of published outputs');
   {
     const home = path.join(tmp, 'output-view-home'), config = path.join(home, 'config.json'), cache = path.join(tmp, 'output-view-cache');
@@ -106,6 +241,8 @@ try {
     const pkg = createPackage(library, 'samples', { graph: BOX });
     const manifest = { name: 'models/samples', title: 'Samples' };
     write(path.join(pkg.dir, 'samples.topo'), manifest);
+    write(path.join(pkg.dir, '.web', 'thumb.png'), PNG);
+    write(path.join(pkg.dir, '.web', 'preview.glb'), 'glTF');
     const box = { graph: 'main', node: 'b', label: 'Box', kind: 'mesh', tags: [], sliders: {}, inputs: [] };
     const points = { ...box, node: 'p', label: 'Grid of points', kind: 'points' };
     const terrain = { ...box, node: 't', label: 'Terrain', kind: 'terrain' };
@@ -159,6 +296,11 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
       const port = Number(new URL(JSON.parse(stdout.split('\n')[0]).url).port);
       const arch = '/p/topotopo/architecture/output/arch';
       const markup = (await page('/p/topotopo/architecture', port)).body.toString();
+      check(/href="\/p\/topotopo\/architecture\/output\/@default"[^>]*><img class="view pic"/.test(markup),
+        'a still package cover opens the default output in 3D');
+      const live = (await page('/p/models/samples', port)).body.toString();
+      check(live.includes('<iframe class="view" src="/embed/models/samples"') && !live.includes('class="cover-link"'),
+        'a working package with a published default keeps its live 3D preview');
       check(new RegExp(`href="${arch}"[^>]*><img [^>]+/thumbs/arch[.]png"`).test(markup)
         && markup.includes(`href="${arch}">Arch</a>`), 'the built-in package links both the Arch thumbnail and its name');
       const view = await reqAt(port, arch), html = view.body.toString();
@@ -401,6 +543,14 @@ if (process.argv[2] === 'edit') {
         `a published version folder leads to its built-in package page (${version.url}${version.body.includes('none of the packages of the library') ? ': none of the packages of the library' : ''})`);
       const thumb = await reqAt(f.port, '/p/topotopo/nature/thumb.png');
       check(thumb.status === 200 && thumb.body.length > 1000, 'the search card serves the packaged thumbnail when it is present');
+      const recentOpen = await fetch(new URL('/api/open', f.url), {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' },
+        body: JSON.stringify({ kind: 'package', dir: nature }),
+      });
+      f.close();
+      f = await startWeb({ config: { ...cfg, libraries: [], workspaces: [] }, port: 0, bake: false, auditWait: 60_000 });
+      check(recentOpen.ok && /class="recent-title">Nature<\/span>/.test((await reqAt(f.port, '/')).body.toString()),
+        'Recent keeps installed built-in packages with their manifests in versions');
     } finally { f?.close(); f = null; BUILTIN_LIBRARY.path = source; }
   }
 
