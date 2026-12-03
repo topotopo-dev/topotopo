@@ -51,7 +51,7 @@ export function createProps(ctx) {
       f.type = 'text'; f.value = shown; f.spellcheck = false;
       const title = `${label} ${'XYZ'[axis]} (${unit})`;
       f.disabled = onlyY && axis !== 1;
-      f.title = f.disabled ? 'a volume turns about Y only' : title;
+      f.title = f.disabled ? 'Volumes rotate around Y only' : title;
       f.setAttribute('aria-label', title);
       box.append(f);
       if (f.disabled) return;
@@ -151,15 +151,15 @@ export function createProps(ctx) {
   function cv(m, k) {
     const g = group(`CV ${k} of ${m.name}`);
     if (m.points[k]) g.append(row('point', xyz(m.points[k])));
-    g.append(el('div', 'hint', 'drag it to move it · double-click it to remove it · Delete removes the selected CVs'));
+    g.append(el('div', 'hint', 'Drag to move this CV. Double-click to remove it. Press Delete to remove selected CVs.'));
     return [g, ...guide(m)];
   }
   /** The rows a result has whole or as a piece: its published output, graph and node, and its materials. */
   const resultRows = (g, id) => {
     const r = ctx.resultInfo(id);
-    g.append(row('output', r.output ?? 'not a published output', r.output ? '' : 'graph.outputs names the results a graph delivers'));
+    g.append(row('output', r.output ?? 'not a published output', r.output ? '' : 'Published outputs are the results the graph makes available.'));
     g.append(row('graph', r.graph ?? ''), row('node', r.node ?? ''));
-    if (r.part) g.append(row('name', r.part, 'the name the preview file gives this part'));
+    if (r.part) g.append(row('name', r.part, 'Part name from the preview file'));
     g.append(row('material', r.materials.length ? r.materials.join(', ') : 'none'));
   };
   function layer(e) {
@@ -167,7 +167,7 @@ export function createProps(ctx) {
     const g = group('reference layer');
     g.append(row('file', `inputs/${e.path}`), ...(f ? [row('kind', L.fileText(f))] : []));
     g.append(displayRow(LAYER_MODES, L.display.get(e.path) ?? 'view', (m) => L.setDisplay(e.path, m)));
-    if (!L.shown.has(e.path)) g.append(el('div', 'hint', 'hidden — the eye in the outliner shows it'));
+    if (!L.shown.has(e.path)) g.append(el('div', 'hint', 'Click the eye in the scene list to show this layer.'));
     if (e.mesh) {
       const s = e.mesh.src;
       g.append(row('offset', xyz(s.position.toArray())), row('scale', xyz(s.scale.toArray())));
@@ -195,7 +195,7 @@ export function createProps(ctx) {
       for (const c of layerChoices(o.about.heightfield)) s.append(new Option(c.label, c.value));
       s.value = shownLayer(o.about.heightfield, ctx.sceneLayer.get());
       s.onchange = () => { ctx.sceneLayer.set(s.value); s.blur(); };
-      g.append(row('layer in red', s, 'the heightfield layer drawn in red over the terrain: 0..1 layers as they are, others from their minimum to their maximum'));
+      g.append(row('layer in red', s, 'Preview a terrain layer in red. Values outside a 0–1 scale are displayed from their lowest to highest value.'));
     }
     if (o.about?.heightfield) {
       // how finely the terrain is drawn (this browser's setting): instances scattered on the real surface sit on it when
@@ -204,11 +204,11 @@ export function createProps(ctx) {
       for (const c of choices) { const op = new Option(c.label, c.value); op.disabled = c.disabled; s.append(op); }
       s.value = choices.some((c) => c.value === cur && !c.disabled) ? cur : 'preview';
       s.onchange = () => { ctx.terrainDetail.set(s.value); s.blur(); };
-      g.append(row('terrain detail', s, `how finely the terrain is drawn here (it cooks at full resolution either way): the preview draws at most ${PREVIEW_RES} quads per side; instances placed on the surface sit exactly on it only with every sample. Finer draws take longer to load after each change. Remembered in this browser.`));
+      g.append(row('terrain detail', s, `The terrain cooks at full resolution. The preview draws up to ${PREVIEW_RES} quads per side. Choose every sample to see instances sit exactly on the surface. More detail takes longer to load. This browser remembers your choice.`));
     }
     if (o.report?.cooked) g.append(row('cook', `${fmtNum(o.report.ms, 0)} ms${o.report.ok ? '' : ' · failed'}`));
     const ec = o.mesh?.edgeCounts();
-    if (ec) g.append(row('edges', `${fmtCount(ec.open)} open · ${fmtCount(ec.nonManifold)} non-manifold · ${fmtCount(ec.flipped)} flipped`, 'the edge check in the viewport\'s shading menu draws them: pink open, yellow non-manifold, violet winding flips'));
+    if (ec) g.append(row('edges', `${fmtCount(ec.open)} open · ${fmtCount(ec.nonManifold)} non-manifold · ${fmtCount(ec.flipped)} flipped`, 'The shading menu can highlight open edges in pink, non-manifold edges in yellow, and flipped edges in violet.'));
     // the whole summary, folded: the line above says what it is
     if (o.summary) { const f = el('details', 'fold'); f.append(el('summary', '', 'Geometry details'), summaryBlock(o.summary)); g.append(f); }
     else g.append(el('div', 'hint', o.error ?? '…'));
@@ -222,7 +222,7 @@ export function createProps(ctx) {
     if (at?.part.a?.start) g.append(row('triangles', fmtCount(at.part.a.start[at.local + 1] - at.part.a.start[at.local])));
     else if (at?.part.type === 'inst') g.append(row('instance', `${at.local} of ${at.part.count}`));
     bboxRows(g, e.mesh?.bounds(k));
-    g.append(el('div', 'hint', 'a connected piece of the geometry; the outliner row selects the whole object'));
+    g.append(el('div', 'hint', 'This is one connected piece. Click its row in the scene list to select the whole object.'));
     out.push(g);
     return out;
   }
@@ -260,7 +260,7 @@ export function createProps(ctx) {
     let parts;
     if (!lead) {
       const g = group('nothing selected');
-      g.append(el('div', 'hint', 'click a guide, a CV or an input to select it, or its row in the outliner; Shift-click a result (cooked geometry) to read it here; Shift adds, Ctrl takes out, Shift-drag boxes guides and CVs. ? shows the keys.'));
+      g.append(el('div', 'hint', 'Click a guide, CV or input in the view or scene list to select it. Shift-click a result to see its details. Shift adds to the selection. Ctrl removes from it. Shift-drag to select guides and CVs in a box. Press ? for shortcuts.'));
       parts = [g];
     } else if (ids.length > 1) parts = [...many(ids), ...one(lead)];
     else parts = one(lead);
@@ -346,7 +346,7 @@ function createControls(ctx) {
         slider.value = cur; num.value = fmt(cur);
         const past = pastDeclared(vd, cur);
         num.classList.toggle('past', past);
-        num.title = past ? `past the declared range ${vd.min ?? '…'}..${vd.max ?? '…'}: kept (↺ brings back the declared value and range)` : '';
+        num.title = past ? `Kept outside the original range (${vd.min ?? '…'} to ${vd.max ?? '…'}). Click ↺ to restore the default and range.` : '';
       };
       slider.addEventListener('pointerdown', () => { ctl.active = name; });
       slider.addEventListener('input', () => { cur = snapTo(r, Number(slider.value)); num.value = fmt(cur); queueVar(name, cur); });
@@ -464,7 +464,7 @@ function createControls(ctx) {
     if (value === undefined) value = declared && vd.default !== undefined ? vd.default : blank(vd);
     const label = (typeof vd.label === 'string' && vd.label) || name;
     const wrap = el('div', 'ctl'), cw = el('div', 'cw'), mark = el('span', 'cmark');
-    wrap.title = [label !== name ? name : '', declared ? vd.desc : 'not declared in the graph\'s "params"'].filter(Boolean).join(' — ');
+    wrap.title = [label !== name ? name : '', declared ? vd.desc : 'This value has no control settings in the graph.'].filter(Boolean).join(' — ');
     const w = WIDGETS[kindOf(declared ? vd : null, value)](name, vd, value, cw);
     const reset = el('button', 'ib', '↺');
     reset.onclick = () => { reset.blur(); resetVars([name]); };
@@ -537,10 +537,10 @@ function createControls(ctx) {
     for (const sec of controlSections(params, vars)) {
       const closed = sectionClosed(sec, saved);
       if (sec.group !== null) els.push(sectionHead(sec, closed).el);
-      else if (sec.other) { ctl.sub.textContent = 'vars (none declared in "params")'; els.push(ctl.sub); }
+      else if (sec.other) { ctl.sub.textContent = 'Values without control settings'; els.push(ctl.sub); }
       for (const k of sec.keys) place(k, sec.other ? null : params[k] ?? {}, closed);
     }
-    if (!els.length) { ctl.none.textContent = g ? 'none — this graph exposes no vars' : 'none'; els.push(ctl.none); }
+    if (!els.length) { ctl.none.textContent = g ? 'This graph has no adjustable values.' : 'No graph selected.'; els.push(ctl.none); }
     // in order, moving only what is out of place (the scroll position and an open menu stay)
     let prev = null;
     for (const e of els) { const at = prev ? prev.nextSibling : box.firstChild; if (e !== at) box.insertBefore(e, at); prev = e; }
@@ -579,7 +579,7 @@ function createControls(ctx) {
       h.show = () => {
         h.caret.textContent = h.closed ? '▸' : '▾';
         b.setAttribute('aria-expanded', String(!h.closed));
-        b.title = sec.other ? `vars the graph does not declare in "params" (${h.closed ? 'show' : 'hide'} them)` : `${h.closed ? 'show' : 'hide'} the ${h.keys.length} control${h.keys.length === 1 ? '' : 's'} of ${sec.group}`;
+        b.title = sec.other ? `${h.closed ? 'Show' : 'Hide'} values without control settings` : `${h.closed ? 'show' : 'hide'} the ${h.keys.length} control${h.keys.length === 1 ? '' : 's'} of ${sec.group}`;
       };
       ctl.heads.set(sec.key, h);
     }
@@ -630,10 +630,10 @@ function createControls(ctx) {
     // a viewer that cannot write the file (it does not name one) offers no Save
     saveBtn.hidden = !ctl.file;
     saveBtn.disabled = !changed || ctl.saving;
-    saveBtn.title = ctl.file ? `write the ${changed || ''} changed value${changed === 1 ? '' : 's'} into "vars" of ${ctl.file}`.replace('  ', ' ') : '';
+    saveBtn.title = ctl.file ? `Save ${changed || ''} changed value${changed === 1 ? '' : 's'} to ${ctl.file}`.replace('  ', ' ') : '';
     resetBtn.hidden = false;
     resetBtn.disabled = !changed;
-    resetBtn.title = `every value back to ${ctl.file ?? 'the graph'}'s`;
+    resetBtn.title = `Restore the values from ${ctl.file ?? 'the graph'}`;
   }
 
   revertBtn.onclick = async () => {
@@ -684,7 +684,7 @@ function createControls(ctx) {
     ctl.graphVars = j.graphVars ?? ctl.graphVars;
     for (const [k, r] of ctl.rows) { if (Object.hasOwn(ctl.graphVars, k)) r.base = ctl.graphVars[k]; r.sync(); }
     renderBar();
-    ctx.message(`saved ${j.saved.length} value${j.saved.length === 1 ? '' : 's'} to ${j.file}: ${j.saved.join(', ')}`, 'ok', 5000);
+    ctx.message(`Saved ${j.saved.length} value${j.saved.length === 1 ? '' : 's'} to ${j.file} (${j.saved.join(', ')})`, 'ok', 5000);
   };
 
   /**
@@ -758,10 +758,10 @@ function createControls(ctx) {
       const notes = confirmed.map(([k]) => rangeNotes.get(k)).filter(Boolean).join('\n');
       if (!isNum(j.savedAt)) {
         const what = entries.map(([k, v]) => v === null ? `removing ${k}` : `${k} = ${short(v)}`).join(', ');
-        ctx.message(`${what} was not saved: ${reason}`, 'err');
+        ctx.message(`Could not save ${what}. ${reason}`, 'err');
       } else if (saved && !newer) {
-        const result = j.stopped ? `${saved} saved · its cook was stopped`
-          : j.ok ? `${saved} · cooked in ${fmtDuration(j.ms)}` : `${saved} saved, cook failed — ${reason}`;
+        const result = j.stopped ? `Saved ${saved}. The cook stopped.`
+          : j.ok ? `Saved ${saved}. Cooked in ${fmtDuration(j.ms)}.` : `Saved ${saved}. The cook failed: ${reason}`;
         const text = notes && j.ok ? notes : [result, notes].filter(Boolean).join('\n');
         ctx.message(text, notes || (!j.ok && !j.stopped) ? 'err' : j.stopped ? '' : 'ok');
       } else if (notes) ctx.message(notes, 'err');
@@ -771,9 +771,12 @@ function createControls(ctx) {
     }
     const what = Object.entries(vars).map(([k, v]) => `${k} = ${v === null ? short(ctl.values.get(k)) : short(v)}`).join(', ');
     // the cook's own state (time, failing node, where it stopped) is in the status bar; this says what was sent
-    if (j.stopped) ctx.message(`${what} set · its cook was stopped at ${j.stopped}`);
-    else if (j.ok) ctx.message(`${what} · cooked in ${fmtDuration(j.ms)}`, 'ok');
-    else ctx.message(`${j.vars ? `${what} applied, cook failed` : `${what} not applied`} — ${(j.errors ?? []).join('; ') || 'unknown error'}`, 'err');
+    if (j.stopped) ctx.message(`Applied ${what}. The cook stopped at ${j.stopped}.`);
+    else if (j.ok) ctx.message(`Applied ${what}. Cooked in ${fmtDuration(j.ms)}.`, 'ok');
+    else {
+      const error = (j.errors ?? []).join('; ') || 'unknown error';
+      ctx.message(j.vars ? `Applied ${what}. The cook failed: ${error}` : `Could not apply ${what} — ${error}`, 'err');
+    }
     if (j.graphVars) ctl.graphVars = j.graphVars;
     if (j.vars) applyValues(j.vars, now);
   }

@@ -60,7 +60,7 @@ export function createOutliner(ctx, panes) {
   };
   ctx.thumbSizeButton = () => {
     const b = el('button', 'thumb-size', label());
-    b.type = 'button'; b.title = 'the size of the cards\' pictures: small, medium or large (click for the next)'; b.setAttribute('aria-label', 'Picture size of the cards');
+    b.type = 'button'; b.title = 'Click to cycle through small, medium and large pictures.'; b.setAttribute('aria-label', 'Picture size of the cards');
     b.onclick = () => { b.blur(); size = sizes[(sizes.indexOf(size) + 1) % sizes.length]; ctx.store.set('outliner.thumbnailSize', size); applySize(); };
     return b;
   };
@@ -145,8 +145,8 @@ export function createOutliner(ctx, panes) {
             if (document.activeElement !== ds) ds.value = ctx.output.display;
             const node = ctx.graph.shownNode();
             nm.textContent = node ?? '(none)';
-            row.title = ctx.graph.node ? `showing node ${node} (click "${ctx.graph.current()?.output ?? 'output'}" in Nodes to follow the output again)` : `the graph's output, node ${node}`;
-            mt.textContent = ctx.output.loading ? 'cooking…' : ctx.graph.node ? 'node' : 'output';
+            row.title = ctx.graph.node ? `Showing ${node}. Click “${ctx.graph.current()?.output ?? 'output'}” under Nodes to see the graph’s output.` : `Graph output (${node})`;
+            mt.textContent = ctx.output.loading ? 'Cooking…' : ctx.graph.node ? 'node' : 'output';
             mark(row, 'out');
           },
         };
@@ -182,7 +182,7 @@ export function createOutliner(ctx, panes) {
             pm.className = `pmark ${mark?.kind ?? ''}`;
             pm.textContent = mark?.text ?? '';
             pm.title = mark?.title ?? '';
-            row.title = (n.error ?? `${n.type}${n.in?.length ? ' ← ' + n.in.filter(Boolean).join(', ') : ''} — click to show its result`) + (mark ? `\n${mark.title}` : '');
+            row.title = (n.error ?? `${n.type}${n.in?.length ? ' ← ' + n.in.filter(Boolean).join(', ') : ''}. Click to see its result.`) + (mark ? `\n${mark.title}` : '');
           },
         };
       });
@@ -221,7 +221,7 @@ export function createOutliner(ctx, panes) {
             if (thumb.dataset.source !== src) { thumb.dataset.source = src; thumb.hidden = !src; icon.hidden = !!src; if (src) thumb.src = src; }
             const on = L.shown.has(path), e = ctx.objects.get(id);
             ey.classList.toggle('off', !on);
-            ey.title = on ? 'hide (unloads the layer)' : 'show as a reference layer';
+            ey.title = on ? 'Hide and unload this layer' : 'show as a reference layer';
             if (document.activeElement !== ds) ds.value = L.display.get(path) ?? 'view';
             mt.textContent = e?.loading ? 'loading…' : fmtBytes(f.size);
             row.title = `inputs/${path} · ${L.fileText(f)}`;
@@ -236,8 +236,8 @@ export function createOutliner(ctx, panes) {
           },
         };
       });
-      if (!L.list.length) note(s, 'No inputs yet: press Add input, or drop meshes, curves, points, PNG, JPEG or WebP files anywhere on this page. They are kept in inputs/, where the graphs read them.');
-      else note(s, 'files in inputs/, where the graphs read them');
+      if (!L.list.length) note(s, 'No inputs yet. Click Add input or drop mesh, curve, point, PNG, JPEG or WebP files here. Graphs read these files from inputs/.');
+      else note(s, 'Graphs read these files from inputs/.');
     }
     tabCount('outputs', ctx.outputs?.count);
     // guides
@@ -258,13 +258,13 @@ export function createOutliner(ctx, panes) {
             ey.title = hidden ? 'show' : 'hide (H)';
             kind.textContent = EDITOR_NAMES[m.kind];
             nm.textContent = m.name;
-            row.title = `${EDITOR_NAMES[m.kind]} "${m.name}" — role "${m.kind}" in inputs/markers.json`;
+            row.title = `${EDITOR_NAMES[m.kind]} “${m.name}” (${m.kind} in inputs/markers.json)`;
             mark(row, id);
           },
         };
       });
       // without a graph the welcome covers the view, so there is nowhere to place one yet
-      if (!G.list.length) note(s, ctx.graph.list.length ? 'None yet: add one with the + button or a right click in the view.' : 'None yet: they are placed in the view, which shows once there is a graph.');
+      if (!G.list.length) note(s, ctx.graph.list.length ? 'No guides yet. Click + or right-click in the view to add one.' : 'No guides yet. You can add them to the view once a graph is open.');
     }
   }
   return { render, showTab, setTabShown };

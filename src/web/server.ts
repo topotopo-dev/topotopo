@@ -20,6 +20,8 @@ import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { encodePNG } from '../render/png.ts';
+import { thumbOptions } from '../render/preview.ts';
+import { NAMED_VIEWS } from '../render/raster.ts';
 import { MIME, appDir, threeDir } from '../viewer/server.ts';
 import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
 import { addLibrary, addWorkspace, BUILTIN_LIBRARY, loadConfig } from '../config.ts';
@@ -28,7 +30,7 @@ import { VERSION_RE, WORKSPACE_EXT, WORKSPACE_PACKAGES, initPackage, locate, man
 import type { WorkspaceManifest } from '../workspace.ts';
 import { folderKey, forgetScans, forgetScansOf, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
-import { graphFiles } from '../session.ts';
+import { graphFiles, readGraphFile } from '../session.ts';
 import type { BakeState, LibraryScan, Package, PlaceRef } from './library.ts';
 import type { LibraryRef, WebConfig } from '../config.ts';
 import { builtinLibrary, compareVersions, copyRecord, isDefaultOutput, publishedVersions, startsBigVersion, workingHash } from '../packages/registry.ts';
@@ -42,7 +44,7 @@ import { NODE_CACHE_MAX_BYTES, clearNodeCache, nodeCacheFolder, nodeCacheUsage }
 import { TOPOTOPO_VERSION, fetchLatestVersion, isNewerVersion } from '../host/version.ts';
 import { BakeQueue, is3DOutput, OutputPreviews } from './bake.ts';
 import { editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
-import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, Urls, UserRow } from './pages.ts';
+import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, ThumbnailFrame, Urls, UserRow } from './pages.ts';
 import { recentKey, recentStore } from './recent.ts';
 import type { RecentOpen } from './recent.ts';
 import { PICTURE_STRIP, folderPage } from './folder-page.ts';
@@ -56,6 +58,7 @@ const cli = path.resolve(here, '..', import.meta.url.endsWith('.ts') ? 'cli.ts' 
 const RESCAN_MS = 5 * 60_000;
 const EDITOR_START_MS = 60_000;
 const DEFAULT_OUTPUT = '@default';
+const MISSING_OUTPUT = 'This package has no published output at this address.';
 const OUTPUT_ERRORS = {
   unsupported: { status: 415, text: 'This kind of output cannot be shown in 3D.' },
   'too-large': { status: 413, text: 'This output is too large to show in 3D.' },
@@ -361,10 +364,15 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   };
   /** when the packages were last read again for an address none has (a board may keep asking for a removed one) */
   let missRescan = 0;
+  const findAfterRescan = (lookup: () => Package | undefined) => {
+    const p = lookup();
+    if (p || Date.now() - missRescan <= 3000) return p;
+    missRescan = Date.now();
+    rescanPackages();
+    return lookup();
+  };
   const find = (lib: string, id: string) => {
-    let p = packages.get(`${lib}/${id}`);
-    // made a moment ago, before the watch noticed: read the packages again, at most every few seconds
-    if (!p && Date.now() - missRescan > 3000) { missRescan = Date.now(); rescanPackages(); p = packages.get(`${lib}/${id}`); }
+    const p = findAfterRescan(() => packages.get(`${lib}/${id}`));
     if (!p || publishedPackage(p)) throw new HttpError(404, `no package "${id}" in library "${lib}"`);
     return p;
   };
@@ -858,7 +866,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const editorFor = (p: Package) => {
     const child = spawn(process.execPath, [cli, 'edit', p.dir, '--json'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       detached: o.session && sessionChildDetached,
-      env: { ...process.env, TOPOTOPO_EDITOR_REOPEN: new URL(urls.edit(p.lib, p.id)!, base).href,
+      env: { ...process.env, TOPOTOPO_WEB_URL: base, TOPOTOPO_EDITOR_REOPEN: new URL(urls.edit(p.lib, p.id)!, base).href,
         TOPOTOPO_EDITOR_SESSION: o.session ? '1' : undefined } });
     const editor = { child, package: p.manifest.title, url: null as string | null, memory: null as number | null };
     editors.set(p.dir, editor);
@@ -985,10 +993,30 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const pageOf = (p: Package) => { const r = rootOf(p); return urls.folder(r.kind, r.name, p.rel); };
   const outputUrl = (p: Package, output = DEFAULT_OUTPUT) =>
     `${urls.package(p.lib, p.id)}/output/${output === DEFAULT_OUTPUT ? output : enc(output)}`;
+  const publishedOutput = (v: VersionInfo, output: string) =>
+    output === DEFAULT_OUTPUT ? v.default : Object.hasOwn(v.outputs, output) ? v.outputs[output] : undefined;
 
   // ---------------------------------------------------------------- page data
   /** A package's thumbnail of one of its outputs (thumbs/<output>.png, which TopoTopo's built-in packages keep). */
   const outputThumb = (p: Package, output: string) => (fs.existsSync(path.join(p.dir, 'thumbs', `${output}.png`)) ? `/p/${enc(p.lib)}/${enc(p.id)}/thumbs/${enc(output)}.png` : undefined);
+  const outputFrame = (p: Package, version: string, graph: string, poster: string | null): ThumbnailFrame | undefined => {
+    // The kept built-in thumbnails were baked with the 32° sphere fit.
+    const baked: ThumbnailFrame | undefined = isBuiltin(p) && poster ? { fit: 'sphere' } : undefined;
+    const file = graphFiles(path.join(p.dir, 'versions', version)).get(graph);
+    if (!file) return baked;
+    const read = readGraphFile(file);
+    if (!('graph' in read) || !Object.keys(read.graph?.meta?.thumbnail_render ?? {}).length) return baked;
+    try {
+      const { azimuth, elevation, zoom, target, bounds, camera, grid, views, transparent, environment } = thumbOptions(read.graph);
+      const view = views?.[0];
+      return {
+        azimuth: view?.startsWith('persp@') ? Number(view.slice(6)) : (view ? NAMED_VIEWS[view] : undefined) ?? azimuth,
+        elevation, zoom, target, bounds, camera,
+        grid: grid ?? (transparent || (environment && environment !== 'plain') ? false : undefined),
+        ...baked,
+      };
+    } catch { return baked; }
+  };
   /** A package's preview as a picture, when it has one: its baked thumbnail, a built-in package's first output's. */
   const previewOf = (p: Package) => {
     if (isBuiltin(p)) { const v = publishedVersions(p.dir, p.manifest.name ?? '').at(-1)?.version; return builtinAt.get(p.dir)?.thumb ? urls.thumb(p.lib, p.id, v) : undefined; }
@@ -1727,6 +1755,16 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const glb = !isBuiltin(p) && fs.existsSync(path.join(webDir(p.dir), 'preview.glb'));
         return html(embedPage({ lib: p.lib, id: p.id, title: p.manifest.title, glb, version: c.version, packageUrl: urls.package(p.lib, p.id) }, urls), true);
       }
+      if (seg[0] === 'output' && seg.length === 3) {
+        if (write) throw new HttpError(405, 'GET');
+        let name: string, output: string;
+        try { name = decodeURIComponent(seg[1]); output = decodeURIComponent(seg[2]); }
+        catch { return html(missingPage(MISSING_OUTPUT, '/'), false, 404); }
+        const p = findAfterRescan(() => packageHomes().get(name));
+        const v = p && !publishedPackage(p) ? publishedVersions(p.dir, name).at(-1) : undefined;
+        if (p && v && publishedOutput(v, output)) return redirect(302, outputUrl(p, output));
+        return html(missingPage(MISSING_OUTPUT, p ? pageOf(p) : '/'), false, 404);
+      }
       if (seg[0] === 'p' && seg.length >= 3) {
         const rest = seg.slice(3);
         if (rest[0] === 'edit') {
@@ -1773,14 +1811,16 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           const output = decodeURIComponent(rest[1]);
           const version = p.manifest.name ? publishedVersions(p.dir, p.manifest.name).at(-1) : undefined;
           const named = output !== DEFAULT_OUTPUT;
-          const info = version && (!named ? version.default : Object.hasOwn(version.outputs, output) ? version.outputs[output] : undefined);
-          if (!version || !info) return html(missingPage('This package has no published output at this address.', pageOf(p)), false, 404);
+          const info = version && publishedOutput(version, output);
+          if (!version || !info) return html(missingPage(MISSING_OUTPUT, pageOf(p)), false, 404);
           const type = named ? `${version.package}/${output}` : version.package;
           const error = is3DOutput(info.kind) ? undefined : OUTPUT_ERRORS.unsupported;
           if (rest.length === 2) {
+            const poster = named ? outputThumb(p, output) ?? null : null;
             return html(outputPage({
-              title: info.label || type, link: pageOf(p), poster: named ? outputThumb(p, output) ?? null : null,
+              title: info.label || type, link: pageOf(p), poster,
               src: error ? null : `${outputUrl(p, output)}/model.glb`, error: error?.text,
+              thumbnailFrame: error ? undefined : outputFrame(p, version.version, info.graph, poster),
             }, urls), 'view');
           }
           if (error) return send(error.status, error.text);

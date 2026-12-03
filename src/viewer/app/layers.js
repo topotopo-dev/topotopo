@@ -184,14 +184,14 @@ export function createLayers(ctx) {
     if (f.size > MAX_UPLOAD) return { error: `${f.name}: ${fmtBytes(f.size)} is over the ${MAX_UPLOAD / 1024 ** 2} MB limit` };
     const put = async (overwrite) => {
       const t0 = performance.now();
-      const tick = () => ctx.message(`uploading ${f.name}${tag} · ${fmtBytes(f.size)} · ${((performance.now() - t0) / 1000).toFixed(0)} s`, 'busy');
+      const tick = () => ctx.message(`Uploading ${f.name}${tag} · ${fmtBytes(f.size)} · ${((performance.now() - t0) / 1000).toFixed(0)} s`, 'busy');
       tick();
       const timer = setInterval(tick, 500);
       try { return await api.upload(f, overwrite); } finally { clearInterval(timer); }
     };
     let r = await put(false);
     if (r.status === 409) {
-      ctx.message(`${f.name}${tag}: inputs/ already has this file`);
+      ctx.message(`${f.name}${tag} is already in inputs/.`);
       if (!await ctx.ask(`inputs/${r.j.path ?? f.name} exists — replace it?`, 'Replace', 'Keep')) return { kept: r.j.path ?? f.name };
       r = await put(true);
     }
@@ -202,7 +202,7 @@ export function createLayers(ctx) {
   L.upload = (files, folders) => {
     uploads = uploads.then(async () => {
       const added = [], kept = [], errors = [];
-      if (folders.length) errors.push(`folders are not supported, drop the files inside instead (skipped ${folders.map((f) => f + '/').join(', ')})`);
+      if (folders.length) errors.push(`Drop the files inside the folders. Skipped ${folders.map((f) => f + '/').join(', ')}.`);
       for (const [i, f] of files.entries()) {
         const r = await uploadOne(f, files.length > 1 ? ` (${i + 1}/${files.length})` : '');
         if (r.path) {
@@ -217,7 +217,7 @@ export function createLayers(ctx) {
         } else if (r.kept) kept.push(r.kept);
         else if (r.error) errors.push(r.error);
       }
-      const msg = [added.length ? `added ${added.map((p) => 'inputs/' + p).join(', ')}${L.where ? ' ' + L.where : ''}` : '', kept.length ? `kept the existing ${kept.map((p) => 'inputs/' + p).join(', ')}` : '', ...errors].filter(Boolean).join(' · ');
+      const msg = [added.length ? `Added ${added.map((p) => 'inputs/' + p).join(', ')}${L.where ? ' ' + L.where : ''}` : '', kept.length ? `Kept ${kept.map((p) => 'inputs/' + p).join(', ')}` : '', ...errors].filter(Boolean).join(' · ');
       if (msg) ctx.message(msg, errors.length ? 'err' : added.length ? 'ok' : '');
     });
   };

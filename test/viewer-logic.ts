@@ -419,7 +419,7 @@ section('placing: one guide, then back (section 7)');
   check(hint('Null: click the ground or the geometry', null, null), 'the null hint has no Finish or Remove last button');
   click(10, 10);
   check(placed(1, 'site', [[1, 2, 1]]), 'one null click makes a null, ends placing and selects the null alone');
-  check(messages.length === 1 && messages[0].join() === `added ${guides.list[0].name},ok,1500,1500`,
+  check(messages.length === 1 && messages[0].join() === `Added ${guides.list[0].name},ok,1500,1500`,
     'placing a null only sends its added message in the success style for 1.5 seconds');
 
   guides.setMode('path');
@@ -1209,7 +1209,7 @@ section('Controls rules (section 8)');
   const secs = vars.controlSections(
     { count: { group: 'Scatter' }, size: { group: 'Rocks' }, seed: {}, gap: { group: 'Rocks' }, jitter: { group: ' Scatter ' }, blank: { group: '' } },
     { count: 1, size: 1, seed: 1, gap: 1, jitter: 1, blank: 1, smallest: 0.2 });
-  check(JSON.stringify(secs.map((s: any) => [s.group, s.keys.join()])) === JSON.stringify([[null, 'seed,blank'], ['Scatter', 'count,jitter'], ['Rocks', 'size,gap'], ['other vars', 'smallest']]),
+  check(JSON.stringify(secs.map((s: any) => [s.group, s.keys.join()])) === JSON.stringify([[null, 'seed,blank'], ['Scatter', 'count,jitter'], ['Rocks', 'size,gap'], ['Other values', 'smallest']]),
     `sections: ungrouped first, then groups in declaration order holding their params, then "other vars" (${JSON.stringify(secs.map((s: any) => s.group))})`);
   const otherSec = secs[3], rocks = secs[2], loose = vars.controlSections({}, { a: 1 });
   check(vars.sectionClosed(otherSec) && !vars.sectionClosed(rocks) && vars.sectionClosed(rocks, { 'g:Rocks': true }) && !vars.sectionClosed(otherSec, { other: false })
@@ -1234,7 +1234,7 @@ section('Controls rules (section 8)');
   check(!vars.serverValueWins({ ...st, pending: { seed: 2 } }, 'seed', 1e9) && !vars.serverValueWins({ ...st, unacked: new Map([['seed', 1]]) }, 'seed', 1e9)
     && !vars.serverValueWins({ ...st, active: 'seed' }, 'seed', 1e9) && !vars.serverValueWins({ ...st, typing: (k: string) => k === 'seed' }, 'seed', 1e9),
     'nor while a change is on the way (pending, unanswered), dragged or typed');
-  check(vars.sessionText(0, 'terrain.json') === 'values as in terrain.json' && vars.sessionText(1, 'terrain.json') === '1 value differs from terrain.json' && vars.sessionText(3, null) === '3 values differ from the graph',
+  check(vars.sessionText(0, 'terrain.json') === 'Values match terrain.json' && vars.sessionText(1, 'terrain.json') === '1 value changed from terrain.json' && vars.sessionText(3, null) === '3 values changed from the graph',
     'the line above the Controls over a graph file');
 }
 
@@ -1244,17 +1244,17 @@ section('package save line and revert');
   const state = { pending: false, error: '', savedAt: null as number | null };
   check(vars.packageSaveText(state) === '' && vars.packageSaveText({ ...state, pending: true }) === 'Saving…', 'the save line starts empty and says when a save is on its way');
   vars.finishPackageSave(state, undefined, 'file is locked', at + 1);
-  check(vars.packageSaveText(state) === 'Not saved: file is locked' && vars.packageSaveText({ ...state, pending: true }) === 'Saving…', 'a failure stands while idle, and a new save shows its progress');
+  check(vars.packageSaveText(state) === 'Could not save. file is locked' && vars.packageSaveText({ ...state, pending: true }) === 'Saving…', 'a failure stands while idle, and a new save shows its progress');
   vars.finishPackageSave(state, at, '');
-  check(vars.packageSaveText(state) === 'Not saved: file is locked', 'an earlier save that answers late does not clear a later failure');
+  check(vars.packageSaveText(state) === 'Could not save. file is locked', 'an earlier save that answers late does not clear a later failure');
   vars.finishPackageSave(state, savedAt, '');
   vars.finishPackageSave(state, at, '');
   check(vars.packageSaveText(state) === 'Saved 14:02', 'a successful save clears the failure and keeps the latest write time');
-  check(vars.revertTitle(at) === 'Put back the values and guides as they were when you opened this tab (13:40)', 'the Revert button explains when its values and guides were read');
+  check(vars.revertTitle(at) === 'Restore the values and guides from when you opened this tab (13:40)', 'the Revert button explains when its values and guides were read');
   const ask = (values: number, guides: number, added: string[] = []) => vars.revertAsk(at, values, guides, added);
-  const end = 'as they were at 13:40, when you opened this tab? Undo brings your changes back.';
-  check(ask(1, 0) === `Put back 1 value ${end}` && ask(0, 2) === `Put back 2 guides ${end}`
-    && ask(2, 1) === `Put back 2 values and 1 guide ${end}` && ask(1, 0, ['stones']) === `Put back 1 value ${end} stones is new since then and stays.`,
+  const end = 'to how they were when you opened this tab at 13:40? Use Undo to bring back your changes.';
+  check(ask(1, 0) === `Restore 1 value ${end}` && ask(0, 2) === `Restore 2 guides ${end}`
+    && ask(2, 1) === `Restore 2 values and 1 guide ${end}` && ask(1, 0, ['stones']) === `Restore 1 value ${end} stones was added later and will stay.`,
   'the ask counts values, guides or both and names new graphs');
 
   const graphs = new Map([['road', { width: 3, tint: [1, 0, 0], curb: true }], ['path', { radius: 5 }]]);
@@ -1267,9 +1267,9 @@ section('package save line and revert');
     { name: 'road', before: { width: 8, curb: null, detail: 2 }, after: { width: 3, curb: true, detail: null } },
     { name: 'path', before: { radius: 7 }, after: { radius: 5 } },
   ]), 'revert uses the first values across graphs, restores missing values, removes additions and leaves the new graph alone');
-  check(vars.pastRangeText('road_width', { min: 3, max: 14 }, -50) === 'road_width = -50 is past its range 3 to 14: kept. Undo or ↺ brings it back.'
-    && vars.pastRangeText('road_width', { max: 14 }, 15).includes('past its maximum of 14')
-    && vars.pastRangeText('road_width', { min: 3 }, 2).includes('past its minimum of 3')
+  check(vars.pastRangeText('road_width', { min: 3, max: 14 }, -50) === 'Kept road_width = -50 outside its range 3 to 14. Use Undo or ↺ to bring it back.'
+    && vars.pastRangeText('road_width', { max: 14 }, 15).includes('outside its maximum of 14')
+    && vars.pastRangeText('road_width', { min: 3 }, 2).includes('outside its minimum of 3')
     && !vars.pastRangeText('road_width', { default: 3 }, 100) && !vars.pastRangeText('road_width', { min: 3, max: 14 }, 14),
   'a typed value beyond a declared bound is kept and names the range or bound, with no warning for a derived bound');
 }
@@ -1280,33 +1280,36 @@ section('cook state line');
   check(cooking.fmtDuration(850) === '850 ms' && cooking.fmtDuration(4210) === '4.21 s' && cooking.fmtDuration(12345) === '12.3 s' && cooking.fmtDuration(125000) === '2 min 05 s',
     'durations: ms, s, min');
   const l1 = cooking.cookLine(run({}), 500);
-  check(l1.kind === 'running' && l1.text === 'cooking eroded · 2.50 s' && /eroded has cooked for 2\.00 s/.test(l1.title), `running: the node and the time, counted on between events (${l1.text})`);
-  check(cooking.cookLine(run({ inner: 'copy', node: 'loop' })).text === 'cooking loop › copy · 2.00 s' && cooking.cookLine(run({ kinds: ['export'] })).text.startsWith('exporting eroded'),
+  check(l1.kind === 'running' && l1.text === 'Cooking eroded · 2.50 s' && /eroded has been running for 2\.00 s/.test(l1.title), `running: the node and the time, counted on between events (${l1.text})`);
+  check(cooking.cookLine(run({ inner: 'copy', node: 'loop' })).text === 'Cooking loop › copy · 2.00 s' && cooking.cookLine(run({ kinds: ['export'] })).text.startsWith('Exporting eroded'),
     'a nested node beside its loop; an export says so');
   const l2 = cooking.cookLine(run({ stopping: true }));
-  check(l2.kind === 'stopping' && l2.text === 'stopping after eroded · 2.00 s' && /cannot be interrupted mid-way/.test(l2.title), `a stop on its way says the node runs to its end (${l2.text})`);
-  check(/the new value follows/.test(cooking.cookLine(run({ superseded: true })).text), 'a newer value waiting for the node to end says so');
-  check(cooking.cookLine(run({ elapsed: 40 }), 20).text === 'cooked in 13.2 s' && cooking.cookLine(run({ elapsed: 40 }), 200).kind === 'running',
+  check(l2.kind === 'stopping' && l2.text === 'Stopping after eroded · 2.00 s'
+    && l2.title.endsWith('The cook stops after the current node finishes. The view keeps the last finished cook.'), `a stop on its way says the node runs to its end (${l2.text})`);
+  check(/New value queued/.test(cooking.cookLine(run({ superseded: true })).text), 'a newer value waiting for the node to end says so');
+  const finished = cooking.cookLine(run({ elapsed: 40 }), 20);
+  check(finished.text === 'Cooked in 13.2 s' && finished.title === 'The full graph took 13.2 s to cook.'
+    && cooking.cookLine(run({ elapsed: 40 }), 200).kind === 'running',
     `a cook shows as running once it has run ${cooking.SHOW_AFTER} ms (short ones do not flicker)`);
   const fail = cooking.cookLine({ running: null, last: { ok: false, ms: 30, error: { node: 'scatter', message: 'no points to scatter on\nsecond line' } } });
-  check(fail.kind === 'failed' && fail.text === 'failed at scatter: no points to scatter on' && /second line/.test(fail.title), `a failure: the node and the message (${fail.text})`);
+  check(fail.kind === 'failed' && fail.text === 'Cook failed at scatter: no points to scatter on' && /second line/.test(fail.title), `a failure: the node and the message (${fail.text})`);
   const stopped = cooking.cookLine({ running: null, last: { ok: false, ms: 30, stopped: 'eroded' } });
-  check(stopped.kind === 'stopped' && /stopped at eroded · the view shows the last finished cook/.test(stopped.text) && cooking.cookLine(null).kind === 'none',
+  check(stopped.kind === 'stopped' && /Stopped at eroded\. Showing the last finished cook\./.test(stopped.text) && cooking.cookLine(null).kind === 'none',
     'a stop: where, and that the view shows the last finished cook');
   // a result that cooked but could not be shown: a failure line; a failed or stopped cook, or one running, says more
   const ok = { running: null, last: { ok: true, ms: 30 } };
   const pv = cooking.cookLine(ok, 0, 'preview failed: offset is out of bounds\nat line 2');
   check(pv.kind === 'failed' && pv.text === 'preview failed: offset is out of bounds' && /keeps the last result/.test(pv.title) && cooking.cookLine(null, 0, 'preview failed: x').kind === 'failed',
     `a preview that failed after a good cook shows as a failure (${pv.text})`);
-  check(cooking.cookLine({ running: null, last: { ok: false, ms: 30, error: { node: 'scatter', message: 'no points' } } }, 0, 'preview failed: x').text === 'failed at scatter: no points'
+  check(cooking.cookLine({ running: null, last: { ok: false, ms: 30, error: { node: 'scatter', message: 'no points' } } }, 0, 'preview failed: x').text === 'Cook failed at scatter: no points'
     && cooking.cookLine({ running: null, last: { ok: false, ms: 30, stopped: 'eroded' } }, 0, 'preview failed: x').kind === 'stopped' && cooking.cookLine(run({}), 0, 'preview failed: x').kind === 'running',
     'a failed cook, a stop and a running cook keep their own lines over a failed preview');
   const cmp = { package: 'studio/trees', from: '1.1', to: '1.3', done: 2, total: 8, what: 'graphs/main.json pine with studio/trees 1.3', elapsed: 1500, stopping: false };
   const c1 = cooking.compareLine(cmp, 500);
-  check(c1.kind === 'running' && c1.text === 'before/after studio/trees 1.1 → 1.3 · 3/8 graphs/main.json pine with studio/trees 1.3 · 2.00 s' && /Stop ends it at the next node/.test(c1.title),
+  check(c1.kind === 'running' && c1.text === 'Comparing studio/trees 1.1 → 1.3 · 3/8 graphs/main.json pine with studio/trees 1.3 · 2.00 s' && /Stop waits for the current node to finish/.test(c1.title),
     `a package update's before/after: the versions, the cook it is on, the time (${c1.text})`);
   const c2 = cooking.compareLine({ ...cmp, stopping: true });
-  check(c2.kind === 'stopping' && c2.text === 'stopping the before/after of studio/trees 1.1 → 1.3 · 1.50 s' && cooking.compareLine({ ...cmp, total: 0, what: 'starting' }).text === 'before/after studio/trees 1.1 → 1.3 · starting · 1.50 s',
+  check(c2.kind === 'stopping' && c2.text === 'Stopping comparison for studio/trees 1.1 → 1.3 · 1.50 s' && cooking.compareLine({ ...cmp, total: 0, what: 'starting' }).text === 'Comparing studio/trees 1.1 → 1.3 · starting · 1.50 s',
     'stopping, and before the first cook');
 }
 
@@ -1314,47 +1317,47 @@ section('output cook progress');
 {
   const progress = { total: 735, ready: 312, failed: 0, waiting: 422, cooking: 'Ridge', left_ms: 181000 };
   const line = cooking.progressLine(progress);
-  check(line.text === '312 of 735 ready · cooking Ridge · about 4 min left' && line.done === 312 && line.total === 735 && !line.hidden,
+  check(line.text === '312 of 735 ready · Cooking Ridge · about 4 min left' && line.done === 312 && line.total === 735 && !line.hidden,
     'output progress names the running cook and rounds the minutes up');
   const seconds = cooking.progressLine({ ...progress, failed: 3, left_ms: 39150 });
-  check(seconds.text === '312 of 735 ready · cooking Ridge · about 40 s left · 3 failed' && seconds.done === 315,
+  check(seconds.text === '312 of 735 ready · Cooking Ridge · about 40 s left · 3 failed' && seconds.done === 315,
     'output progress rounds the seconds up and counts failures as done');
-  check(cooking.progressLine({ ...progress, left_ms: 60000 }).text === '312 of 735 ready · cooking Ridge · about 1 min left',
+  check(cooking.progressLine({ ...progress, left_ms: 60000 }).text === '312 of 735 ready · Cooking Ridge · about 1 min left',
     'a minute left is shown in minutes');
   check(cooking.progressLine({ ...progress, cooking: null }).text === '312 of 735 ready · about 4 min left', 'the name is omitted between cooks');
-  check(cooking.progressLine({ ...progress, left_ms: null }).text === '312 of 735 ready · cooking Ridge', 'the time is omitted until there is an estimate');
+  check(cooking.progressLine({ ...progress, left_ms: null }).text === '312 of 735 ready · Cooking Ridge', 'the time is omitted until there is an estimate');
   check(cooking.progressLine({ ...progress, cooking: null, left_ms: null }).text === '312 of 735 ready', 'the ready count shows without a name or estimate');
   const failed = cooking.progressLine({ ...progress, ready: 732, failed: 3, waiting: 0, cooking: null, left_ms: null });
   check(failed.text === '732 ready · 3 failed' && failed.done === 735 && !failed.hidden, 'finished progress with failures shows both counts');
   check(cooking.progressLine({ ...progress, ready: 735 }).hidden, 'finished progress without failures is hidden');
   check(cooking.progressLine({ total: 1, ready: 0, failed: 0, cooking: 'Ridge' }).hidden
     && cooking.progressLine({ total: 0, ready: 0, failed: 0 }).hidden, 'progress is hidden for one result or none');
-  check(cooking.waitLine({ line: 0 }) === 'cooking…', 'a running output says cooking');
-  check(cooking.waitLine({ line: 1 }) === 'waiting · next', 'the first waiting output says it is next');
-  check(cooking.waitLine({ line: 5 }) === 'waiting · 5 before it', 'a waiting output says how many cooks come before it');
-  check(cooking.waitLine({}) === 'cooking…', 'a loading output without a position says cooking');
+  check(cooking.waitLine({ line: 0 }) === 'Cooking…', 'a running output says cooking');
+  check(cooking.waitLine({ line: 1 }) === 'Up next', 'the first waiting output says it is next');
+  check(cooking.waitLine({ line: 5 }) === 'Waiting (5 ahead)', 'a waiting output says how many cooks come before it');
+  check(cooking.waitLine({}) === 'Cooking…', 'a loading output without a position says cooking');
 }
 
 section('the Packages tab: a package\'s state and source, the Scene tree\'s mark, an update\'s places');
 {
   const p = (o: any) => ({ package: 'studio/trees', version: '1.1', newer: [], working: [{ place: 'library "lib"', dir: '/lib/trees' }], followed: null, ...o });
   const cur = pkgs.packageState(p({})), small = pkgs.packageState(p({ small: '1.3', big: '2.0' })), big = pkgs.packageState(p({ big: '2.0' }));
-  check(cur.kind === 'current' && cur.text === 'up to date' && small.kind === 'update' && small.text === 'update available' && /1\.3 is the newest 1\.x; 2\.0 is a big version, a step of its own/.test(small.title) && big.kind === 'update',
+  check(cur.kind === 'current' && cur.text === 'up to date' && small.kind === 'update' && small.text === 'update available' && /1\.3 is the latest 1\.x release\. 2\.0 is a major update/.test(small.title) && big.kind === 'update',
     'the badge: up to date, or update available (a small one, a big one)');
   const fol = pkgs.packageState(p({ small: '1.3', followed: { place: 'library "lib"', dir: '/lib/trees' } }));
-  check(fol.kind === 'live' && fol.text === 'live' && /shows the edits of \/lib\/trees \(library "lib"\) instead of the published copy of 1\.1/.test(fol.title) && /1\.3 is the newest/.test(fol.title),
+  check(fol.kind === 'live' && fol.text === 'live' && /follows \/lib\/trees \(library "lib"\) in place of published version 1\.1/.test(fol.title) && /1\.3 is the latest/.test(fol.title),
     `live: said even when an update exists (${fol.text})`);
   check(pkgs.packageState(p({ error: 'no place this package looks in has a package studio/trees' })).kind === 'error', 'a package no place has: the error');
   check(pkgs.placesText(['the workspace "valley"', 'library "lib"']) === 'the workspace "valley", library "lib"' && pkgs.packageState(p({ package: 'topotopo/nature', places: ['TopoTopo\'s built-in library'] })).title === '1.1 is the newest version in TopoTopo\'s built-in library'
     && cur.title === '1.1 is the newest version in the places the package looks in', 'the badge names the place that has its package, TopoTopo\'s built-in library by what it is');
-  check(/published copy of 1\.1: it changes only when you update/.test(pkgs.sourceText(p({}))) && /showing edits from lib\/trees as they are saved · exports use the published version · this session only/.test(pkgs.sourceText(p({ followed: { place: 'library "lib"', dir: '/lib/trees' } }))),
+  check(/Using published version 1\.1 until you update/.test(pkgs.sourceText(p({}))) && /Showing saved edits from lib\/trees for this session\. Exports use the published version/.test(pkgs.sourceText(p({ followed: { place: 'library "lib"', dir: '/lib/trees' } }))),
     'the source switch says what each state means');
-  check(!/you are editing|I'm editing/.test(pkgs.savedOffer('studio/trees')) && /new edits in its working folder that are not published yet/.test(pkgs.savedOffer('studio/trees')), 'the offer after a save does not assume the reader is its author');
+  check(!/you are editing|I'm editing/.test(pkgs.savedOffer('studio/trees')) && /has unpublished edits/.test(pkgs.savedOffer('studio/trees')), 'the offer after a save does not assume the reader is its author');
   const named = pkgs.outputLine('studio/trees', { type: 'studio/trees/pine', kind: 'mesh', tags: ['conifer'], used: true }), dflt = pkgs.outputLine('studio/trees', { type: 'studio/trees', tags: [] });
   check(JSON.stringify(named) === '{"name":"pine","kind":"mesh","tags":["conifer"],"used":true}' && JSON.stringify(dflt) === '{"name":"(default)","kind":"","tags":[],"used":false}', 'an output in a box: its name in the package, its kind, tags and whether the package uses it');
   const rows = new Map([['studio/trees', p({ small: '1.3' })], ['studio/rocks', p({ package: 'studio/rocks', small: '1.2', followed: { library: '../lib', dir: '/lib/rocks' } })], ['nordic/moss', p({ package: 'nordic/moss' })]]);
   const late = pkgs.nodeMark(['studio/trees'], rows), fm = pkgs.nodeMark(['studio/rocks'], rows);
-  check(late?.kind === 'update' && late.text === '↑ 1.3' && late.package === 'studio/trees' && /studio\/trees 1\.1 is in use: 1\.3 is a small update \(click: its box in the Packages tab\)/.test(late.title) && fm?.text === 'live' && fm.kind === 'live' && fm.package === 'studio/rocks' && /1\.2 is out/.test(fm.title),
+  check(late?.kind === 'update' && late.text === '↑ 1.3' && late.package === 'studio/trees' && /Using studio\/trees 1\.1\. 1\.3 is a small update\. Click to open its card in Packages/.test(late.title) && fm?.text === 'live' && fm.kind === 'live' && fm.package === 'studio/rocks' && /Version 1\.2 is available/.test(fm.title),
     'the Scene tree marks a node of a package with an update (↑ and the version) and one shown live ("live", also when an update exists)');
   check(pkgs.nodeMark(['nordic/moss'], rows) === null && pkgs.nodeMark(undefined, rows) === null && pkgs.nodeMark(['studio/rocks', 'studio/trees'], rows)?.text === 'live',
     'none for a package up to date or a node of no package; live first');
@@ -1363,12 +1366,14 @@ section('the Packages tab: a package\'s state and source, the Scene tree\'s mark
   const place = (o: any) => ({ before: { ok: true, errors: [] }, after: { ok: true, errors: [] }, diff: { identical: false, verdict: 'shape changed by up to 50 cm (5.025% of the bbox diagonal)', hausdorff: 0.5 }, views: { a: true, b: true, overlay: true }, ...o });
   check(pkgs.placeVerdict(place({}), t).text === 'shape changed by up to 50 cm' && pkgs.placeVerdict(place({ diff: { identical: false, verdict: 'shape changed by up to 1.618 m (9% of the bbox diagonal), and the topology differs', hausdorff: 1.618 } }), t).text === 'shape changed by up to 1.62 m, and its faces differ'
     && pkgs.placeVerdict(place({ diff: { identical: true, verdict: 'no geometric change (…)' } }), t).text === 'no change'
-    && pkgs.placeVerdict(place({ after: { ok: false } }), t).text === 'does not cook with 1.3' && pkgs.placeVerdict(place({ after: { ok: false }, before: { ok: false } }), t).kind === 'failed',
+    && pkgs.placeVerdict(place({ after: { ok: false } }), t).text === 'Fails to cook with 1.3'
+    && pkgs.placeVerdict(place({ after: { ok: false }, before: { ok: false } }), t).text === 'Fails to cook with both 1.1 and 1.3'
+    && pkgs.placeVerdict(place({ before: { ok: false } }), t).text === 'Cooks only with 1.3',
     'a place says what changed in one line, in metres or centimetres; or which version it does not cook with');
   check(pkgs.firstView(place({})) === 'overlay' && pkgs.firstView(place({ diff: { identical: true } })) === 'b' && pkgs.firstView(place({ views: { a: true, b: false, overlay: false } })) === 'a'
     && pkgs.firstView(place({ views: { a: false, b: false, overlay: false } })) === null, 'a place shows the overlay where it changed, else b, else a');
-  check(pkgs.shortText({ target: t, places: [place({}), place({ diff: { identical: true } }), place({ after: { ok: false }, diff: null })] }) === '3 places: 1 does not cook with 1.3, 1 changes, 1 stays the same'
-    && pkgs.shortText({ target: t, places: [place({ diff: { identical: true } })] }) === 'nothing changes in the place the package uses it' && /no graph of the package uses studio\/trees/.test(pkgs.shortText({ target: t, places: [] }))
+  check(pkgs.shortText({ target: t, places: [place({}), place({ diff: { identical: true } }), place({ after: { ok: false }, diff: null })] }) === '3 uses · 1 fails to cook with 1.3, 1 changes, 1 stays the same'
+    && pkgs.shortText({ target: t, places: [place({ diff: { identical: true } })] }) === 'No changes across 1 use.' && /No graph uses studio\/trees/.test(pkgs.shortText({ target: t, places: [] }))
     && pkgs.stepText({ big: true, up: true }) === 'a big update' && pkgs.stepText({ big: false, up: false }) === 'back to an older version' && pkgs.day('2026-10-28T03:12:50.931Z') === '2026-10-28',
     'an update in a line; the kind of step; a version\'s day');
   check(pkgs.agentLine({ target: { package: 'ux/crates', to: '2.0' }, mustChange: ['graphs/main.json row: sets slider "count"'] }, 'game') === 'update ux/crates to 2.0 in game and fix: graphs/main.json row: sets slider "count"',
@@ -1412,40 +1417,40 @@ section('the tab\'s title, the welcome, and messages that clear themselves (sect
   const wp = welcome.welcomeOf(proj), wf = welcome.welcomeOf(loose);
   check(wp.kind === 'package' && wp.title === 'Lantern' && wp.lead === 'This package has no graphs yet.' && wp.builtin.length === 1
     && wp.steps.join('\n') === [
-      'A graph is built by an AI agent connected to TopoTopo, such as Claude Code. Ask it, for example: "Build a street with two houses, lamp posts and trees from TopoTopo\'s built-in packages."',
-      'It shows here as soon as it is built, and so does every change after that.',
+      'Ask an AI agent connected to TopoTopo to build a graph. For example, “Build a street with two houses, lamp posts and trees from TopoTopo’s built-in packages.”',
+      'The graph and its changes appear here as soon as they’re ready.',
     ].join('\n'), 'a package without graphs says how a graph gets built and lists TopoTopo\'s built-in packages');
   check(wf.kind === 'folder' && wf.lead === 'This folder is not a TopoTopo package.' && wf.steps.join('\n') === [
-    'A package keeps its graphs, the packages they use and their exports together, and shows in the web app.',
+    'A package groups graphs, the packages they use and their exports. You can open it in the web app.',
     'To make this folder a package, run: topotopo init "/home/me/stuff"',
-    'An AI agent connected to TopoTopo, such as Claude Code, can also build a graph here as it is: it shows here at once.',
+    'An AI agent connected to TopoTopo, such as Claude Code, can build a graph in this folder too. It appears here when ready.',
   ].join('\n'), 'a folder that is no package says how to make it one and how a graph gets built');
   const connect = 'claude mcp add topotopo -- "node" "cli.js" mcp --package "C:/p"';
   const cp = welcome.welcomeOf({ ...proj, connect }), cf = welcome.welcomeOf({ ...loose, connect });
-  const connectStep = 'No agent connected yet? For Claude Code, run: ' + connect;
+  const connectStep = 'To connect Claude Code, run: ' + connect;
   check(cp.steps.at(-1) === connectStep, 'a package without graphs ends with its exact connection command');
   check(cf.steps.at(-1) === connectStep, 'a folder without graphs ends with its exact connection command');
-  check([wp, wf].every(({ steps }) => steps.every((s: string) => !s.includes('No agent connected'))),
+  check([wp, wf].every(({ steps }) => steps.every((s: string) => !s.includes('To connect Claude Code'))),
     'with no connection command, neither welcome offers one');
   check([wp, wf, cp, cf].every(({ steps }) => steps.every((s: string) => !/your agent|the agent/i.test(s))),
     'neither welcome uses the old wording');
   const unread = [{ file: 'graphs/main.json', error: 'Unexpected token' }, { file: 'graphs/other.json', error: 'Unexpected end of JSON input' }];
   const damaged = welcome.welcomeOf({ ...proj, unread, connect });
-  check(damaged.lead === 'A graph file of this package cannot be read.' && damaged.steps.join('\n') === [
+  check(damaged.lead === 'Could not read a graph file in this package.' && damaged.steps.join('\n') === [
     'graphs/main.json: Unexpected token', 'graphs/other.json: Unexpected end of JSON input',
-    'Fix the file (or put back an earlier copy of it) and it shows here at once.',
+    'Fix the file or restore an earlier copy to see it here.',
   ].join('\n'), 'the welcome lists unreadable graph files and how to make them show');
-  const line = 'graphs/main.json cannot be read (Unexpected token): the editor shows the last version it could read';
+  const line = 'Could not read graphs/main.json (Unexpected token). Showing the last readable version.';
   check(welcome.unreadMessage([]) === '' && welcome.unreadMessage(unread.slice(0, 1), ['main']) === line && welcome.unreadMessage(unread, ['main', 'town']) === `${line} · and 1 more`,
     'with a graph to show, the message names the unreadable file and counts the rest');
-  check(welcome.unreadMessage(unread.slice(0, 1), ['town']) === 'graphs/main.json cannot be read (Unexpected token): it shows here when the file is fixed'
-    && welcome.welcomeOf({ package: null, folder: '/home/me/stuff', builtin: [], unread }).lead === 'A graph file of this folder cannot be read.',
+  check(welcome.unreadMessage(unread.slice(0, 1), ['town']) === 'Could not read graphs/main.json (Unexpected token). Fix the file to see it here.'
+    && welcome.welcomeOf({ package: null, folder: '/home/me/stuff', builtin: [], unread }).lead === 'Could not read a graph file in this folder.',
     'a file that was never read is not called a last version, and a folder is not called a package');
   const fileUnread = [{ file: 'my rock.json', error: 'Unexpected token', graph: 'my_rock' }];
-  check(welcome.unreadMessage(fileUnread, ['my_rock']) === 'my rock.json cannot be read (Unexpected token): the editor shows the last version it could read',
+  check(welcome.unreadMessage(fileUnread, ['my_rock']) === 'Could not read my rock.json (Unexpected token). Showing the last readable version.',
     'the file viewer uses the graph name supplied with the notice');
   const fileWelcome = welcome.welcomeOf({ ...loose, file: 'my rock.json', unread: fileUnread, connect });
-  check(fileWelcome.title === 'my rock.json' && fileWelcome.lead === 'This graph file cannot be read.' && fileWelcome.steps.some((s: string) => s.includes('Unexpected token'))
+  check(fileWelcome.title === 'my rock.json' && fileWelcome.lead === 'Could not read this graph file.' && fileWelcome.steps.some((s: string) => s.includes('Unexpected token'))
     && fileWelcome.steps.every((s: string) => !s.includes('topotopo init')), 'the file viewer explains the unreadable file without offering to make a package');
   check(status.messageLife('saved 2 values', 'ok') === 6000 && status.messageLife('no such node', 'err') === 12000 && status.messageLife('undid move', '', 2000) === 6000 && status.messageLife('x', '', 9000) === 9000,
     'a message clears itself: 6 s, an error 12 s, longer when held');
@@ -1453,13 +1458,13 @@ section('the tab\'s title, the welcome, and messages that clear themselves (sect
     'work in progress stays until its result replaces it; so does the disconnected line, until the page reconnects');
   const reopen = 'http://127.0.0.1:7340/p/parts/crate/edit';
   const offline = status.disconnectedNotice(reopen), standalone = status.disconnectedNotice(null);
-  check(offline.text === 'The editor is not answering. It stops by itself 10 minutes after its last tab is closed.'
+  check(offline.text === 'Connection lost. The editor closes 10 minutes after its last tab closes.'
     && offline.links.length === 1 && offline.links[0].text === 'Open it again' && offline.links[0].href === reopen,
     'an editor started by the web app explains its idle stop and offers to open it again');
-  check(standalone.text === 'the viewer server is not answering (stopped?): this page reconnects when it runs again'
+  check(standalone.text === 'Connection lost. This tab will reconnect when the editor is back.'
     && standalone.links.length === 0, 'a standalone viewer keeps its disconnected line');
   const other = status.otherPackageNotice('Crate', 'Shelf', reopen);
-  check(other.text === 'This tab was for Crate. The editor at this address now shows Shelf.'
+  check(other.text === 'This editor now shows Shelf. You opened this tab for Crate.'
     && JSON.stringify(other.links) === JSON.stringify([{ text: 'Open Crate again', href: reopen }, { text: 'Show Shelf', href: null }])
     && status.otherPackageNotice('Crate', 'Shelf', null).links.length === 1,
     'the other-package line names both packages and offers only the available actions');
@@ -1470,7 +1475,7 @@ section('output cards: what an output is, its formats and downloads');
   const hf = { name: 'heightfield', width: 21, height: 21, cell: 1, layers: [{ name: 'height', min: -1, max: 2 }, { name: 'flow', min: 0, max: 3.25 }, { name: 'mask', min: 0, max: 1 }] };
   check(info.kindLine({ kind: 'terrain', about: '21 × 21 samples, 1 m apart', size: [20, 3, 20] }) === 'terrain · 21 × 21 samples, 1 m apart · 20.0 × 3.00 × 20.0 m' && info.kindLine({ view: 'file' }) === 'file'
     && info.kindLine({ kind: 'metadata' }) === 'metadata', 'a card says what it is and its size');
-  check(info.kindTagsLine({ kind: 'mesh', tags: ['crate', 'wood'] }) === 'mesh [crate, wood]' && info.kindTagsLine({ kind: 'terrain', tags: [] }) === 'terrain' && info.kindTagsLine({ tags: ['x'] }) === 'kind not pinned [x]',
+  check(info.kindTagsLine({ kind: 'mesh', tags: ['crate', 'wood'] }) === 'mesh [crate, wood]' && info.kindTagsLine({ kind: 'terrain', tags: [] }) === 'terrain' && info.kindTagsLine({ tags: ['x'] }) === 'No type set [x]',
     'kind and tags in words, as the CLI says them');
   check(info.kindBadge({ kind: 'scene' }) === 'scene' && info.kindBadge({ kind: 'metadata' }) === '' && info.kindBadge({}) === ''
     && info.detailLine({ kind: 'terrain', about: '21 × 21 samples, 1 m apart', size: [20, 3, 20] }) === '21 × 21 samples, 1 m apart · 20.0 × 3.00 × 20.0 m', 'the kind is a badge, the size the line beside it');
@@ -1488,7 +1493,7 @@ section('output cards: what an output is, its formats and downloads');
   const two = info.detailChoices({ width: 1001, height: 1001, cell: 2 }), eight = info.detailChoices({ width: 4001, height: 4001, cell: 2 });
   check(JSON.stringify(two.map((c: any) => c.label)) === JSON.stringify(['preview (4 m, 500k triangles)', 'full (every sample, 2M triangles)'])
     && JSON.stringify(eight.map((c: any) => [c.value, c.disabled])) === JSON.stringify([['preview', false], ['1024', false], ['2048', false], ['full', true]])
-    && /too many for the viewer/.test(eight[3].label) && info.detailChoices({ width: 129, height: 129, cell: 1 }).length === 1,
+    && /too many to display/.test(eight[3].label) && info.detailChoices({ width: 129, height: 129, cell: 1 }).length === 1,
     `terrain detail choices: a 2 km field at 2 m (${two.map((c: any) => c.label).join(' | ')}), an 8 km one (full disabled), a small one (only the preview)`);
   const formats = [{ format: 'glb', label: 'GLB', extension: '.glb' }, { format: 'png16', label: 'Heightmap', extension: '.png' }];
   const glb = { format: 'glb', label: 'GLB', extension: '.glb', writes: 'binary glTF', leaves: [], oneFile: true };
@@ -1496,11 +1501,11 @@ section('output cards: what an output is, its formats and downloads');
   const card = { label: 'Main output', graph: 'land', output: null, formats: [glb], target: null };
   check(pop.offeredFormats(card, formats).length === 1 && pop.offeredFormats({ ...card, target: { format: 'png16', path: 'land.png' } }, formats).at(-1).misfit
     && pop.offeredFormats({ ...card, formats: undefined }, formats).length === 2, 'a card offers the formats that write it, and marks its target\'s format when that one does not (all of them before a first cook)');
-  check(pop.writesLine(png) === '16-bit PNG + JSON sidecar · not the instances' && pop.writesLine(glb) === 'binary glTF', 'a format\'s line: what it writes, and what it leaves out');
+  check(pop.writesLine(png) === '16-bit PNG + JSON sidecar · leaves out instances' && pop.writesLine(glb) === 'binary glTF', 'a format\'s line: what it writes, and what it leaves out');
   const inside = { ...glb, writes: 'binary glTF with its textures and how it was made inside (+ .source.json in exports/)' };
   check(pop.writesLine(inside, true) === 'binary glTF with its textures and how it was made inside' && /in exports\//.test(pop.writesLine(inside)), 'a download does not say what an export adds in exports/');
-  check(typeof pop.exportPathError === 'function' && /the "engine:" prefix is gone: write the path inside exports\/ \("props\/crate\.glb"\)/.test(pop.exportPathError('engine:props/crate.glb'))
-    && pop.exportPathError('props/crate.glb') === '' && /without "\.\." or a drive/.test(pop.exportPathError('../x.glb'))
+  check(typeof pop.exportPathError === 'function' && /Use “props\/crate\.glb” as the file path inside exports\//.test(pop.exportPathError('engine:props/crate.glb'))
+    && pop.exportPathError('props/crate.glb') === '' && /Leave out “\.\.” and drive letters/.test(pop.exportPathError('../x.glb'))
     && pop.targetPathShown('engine:props/crate.glb') === 'props/crate.glb' && pop.targetPathShown('a.glb') === 'a.glb',
     'the Export popover refuses an "engine:" path, saying the path without it, and shows a refused target\'s path without the prefix');
   const saveCopy = 'To save a copy anywhere else, use Download. It saves where your browser saves files.';

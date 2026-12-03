@@ -8,9 +8,12 @@
 // session does not follow, a version published while the viewer runs, the errors, a viewer outside a package, and the
 // viewer of a graph file in a package (topotopo view), whose before/after cooks the package's graphs in its folder.
 //   node test/viewer-packages.ts
+import './cache-guard.ts';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import '../src/nodes/index.ts';
 import { GeoBuilder } from '../src/core/geometry.ts';
 import { Engine } from '../src/graph/engine.ts';
@@ -23,6 +26,7 @@ import { openPackages, publishPackage } from '../src/packages/registry.ts';
 import type { PackageUses } from '../src/packages/registry.ts';
 import { startViewer } from '../src/viewer/server.ts';
 import { viewGraphFile } from '../src/viewer/graph-file.ts';
+import { startWeb } from '../src/web/server.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-viewer-packages-'));
 process.env.TOPOTOPO_CONFIG = path.join(tmp, 'cfg', 'config.json');
@@ -335,6 +339,96 @@ try {
   ac.abort();
   await stream;
   v.close();
+}
+
+section('package search pictures and links from a terminal editor');
+{
+  const home = path.join(tmp, 'home'), lock = path.join(home, 'web.lock');
+  const web = await startWeb({ config: { file: process.env.TOPOTOPO_CONFIG!, libraries: [], workspaces: [], web: { port: 0, cors: [] } }, port: 0, bake: false });
+  let probes = 0;
+  const silent = http.createServer(() => { probes++; });
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+  const address = silent.address();
+  if (!address || typeof address === 'string') throw new Error('test health server has no port');
+  const png = fs.readFileSync(path.resolve('library/architecture/thumbs/arch.png'));
+  fs.mkdirSync(path.join(TREES, 'thumbs'));
+  fs.writeFileSync(path.join(TREES, 'thumbs', 'pine.png'), png);
+  const solo = path.join(tmp, 'solo'), config = path.join(home, 'config.json');
+  writePackage(solo, { name: 'studio/solo' }, {
+    main: { nodes: { box: { type: 'box' } }, output: 'box', outputs: { box: { node: 'box', label: 'Solo box' } } },
+  });
+  await publish(solo, 'first');
+  fs.mkdirSync(path.join(solo, 'thumbs'));
+  fs.writeFileSync(path.join(solo, 'thumbs', 'box.png'), png);
+  json(config, { libraries: [{ name: 'lib', path: LIB }, { name: 'solo', path: solo }] });
+  const env: NodeJS.ProcessEnv = { ...process.env, TOPOTOPO_HOME: home, TOPOTOPO_CONFIG: config };
+  delete env.TOPOTOPO_WEB_URL;
+  const privateUrl = 'http://127.0.0.1:7499';
+  const cases = [
+    { base: privateUrl, given: privateUrl, label: 'the supplied web address takes priority over a live lock' },
+    { base: web.url, label: 'a terminal editor confirms and uses the live web lock' },
+    { pid: process.pid + 1, label: 'a lock with the wrong pid does not supply a view link' },
+    { silentPort: address.port, label: 'an unresponsive web lock does not supply a view link' },
+    { missing: true, label: 'with neither an address nor a lock, there is no view link' },
+  ];
+  try {
+    for (const { base, given, pid, missing, silentPort, label } of cases) {
+      if (missing) fs.rmSync(lock);
+      else json(lock, { port: silentPort ?? web.port, pid: pid ?? process.pid });
+      const editor = spawn(process.execPath, ['src/cli.ts', 'edit', FOREST, '--port', '0', '--json'], {
+        env: { ...env, ...(given ? { TOPOTOPO_WEB_URL: given } : {}) },
+      });
+      const exited = new Promise((resolve) => editor.once('close', resolve));
+      let stdout = '', stderr = '';
+      editor.stdout.on('data', (b) => { stdout += b; });
+      editor.stderr.on('data', (b) => { stderr += b; });
+      try {
+        if (!await until(() => stdout.includes('\n'), 20_000)) throw new Error(`editor did not start: ${stderr}`);
+        const { url } = JSON.parse(stdout.split('\n')[0]);
+        const search = async (q: string) => {
+          const response = await fetch(new URL(`/api/packages/search?q=${q}`, url));
+          const j = await response.json() as any;
+          return j.libraries.flatMap((l: any) => l.hits);
+        };
+        const arch = (await search('arch')).find((h: any) => h.type === 'topotopo/architecture/arch');
+        const view = base && new URL('/output/topotopo%2Farchitecture/arch', base).href;
+        const thumb = arch?.thumb && await fetch(new URL(arch.thumb, url));
+        check(arch?.label === 'Arch' && thumb?.ok && new URL(thumb.url).origin === new URL(url).origin &&
+          thumb.headers.get('content-type') === 'image/png' && Buffer.from(await thumb.arrayBuffer()).equals(png),
+          `${label}: Arch has its actual thumbnail from the editor`);
+        check(!!arch && arch.view === view, label);
+        if (silentPort) {
+          await Promise.all([search('log'), search('rock')]);
+          check(probes === 1, `repeated searches reuse the unresponsive lock result (${probes} probes)`);
+          json(lock, { port: web.port, pid: process.pid });
+          await sleep(3500);
+          const found = (await search('arch')).find((h: any) => h.type === 'topotopo/architecture/arch');
+          check(found?.view === new URL('/output/topotopo%2Farchitecture/arch', web.url).href,
+            'the editor checks the lock again after the cached answer expires');
+        }
+        if (given) {
+          const pine = (await search('pine')).find((h: any) => h.type === 'studio/trees/pine');
+          const local = pine?.thumb && await fetch(new URL(pine.thumb, url));
+          check(local?.ok && Buffer.from(await local.arrayBuffer()).equals(png), 'a team package serves its kept thumbnail too');
+          const boulder = (await search('boulder')).find((h: any) => h.type === 'studio/rocks/boulder');
+          check(!!boulder && boulder.thumb === undefined && boulder.view === `${privateUrl}/output/studio%2Frocks/boulder`,
+            'a package without a kept thumbnail supplies only its view link');
+          const direct = (await search('solo')).find((h: any) => h.type === 'studio/solo/box');
+          const kept = direct?.thumb && await fetch(new URL(direct.thumb, url));
+          check(direct?.label === 'Solo box' && kept?.ok && Buffer.from(await kept.arrayBuffer()).equals(png),
+            `a library registered at a package folder serves its kept thumbnail (found ${direct?.type ?? 'no hit'})`);
+        }
+      } finally {
+        editor.stdin.end();
+        if (!await until(() => editor.exitCode !== null || editor.signalCode !== null, 8_000)) editor.kill();
+        await exited;
+      }
+    }
+  } finally {
+    silent.close();
+    silent.closeAllConnections();
+    await web.stop();
+  }
 }
 
 section('a viewer whose graphs are in no package: nothing to show');

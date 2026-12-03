@@ -10,6 +10,7 @@
 //   GET  /api/packages               the package and the packages it uses (package null: the graphs are in no package)
 //   GET  /api/packages/search        ?q&kind&tag: the outputs of the packages in TopoTopo's built-in library and the places
 //                                    the package looks in, by words, kind and tag, and whether the package can use them (Find packages)
+//   GET  /api/packages/thumb         ?id: a kept thumbnail offered by a search hit
 //   GET  /api/packages/author        in a package that publishes versions: its last version, and whether its files changed since
 //   POST /api/packages/check         in a package that publishes versions: the publish dry run (every check, nothing written)
 //   POST /api/packages/compare       {package, to?}: the before/after, answered when it is done or stopped
@@ -22,6 +23,7 @@
 // Events: {packages: n} when what the tab shows changed, with saved: "owner/name" after a save in the working folder of
 // a package the session does not follow; {compare: {...}} the progress of a before/after and its end.
 import { isGraph } from '../graph/types.ts';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type http from 'node:http';
@@ -30,16 +32,20 @@ import { diffOverlay } from '../explain.ts';
 import { packagesNamedIn, packagesUsed } from '../graph/packages.ts';
 import type { Scope } from '../graph/scope.ts';
 import { copiesFor, placeText, readUses } from '../package.ts';
-import { compareVersions, isDefaultOutput, loadPackage, PackageUses, publishedVersions, publishPackage, searchPackages, startsBigVersion, workingHash } from '../packages/registry.ts';
+import { builtinLibrary, compareVersions, isDefaultOutput, loadPackage, PackageUses, publishedVersions, publishPackage, searchPackages, startsBigVersion, workingHash } from '../packages/registry.ts';
 import { BUILTIN_LIBRARY } from '../config.ts';
 import { parsePackageName } from '../graph/scope.ts';
 import type { GraphSpec } from '../graph/types.ts';
-import type { VersionInfo } from '../packages/registry.ts';
+import type { SearchLibrary, VersionInfo } from '../packages/registry.ts';
 import { applyUpdate, beforeAfter, setText } from '../packages/update.ts';
 import type { BeforeAfter, CookedSide, UsePlace } from '../packages/update.ts';
 import { previewGLB } from '../render/preview.ts';
 import { MANIFEST_EXT } from '../session.ts';
 import type { Session } from '../session.ts';
+import { lockedWebUrl } from '../host/open.ts';
+import { scanLibraryFolder } from '../scan.ts';
+import { scanWorkspace } from '../workspace.ts';
+import { is3DOutput } from '../web/bake.ts';
 
 /** A version on a package's card: its number, note and date; `big` when it starts a big version, `marked` by its author. */
 export interface VersionRow { version: string; note: string; published: string; big: boolean; marked: boolean }
@@ -152,8 +158,36 @@ const packageOf = (type: string) => type.split('/').slice(0, 2).join('/');
 const TOPOTOPO_REPO = path.dirname(BUILTIN_LIBRARY.path);
 const inside = (dir: string, root: string) => { const r = path.relative(root, dir); return !r.startsWith('..') && !path.isAbsolute(r); };
 
+function thumbnailFolders(library: SearchLibrary, workspace: string | null) {
+  try {
+    if (library.standing === 'builtin') return new Map(builtinLibrary(library.root).map((p) => [p.name, p.dir]));
+    const scan = workspace && sameDir(library.root, workspace) ? scanWorkspace(workspace) : scanLibraryFolder(library.name, library.root);
+    return new Map(scan.packages.flatMap((p) => p.manifest.name ? [[p.manifest.name, p.dir] as const] : []));
+  } catch { /* the library changed since search read it */ }
+}
+
+function keptThumbnail(dir: string, output: string): string | undefined {
+  try {
+    const root = path.join(fs.realpathSync.native(dir), 'thumbs');
+    const file = fs.realpathSync.native(path.join(root, `${output}.png`));
+    if (inside(file, root) && fs.statSync(file).isFile()) return file;
+  } catch { /* the thumbnail is absent or unreadable */ }
+}
+
 export function createPackages(ws: Session, broadcast: (ev: object) => void) {
   const pk = ws.packages instanceof PackageUses ? ws.packages : null;
+  const configuredWebUrl = process.env.TOPOTOPO_WEB_URL;
+  // Only the standalone edit command can discover a public web app through the lock.
+  const terminal = process.argv[2] === 'edit' && !process.env.TOPOTOPO_EDITOR_REOPEN && !process.env.TOPOTOPO_EDITOR_SESSION;
+  let lockLookup: Promise<string | undefined> | undefined, lockExpires = 0;
+  const cachedLockedWebUrl = () => {
+    if (lockLookup && performance.now() < lockExpires) return lockLookup;
+    // Share an active probe as well as its result, including when the web app is unavailable.
+    lockExpires = Infinity;
+    lockLookup = lockedWebUrl().finally(() => { lockExpires = performance.now() + 3000; });
+    return lockLookup;
+  };
+  const thumbnails = new Map<string, { dir: string; output: string }>();
   let closed = false, n = 0, shown = '', lastStamp = '';
   /** what the graphs must change for a big update applied in this viewer, by package */
   const kept = new Map<string, { from: string; to: string; items: string[] }>();
@@ -492,7 +526,7 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
       if (u.pathname !== '/api/packages' && !u.pathname.startsWith('/api/packages/')) return false;
       const json = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
       try {
-        const gets = ['/api/packages', '/api/packages/search', '/api/packages/author', '/api/packages/compare', '/api/packages/compare/geo'];
+        const gets = ['/api/packages', '/api/packages/search', '/api/packages/thumb', '/api/packages/author', '/api/packages/compare', '/api/packages/compare/geo'];
         const posts = ['/api/packages/compare', '/api/packages/stop', '/api/packages/update', '/api/packages/follow', '/api/packages/dismiss', '/api/packages/check'];
         if (!gets.includes(u.pathname) && !posts.includes(u.pathname)) err(404, `no route ${u.pathname}`);
         if (req.method === 'GET' || req.method === 'HEAD') {
@@ -502,7 +536,33 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
             // Find packages: the places the package looks in and TopoTopo's built-in packages, and whether this package can use each
             const q = { query: u.searchParams.get('q') ?? '', ...(u.searchParams.get('kind') ? { kind: u.searchParams.get('kind')! } : {}), ...(u.searchParams.get('tag') ? { tag: u.searchParams.get('tag')! } : {}) };
             const r = asked(() => searchPackages(pk?.start ?? ws.dir, q));
-            json(200, { ...r, libraries: r.libraries.map((l) => ({ name: l.name, place: l.place, standing: l.standing, hits: l.hits })) });
+            const address = configuredWebUrl ?? (terminal ? await cachedLockedWebUrl() : undefined);
+            const web = address ? URL.parse(address) : null;
+            const libraries = r.libraries.map((l) => {
+              const folders = l.hits.length ? thumbnailFolders(l, r.workspaceDir) : null;
+              const hits = l.hits.map((h) => {
+                const name = parsePackageName(h.type);
+                if (typeof name === 'string') return h;
+                const output = name.output, dir = folders?.get(name.package);
+                const file = dir && output ? keptThumbnail(dir, output) : undefined;
+                const thumbId = file ? createHash('sha256').update(file).digest('hex') : undefined;
+                if (thumbId && dir && output) thumbnails.set(thumbId, { dir, output });
+                const view = web && /^https?:$/.test(web.protocol) && is3DOutput(h.kind)
+                  ? new URL(`/output/${encodeURIComponent(name.package)}/${encodeURIComponent(output ?? '@default')}`, web).href : undefined;
+                return { ...h, ...(thumbId ? { thumb: `/api/packages/thumb?id=${thumbId}` } : {}), ...(view ? { view } : {}) };
+              });
+              return { name: l.name, place: l.place, standing: l.standing, hits };
+            });
+            json(200, { ...r, libraries });
+            return true;
+          }
+          if (u.pathname === '/api/packages/thumb') {
+            const thumb = thumbnails.get(u.searchParams.get('id') ?? '');
+            const file = thumb && keptThumbnail(thumb.dir, thumb.output);
+            if (!file) err(404, 'No thumbnail is available.');
+            const bytes = req.method === 'HEAD' ? undefined : fs.readFileSync(file);
+            res.writeHead(200, { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+            res.end(bytes);
             return true;
           }
           if (u.pathname === '/api/packages/compare') { json(200, { compare: last ? summary(last) : null, running: run?.progress ?? null }); return true; }

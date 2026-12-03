@@ -23,8 +23,8 @@ export function unreadMessage(unread = [], names = []) {
   if (!unread.length) return '';
   const [{ file, error, graph }] = unread;
   const shown = names.includes(graph ?? file.slice(file.lastIndexOf('/') + 1).replace(/\.json$/, ''));
-  const then = shown ? 'the editor shows the last version it could read' : 'it shows here when the file is fixed';
-  return `${file} cannot be read (${error}): ${then}${unread.length > 1 ? ` · and ${unread.length - 1} more` : ''}`;
+  const then = shown ? 'Showing the last readable version.' : 'Fix the file to see it here.';
+  return `Could not read ${file} (${error}). ${then}${unread.length > 1 ? ` · and ${unread.length - 1} more` : ''}`;
 }
 
 /**
@@ -34,10 +34,10 @@ export function unreadMessage(unread = [], names = []) {
 export function welcomeOf(info) {
   const builtin = info?.builtin ?? [];
   const connect = typeof info?.connect === 'string' && info.connect
-    ? ['No agent connected yet? For Claude Code, run: ' + info.connect] : [];
+    ? ['To connect Claude Code, run: ' + info.connect] : [];
   const unread = info?.unread?.length ? {
-    lead: info.file ? 'This graph file cannot be read.' : `A graph file of this ${info.package ? 'package' : 'folder'} cannot be read.`,
-    steps: [...info.unread.map(({ file, error }) => `${file}: ${error}`), 'Fix the file (or put back an earlier copy of it) and it shows here at once.'],
+    lead: info.file ? 'Could not read this graph file.' : `Could not read a graph file in this ${info.package ? 'package' : 'folder'}.`,
+    steps: [...info.unread.map(({ file, error }) => `${file}: ${error}`), 'Fix the file or restore an earlier copy to see it here.'],
   } : null;
   if (info?.file) return { kind: 'file', title: info.file, sub: '', builtin, lead: 'Waiting for the graph file.', steps: [], ...unread };
   if (info?.package) {
@@ -46,8 +46,8 @@ export function welcomeOf(info) {
       kind: 'package', title: p.title || p.id, sub: `package ${p.id}${p.name ? ` · publishes as ${p.name}` : ''}`, builtin,
       lead: 'This package has no graphs yet.',
       steps: [
-        'A graph is built by an AI agent connected to TopoTopo, such as Claude Code. Ask it, for example: "Build a street with two houses, lamp posts and trees from TopoTopo\'s built-in packages."',
-        'It shows here as soon as it is built, and so does every change after that.',
+        'Ask an AI agent connected to TopoTopo to build a graph. For example, “Build a street with two houses, lamp posts and trees from TopoTopo’s built-in packages.”',
+        'The graph and its changes appear here as soon as they’re ready.',
         ...connect,
       ],
       ...unread,
@@ -58,9 +58,9 @@ export function welcomeOf(info) {
     kind: 'folder', title: baseName(folder) || 'This folder', sub: folder, builtin,
     lead: 'This folder is not a TopoTopo package.',
     steps: [
-      'A package keeps its graphs, the packages they use and their exports together, and shows in the web app.',
+      'A package groups graphs, the packages they use and their exports. You can open it in the web app.',
       `To make this folder a package, run: topotopo init "${folder}"`,
-      'An AI agent connected to TopoTopo, such as Claude Code, can also build a graph here as it is: it shows here at once.',
+      'An AI agent connected to TopoTopo, such as Claude Code, can build a graph in this folder too. It appears here when ready.',
       ...connect,
     ],
     ...unread,
@@ -100,7 +100,7 @@ export function renderWelcome(host, info, show) {
     box.append(p);
   }
   if (w.builtin.length) {
-    box.append(el('h2', '', 'TopoTopo\'s built-in packages: ready-made parts for your graphs'));
+    box.append(el('h2', '', 'TopoTopo’s built-in parts'));
     const list = el('ul', 'welcome-builtin');
     for (const k of w.builtin) {
       const li = el('li');
@@ -110,6 +110,6 @@ export function renderWelcome(host, info, show) {
     }
     box.append(list);
   }
-  box.append(el('p', 'dim', 'Reference files (meshes, curves, images) dropped anywhere on this page go to inputs/, where the graphs read them.'));
+  box.append(el('p', 'dim', 'Drop reference files such as meshes, curves or images anywhere on this page. Graphs read them from inputs/.'));
   host.replaceChildren(box);
 }

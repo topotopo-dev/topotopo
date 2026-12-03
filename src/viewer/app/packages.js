@@ -19,6 +19,11 @@ import { kindTagsLine } from './output-info.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
+function linkURL(value, base) {
+  if (typeof value !== 'string' || !value) return null;
+  try { return new URL(value, base); } catch { return null; }
+}
+
 /** The day of an ISO time ("2026-10-28"), '' without one. */
 export const day = (iso) => (typeof iso === 'string' ? iso.slice(0, 10) : '');
 
@@ -39,12 +44,12 @@ export const stepText = (t) => (t.big ? (t.up ? 'a big update' : 'back to an old
  * this session, said even when an update exists), "error", "update" (a newer version exists) or "current".
  */
 export function packageState(p) {
-  const ups = [p.small ? `${p.small} is the newest ${p.version.split('.')[0]}.x` : '', p.big ? `${p.big} is a big version, a step of its own` : ''].filter(Boolean);
-  const updates = ups.length ? `${p.package} ${p.version} is in use: ${ups.join('; ')}` : '';
+  const ups = [p.small ? `${p.small} is the latest ${p.version.split('.')[0]}.x release` : '', p.big ? `${p.big} is a major update` : ''].filter(Boolean);
+  const updates = ups.length ? `Using ${p.package} ${p.version}. ${ups.join('. ')}.` : '';
   if (p.followed) {
     return {
       kind: 'live', text: 'live',
-      title: `this session shows the edits of ${p.followed.dir} (${p.followed.place})${p.version ? ` instead of the published copy of ${p.version}` : ''}; every save there cooks the scene again; nothing about it is saved${updates ? `\n${updates}` : ''}`,
+      title: `This session follows ${p.followed.dir} (${p.followed.place})${p.version ? ` in place of published version ${p.version}` : ''}. Saving there cooks the scene again. The choice lasts for this session.${updates ? `\n${updates}` : ''}`,
     };
   }
   if (p.error) return { kind: 'error', text: 'not found', title: p.error };
@@ -57,12 +62,12 @@ export const shortDir = (dir) => String(dir ?? '').replace(/[\\/]+$/, '').split(
 
 /** What the source switch says under it: the published copy, or the live folder. */
 export function sourceText(p) {
-  if (p.followed) return `showing edits from ${shortDir(p.followed.dir)} as they are saved · exports use the published version · this session only`;
-  return p.version ? `the published copy of ${p.version}: it changes only when you update` : 'not published yet: only its folder exists';
+  if (p.followed) return `Showing saved edits from ${shortDir(p.followed.dir)} for this session. Exports use the published version.`;
+  return p.version ? `Using published version ${p.version} until you update.` : 'Only the working folder is available. The package has yet to be published.';
 }
 
 /** The offer after a save in the working folder of a package the session does not follow; it does not assume the reader made it. */
-export const savedOffer = (pkg) => `${pkg} has new edits in its working folder that are not published yet. Show them here for this session?`;
+export const savedOffer = (pkg) => `${pkg} has unpublished edits. Show them for this session?`;
 
 /**
  * The mark of a node in the Scene tree: {package, kind, text, title} when a package it names (its type, or in its nested
@@ -72,12 +77,12 @@ export const savedOffer = (pkg) => `${pkg} has new edits in its working folder t
 export function nodeMark(names, rows) {
   const ps = (names ?? []).map((n) => rows.get(n)).filter(Boolean);
   const live = ps.find((p) => p.followed);
-  if (live) return { package: live.package, kind: 'live', text: 'live', title: `${live.package}: this session shows the unpublished edits of its working folder${live.small || live.big ? `; ${live.small ?? live.big} is out` : ''} (click: its box in the Packages tab)` };
+  if (live) return { package: live.package, kind: 'live', text: 'live', title: `Showing unpublished edits from ${live.package} for this session.${live.small || live.big ? ` Version ${live.small ?? live.big} is available.` : ''} Click to open its card in Packages.` };
   const late = ps.find((p) => p.small || p.big);
   if (late) {
     const v = late.small ?? late.big;
     const what = [late.small ? `${late.small} is a small update` : '', late.big ? `${late.big} ${late.small ? 'a big one' : 'is a big update'}` : ''].filter(Boolean).join(', ');
-    return { package: late.package, kind: 'update', text: `↑ ${v}`, title: `${late.package} ${late.version} is in use: ${what} (click: its box in the Packages tab)` };
+    return { package: late.package, kind: 'update', text: `↑ ${v}`, title: `Using ${late.package} ${late.version}. ${what}. Click to open its card in Packages.` };
   }
   return null;
 }
@@ -92,9 +97,9 @@ export function fmtChange(m) {
 
 /** A place's line in a before/after: {kind, text}; kind "changed", "same" or "failed". */
 export function placeVerdict(c, t) {
-  if (!c.before.ok && !c.after.ok) return { kind: 'failed', text: `does not cook with ${t.from} nor with ${t.to}` };
-  if (!c.after.ok) return { kind: 'failed', text: `does not cook with ${t.to}` };
-  if (!c.before.ok) return { kind: 'changed', text: `cooks with ${t.to} only` };
+  if (!c.before.ok && !c.after.ok) return { kind: 'failed', text: `Fails to cook with both ${t.from} and ${t.to}` };
+  if (!c.after.ok) return { kind: 'failed', text: `Fails to cook with ${t.to}` };
+  if (!c.before.ok) return { kind: 'changed', text: `Cooks only with ${t.to}` };
   if (!c.diff || c.diff.identical) return { kind: 'same', text: 'no change' };
   const v = c.diff.verdict ?? '';
   // the shape: by how much, in metres or centimetres; the other verdicts without their asides
@@ -106,10 +111,10 @@ export function placeVerdict(c, t) {
 export function shortText(r) {
   const n = r.places.length, failed = r.places.filter((c) => !c.after.ok).length;
   const changed = r.places.filter((c) => c.after.ok && (!c.before.ok || (c.diff && !c.diff.identical))).length, same = n - failed - changed;
-  if (!n) return `no graph of the package uses ${r.target.package}: nothing changes`;
-  if (!changed && !failed) return `nothing changes in the ${n === 1 ? 'place' : `${n} places`} the package uses it`;
-  const parts = [failed ? `${failed} ${failed === 1 ? 'does' : 'do'} not cook with ${r.target.to}` : '', changed ? `${changed} change${changed === 1 ? 's' : ''}` : '', same ? `${same} ${same === 1 ? 'stays' : 'stay'} the same` : ''];
-  return `${n} place${n === 1 ? '' : 's'}: ${parts.filter(Boolean).join(', ')}`;
+  if (!n) return `No graph uses ${r.target.package}, so the update has no effect.`;
+  if (!changed && !failed) return `No changes across ${n} use${n === 1 ? '' : 's'}.`;
+  const parts = [failed ? `${failed} fail${failed === 1 ? 's' : ''} to cook with ${r.target.to}` : '', changed ? `${changed} change${changed === 1 ? 's' : ''}` : '', same ? `${same} ${same === 1 ? 'stays' : 'stay'} the same` : ''];
+  return `${n} use${n === 1 ? '' : 's'} · ${parts.filter(Boolean).join(', ')}`;
 }
 
 /** The line a person gives their agent for a big update whose graphs must change. */
@@ -149,8 +154,8 @@ export function createPackagesPanel(ctx, host) {
     else if (P.result) {
       const n = P.result.places.length;
       l = P.result.stopped
-        ? { kind: 'stopped', text: `stopped after ${n} of ${P.result.comparisons} place${P.result.comparisons === 1 ? '' : 's'}`, title: 'the places not compared are not listed; Compare again compares them all (what was cooked is reused)' }
-        : { kind: 'ok', text: `compared ${n} place${n === 1 ? '' : 's'} in ${fmtDuration(P.result.ms)}`, title: 'each place cooked with both versions' };
+        ? { kind: 'stopped', text: `stopped after ${n} of ${P.result.comparisons} place${P.result.comparisons === 1 ? '' : 's'}`, title: 'Compare again checks every use and reuses finished results.' }
+        : { kind: 'ok', text: `compared ${n} place${n === 1 ? '' : 's'} in ${fmtDuration(P.result.ms)}`, title: 'Each use was checked with both versions.' };
     } else l = { kind: 'none', text: '', title: '' };
     line.className = `cookline ${l.kind}`;
     if (lineText.textContent !== l.text) lineText.textContent = l.text;
@@ -171,7 +176,7 @@ export function createPackagesPanel(ctx, host) {
     for (const v of rows) {
       const r = el('div', 'pkg-v');
       r.append(el('span', 'pkg-vn', v.version), el('span', 'pkg-vd', day(v.published)), el('span', 'pkg-vt', v.note));
-      if (v.big || v.marked) { const tag = el('span', 'pkg-tag', 'big'); tag.title = v.big ? `${v.version} is a big version: something a package relies on goes away or means something else` : 'its author marked it big'; r.append(tag); }
+      if (v.big || v.marked) { const tag = el('span', 'pkg-tag', 'big'); tag.title = v.big ? `${v.version} changes or removes something a package relies on.` : 'The author marked this as a major release.'; r.append(tag); }
       box.append(r);
     }
     return box;
@@ -190,8 +195,8 @@ export function createPackagesPanel(ctx, host) {
 
   // ---------------------------------------------------------------- the tab
   const bar = el('div', 'packages-bar'), head = el('div', 'pkg-package'), search = el('input', 'pkg-search'), results = el('div', 'pkg-found');
-  search.type = 'search'; search.placeholder = 'Find packages: tree, lamp, crate…'; search.setAttribute('aria-label', 'Find packages');
-  search.title = 'search the packages of the places this package looks in and TopoTopo\'s built-in packages by name, kind and tag';
+  search.type = 'search'; search.placeholder = 'Find packages…'; search.setAttribute('aria-label', 'Find packages');
+  search.title = 'Search available libraries and TopoTopo’s built-in packages by name, type or tag.';
   let searchTimer = 0;
   search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 200); };
   search.onkeydown = (e) => { if (e.key === 'Escape') { search.value = ''; runSearch(''); search.blur(); } };
@@ -216,22 +221,51 @@ export function createPackagesPanel(ctx, host) {
     if (!found.ok && found.error) { results.replaceChildren(el('div', 'err', found.error)); return; }
     const parts = [];
     const libs = (found.libraries ?? []).filter((l) => l.hits.length);
-    if (!libs.length) parts.push(el('div', 'pkg-sub', `Nothing found for "${query}". TopoTopo's built-in packages hold walls, houses, roofs, stairs, rocks, trees, props and roads.`));
+    if (!libs.length) parts.push(el('div', 'pkg-sub', `No matches for “${query}”. Try searching for walls, houses, roofs, stairs, rocks, trees, props or roads in TopoTopo’s built-in packages.`));
     for (const l of libs) {
-      parts.push(el('div', 'pkg-libhead', l.standing === 'builtin' ? 'TopoTopo\'s built-in packages' : `${l.place ?? `library "${l.name}"`}${l.standing === 'unlisted' ? ' · the workspace does not list it' : ''}`));
+      parts.push(el('div', 'pkg-libhead', l.standing === 'builtin' ? 'TopoTopo\'s built-in packages' : `${l.place ?? `library "${l.name}"`}${l.standing === 'unlisted' ? ' · Library unavailable to this workspace' : ''}`));
       for (const h of l.hits.slice(0, 40)) {
-        const row = el('div', 'pkg-hit');
-        const name = el('code', '', h.type), kind = h.kind ? el('span', 'badge kind', h.kind) : null, tags = el('span', 'pkg-tags line');
+        const row = el('div', 'pkg-hit'), picture = el('div', 'pkg-hitpicture');
+        const label = h.label || h.type.split('/').at(-1).replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+        const thumb = linkURL(h.thumb, location.href);
+        if (thumb?.origin === location.origin) {
+          const img = el('img');
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = () => img.remove();
+          img.src = thumb.href;
+          picture.append(img);
+        }
+        picture.setAttribute('aria-hidden', 'true');
+        const body = el('div', 'pkg-hitbody'), name = el('code', 'pkg-hittype');
+        const segments = h.type.split('/');
+        for (const segment of segments.slice(0, -1)) name.append(el('span', '', segment + '/'), el('wbr'));
+        name.append(el('span', '', segments.at(-1)));
+        const meta = el('div', 'pkg-hitmeta'), tags = el('span', 'pkg-tags');
         for (const t of h.tags) tags.append(el('span', 'tag', t));
-        const state = h.used ? `in use (${h.used})` : h.self ? 'this package' : l.standing === 'unlisted' ? `the workspace would list library "${l.name}"` : 'ready to use';
-        row.append(name, ...(kind ? [kind] : []), el('span', 'pkg-hitstate dim', state), tags);
-        row.title = `${h.type}${h.label ? ` (${h.label})` : ''} · ${kindTagsLine(h)}${h.description ? `\n${h.description}` : ''}\nTo use it, give this name to your AI agent.`;
-        row.append(button('Copy name', 'pkg-hitcopy', `copy ${h.type}`, async () => {
-          try { await navigator.clipboard.writeText(h.type); ctx.message(`copied ${h.type}`, 'ok'); } catch { ctx.message(h.type); }
+        const state = h.used ? `In use (${h.used})` : h.self ? 'This package' : l.standing === 'unlisted' ? `Add library “${l.name}” to the workspace to use it.` : 'Ready to use';
+        if (h.kind) meta.append(el('span', 'badge kind', h.kind));
+        meta.append(el('span', 'dim', state));
+        if (tags.childElementCount) meta.append(tags);
+        const actions = el('div', 'pkg-hitactions');
+        const view = linkURL(h.view);
+        if (view && (view.protocol === 'http:' || view.protocol === 'https:')) {
+          const link = el('a', '', 'View in 3D');
+          link.href = view.href;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          actions.append(link);
+        }
+        actions.append(button('Copy name', '', `Copy ${h.type}`, async () => {
+          try { await navigator.clipboard.writeText(h.type); ctx.message(`Copied ${h.type}`, 'ok'); }
+          catch { ctx.message(`Could not copy. ${h.type}`); }
         }));
+        body.append(el('strong', 'pkg-hittitle', label), name, meta, actions);
+        body.title = h.description ?? '';
+        row.append(picture, body);
         parts.push(row);
       }
-      if (l.hits.length > 40) parts.push(el('div', 'pkg-sub', `and ${l.hits.length - 40} more: add words to narrow it`));
+      if (l.hits.length > 40) parts.push(el('div', 'pkg-sub', `${l.hits.length - 40} more. Add a word to narrow your search.`));
     }
     results.replaceChildren(...parts);
   }
@@ -249,14 +283,14 @@ export function createPackagesPanel(ctx, host) {
     count.title = [late ? `${late} of the ${rows.length} packages it uses ${late === 1 ? 'has' : 'have'} an update` : `it uses ${rows.length === 1 ? '1 package' : `${rows.length} packages`}`, live ? `${live} live this session` : ''].filter(Boolean).join('; ');
     if (P.package) {
       head.replaceChildren(el('strong', '', P.package.title || P.package.id), el('span', 'dim', ` · ${rows.length ? `${rows.length} package${rows.length === 1 ? '' : 's'} in use` : 'no packages yet'}`));
-      head.title = `${P.package.dir}\nThe package finds packages in ${[...(P.package.places ?? []), 'TopoTopo\'s built-in library'].join(', ')}, a name from the first place that has it; the copies of the versions it uses are kept with it (packages/), or in a workspace with the workspace (topotopo-packages/).`;
+      head.title = `${P.package.dir}\nSearch order for package names is ${[...(P.package.places ?? []), 'TopoTopo\'s built-in library'].join(', ')}. The first match wins. Copies are stored in packages/, or in the workspace’s topotopo-packages/ folder.`;
     }
     const parts = [];
     if (P.problems.length) parts.push(list(P.problems, 'err'));
     if (P.package?.name) parts.push(authorBox());
     if (!rows.length && P.package) {
       const e = el('div', 'pkg-empty');
-      e.append(el('p', '', 'This package uses no packages yet.'), el('p', 'dim', 'Packages are ready-made parts: TopoTopo\'s built-in packages (houses, walls, trees, rocks, props, roads) and your team\'s libraries. Find one above, then ask your AI agent to use it, for example: "add topotopo/street/lamp_post along the road".'));
+      e.append(el('p', '', 'No packages in use yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads in TopoTopo or your team’s libraries. Copy a name and ask your AI agent to use it. For example, “Add topotopo/street/lamp_post along the road.”'));
       parts.push(e);
     }
     for (const p of rows) parts.push(card(p));
@@ -283,8 +317,8 @@ export function createPackagesPanel(ctx, host) {
       const o = el('div', 'pkg-offer');
       o.append(el('div', '', savedOffer(p.package)));
       const acts = el('div', 'pkg-actions');
-      acts.append(button('Show live edits', 'primary', `show the edits of ${p.working[0]?.dir ?? 'its working folder'} for this session; exports use the published version`, () => P.follow(p.package, true)),
-        button('Not now', '', 'keep the published copy; the switch above does it later', () => { offers.delete(p.package); render(); }));
+      acts.append(button('Show live edits', 'primary', `Preview saved edits from ${p.working[0]?.dir ?? 'its working folder'} for this session. Exports use the published version.`, () => P.follow(p.package, true)),
+        button('Not now', '', 'Keep using the published version. Use the switch above to view edits later.', () => { offers.delete(p.package); render(); }));
       o.append(acts);
       box.append(o);
     }
@@ -293,11 +327,11 @@ export function createPackagesPanel(ctx, host) {
       const graphs = new Set(p.usedBy.map((u) => u.graph)), u = el('div', 'pkg-used');
       u.append(el('span', 'dim', 'Used by '));
       for (const x of p.usedBy) {
-        const b = button(graphs.size === 1 ? x.node : `${x.graph} › ${x.node}`, 'pkg-node', `show node ${x.node} of graph ${x.graph} (${x.type})`, () => ctx.showNode?.(x.graph, x.node));
+        const b = button(graphs.size === 1 ? x.node : `${x.graph} › ${x.node}`, 'pkg-node', `Show ${x.node} in ${x.graph} (${x.type})`, () => ctx.showNode?.(x.graph, x.node));
         u.append(b);
       }
       box.append(u);
-    } else if (p.version) box.append(el('div', 'pkg-note', 'No graph of the package uses it now.'));
+    } else if (p.version) box.append(el('div', 'pkg-note', 'No graph uses this package yet.'));
     // its outputs, folded: aligned rows of name, kind and tags, marked where the package uses them
     if (p.outputs?.length) {
       const used = p.outputs.filter((o) => o.used).length;
@@ -316,14 +350,14 @@ export function createPackagesPanel(ctx, host) {
     const running = P.running?.package === p.package ? P.running : null;
     const done = updated.get(p.package);
     if (done && !r && !running) {
-      const d = el('div', `pkg-done${done.mustChange?.length ? ' err' : ''}`, `Updated ${done.from} → ${done.to}${done.mustChange?.length ? ': the graphs must change, as listed below' : ': the scene cooked again with it'}.`);
+      const d = el('div', `pkg-done${done.mustChange?.length ? ' err' : ''}`, `Updated from ${done.from} to ${done.to}. ${done.mustChange?.length ? 'See the required graph changes below.' : 'The scene cooked again with the update.'}`);
       box.append(d);
     }
     // Update, only when a newer version exists: it first shows the before/after
     if ((p.small || p.big) && !r && !running) {
       if (p.newer.length) box.append(fold(`What is new since ${p.version}`, versions([...p.newer].reverse())));
       const acts = el('div', 'pkg-actions');
-      const at = (v, big) => `see what changes where the package uses ${p.package} with ${v}, then confirm${big ? `; ${v} is a big version: it also says what the graphs must change` : ''}. Nothing changes before you confirm`;
+      const at = (v, big) => `Preview how ${v} affects each use of ${p.package}.${big ? ' The comparison lists any required graph changes.' : ''} Confirm to apply the update.`;
       if (p.small) acts.append(button(`Update to ${p.small}…`, 'primary', at(p.small, false), () => P.compare(p.package, p.small)));
       if (p.big) acts.append(button(`Update to ${p.big} (big)…`, p.small ? '' : 'primary', at(p.big, true), () => P.compare(p.package, p.big)));
       for (const b of acts.children) b.disabled = comparing || applying;
@@ -331,9 +365,9 @@ export function createPackagesPanel(ctx, host) {
     }
     if (p.mustChange) {
       const m = el('div', 'pkg-must');
-      m.append(el('div', 'pkg-sub', `Updated to ${p.mustChange.to}: the package's graphs must change; until they do, they report these errors:`), list(p.mustChange.items, 'err'));
-      m.append(el('div', 'pkg-sub', 'Give this line to your AI agent:'), copyBox(agentLine({ target: { package: p.package, to: p.mustChange.to }, mustChange: p.mustChange.items }, P.package?.id)));
-      m.append(button('Dismiss', '', 'hide this list (the nodes report their errors until the graphs change)', () => P.dismiss(p.package)));
+      m.append(el('div', 'pkg-sub', `Updated to ${p.mustChange.to}. Fix the graphs to clear these errors.`), list(p.mustChange.items, 'err'));
+      m.append(el('div', 'pkg-sub', 'Copy this instruction for your AI agent.'), copyBox(agentLine({ target: { package: p.package, to: p.mustChange.to }, mustChange: p.mustChange.items }, P.package?.id)));
+      m.append(button('Dismiss', '', 'Hide this list. The errors stay on the nodes until the graphs are fixed.', () => P.dismiss(p.package)));
       box.append(m);
     }
     if (r || running) box.append(compareBlock(p, r, running));
@@ -345,8 +379,8 @@ export function createPackagesPanel(ctx, host) {
     const wrap = el('div', 'pkg-source'), row = el('div', 'pkg-switch'), seg = el('div', 'pkg-seg');
     seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', `Source of ${p.package}`);
     const one = p.followed ?? p.working[0];
-    const pub = button(p.version ? `Published ${p.version}` : 'Published', p.followed ? '' : 'on', p.version ? `the published copy of ${p.version}: frozen, it changes only when you update` : `${p.package} has no published version yet`, () => { if (p.followed) P.follow(p.package, false); });
-    const live = button('Live folder', p.followed ? 'on live' : '', `show the edits of ${one?.dir ?? 'its working folder'} as they are saved, for this session; exports use the published version`, () => { if (!p.followed) P.follow(p.package, true); });
+    const pub = button(p.version ? `Published ${p.version}` : 'Published', p.followed ? '' : 'on', p.version ? `Use published version ${p.version} until you update.` : `${p.package} has no published version yet`, () => { if (p.followed) P.follow(p.package, false); });
+    const live = button('Live folder', p.followed ? 'on live' : '', `Preview saved edits from ${one?.dir ?? 'its working folder'} for this session. Exports use the published version.`, () => { if (!p.followed) P.follow(p.package, true); });
     pub.disabled = !p.version && !p.followed;
     pub.setAttribute('aria-pressed', String(!p.followed)); live.setAttribute('aria-pressed', String(!!p.followed));
     seg.append(pub, live);
@@ -366,9 +400,9 @@ export function createPackagesPanel(ctx, host) {
     box.append(h);
     if (!author) { box.append(el('div', 'pkg-note', '…')); return box; }
     box.append(el('div', 'pkg-note', author.last ? `Last published: ${author.last} · ${day(author.published)}${author.note ? ` · ${author.note}` : ''}` : 'Not published yet.'));
-    box.append(el('div', `pkg-note${author.changed ? ' warn' : ''}`, author.changed === null ? '' : author.changed ? 'There are changes since the last version: publishing would make a new one.' : 'Nothing changed since the last version.'));
+    box.append(el('div', `pkg-note${author.changed ? ' warn' : ''}`, author.changed === null ? '' : author.changed ? 'There are unpublished changes. Publishing creates a new version.' : 'Nothing changed since the last version.'));
     const acts = el('div', 'pkg-actions');
-    const b = button(checking ? 'Checking…' : 'Check publish', '', 'run every publishing check and cook every output, writing nothing: says the version it would get, what changed, and what blocks or warns', () => P.checkPublish());
+    const b = button(checking ? 'Checking…' : 'Check publish', '', 'Preview the next version, changes and issues. This cooks every output and leaves files untouched.', () => P.checkPublish());
     b.disabled = checking;
     acts.append(b);
     box.append(acts);
@@ -394,8 +428,8 @@ export function createPackagesPanel(ctx, host) {
     // first the verdict, one line per place; the details folded
     b.append(el('div', `pkg-verdict ${r.places.some((c) => !c.after.ok) ? 'err' : ''}`, shortText(r)));
     for (const c of r.places) b.append(placeRow(r, c));
-    if (r.places.length) b.append(el('div', 'pkg-note', 'Click a place to look at it in the view: a with the version in use, b with the new one, or both overlaid.'));
-    if (r.stopped) b.append(el('div', 'pkg-sub', `Stopped after ${r.places.length} of ${r.comparisons}: the others are not compared.`));
+    if (r.places.length) b.append(el('div', 'pkg-note', 'Click a row to compare it in the view. A shows the current version, B shows the update, and Overlay shows both.'));
+    if (r.stopped) b.append(el('div', 'pkg-sub', `Stopped with ${r.places.length} of ${r.comparisons} comparisons complete.`));
     const more = el('div', 'pkg-more');
     if (t.between.length) more.append(el('div', 'pkg-sub', t.up ? `The versions after ${t.from}` : 'The versions it goes back over'), versions([...t.between].reverse()));
     if (t.big) {
@@ -407,27 +441,27 @@ export function createPackagesPanel(ctx, host) {
     if (r.problems.length) more.append(list(r.problems, 'err'));
     b.append(fold('Details', more));
     if (r.mustChange.length) {
-      b.append(el('div', 'pkg-sub err', `With ${t.to} the package's graphs must change; until they do, they report these errors:`), list(r.mustChange, 'err'));
-      b.append(el('div', 'pkg-sub', 'Your AI agent can make these changes. Give it this line:'), copyBox(agentLine(r, P.package?.id)));
+      b.append(el('div', 'pkg-sub err', `Version ${t.to} needs graph changes to clear these errors.`), list(r.mustChange, 'err'));
+      b.append(el('div', 'pkg-sub', 'Copy this instruction for your AI agent.'), copyBox(agentLine(r, P.package?.id)));
     }
     const acts = el('div', 'pkg-actions');
     if (confirming.has(t.package)) {
-      b.append(el('div', 'pkg-sub warn', `Update anyway? The graphs keep reporting these errors until they change.`));
-      const yes = button(`Yes, update to ${t.to}`, 'primary danger', `copy ${t.package} ${t.to} into the package and name it in its manifest; the graphs report errors until they change`, () => P.update(r));
+      b.append(el('div', 'pkg-sub warn', `Update anyway? Fix the graphs to clear these errors.`));
+      const yes = button(`Yes, update to ${t.to}`, 'primary danger', `Use ${t.package} ${t.to}. Fix the graphs to clear their errors.`, () => P.update(r));
       yes.disabled = applying || !!P.running;
       acts.append(yes, button('Cancel', '', 'keep the version in use', () => { confirming.delete(t.package); render(); }));
     } else {
-      const update = button(`Update to ${t.to}${t.big ? ' (big)' : ''}`, 'primary', `copy ${t.package} ${t.to} into the package, name it in its manifest and the lock, then cook the scene again`, () => {
+      const update = button(`Update to ${t.to}${t.big ? ' (big)' : ''}`, 'primary', `Save ${t.package} ${t.to} as the version in use and cook the scene again.`, () => {
         if (r.mustChange.length) { confirming.add(t.package); render(); } else P.update(r);
       });
       update.disabled = applying || !!P.running;
       acts.append(update);
-      if (r.stopped) acts.append(button('Compare again', '', 'compare every place again; what was cooked is reused', () => P.compare(t.package, t.to)));
-      acts.append(button('Close', '', 'close it; nothing changes', () => P.close()));
+      if (r.stopped) acts.append(button('Compare again', '', 'Compare every use again and reuse finished results.', () => P.compare(t.package, t.to)));
+      acts.append(button('Close', '', 'Close the comparison', () => P.close()));
     }
     // values tuned over a graph file and not saved (topotopo view) are the viewer's, not the package's
     const tuned = ctx.graph.list.some((g) => g.overrides?.length);
-    b.append(acts, el('div', 'hint', `Nothing has changed yet: the package uses ${t.package} ${t.from} until you update.${tuned ? ' Values tuned in this viewer and not saved play no part.' : ''}`));
+    b.append(acts, el('div', 'hint', `This package uses ${t.package} ${t.from} until you update.${tuned ? ' The comparison uses saved values.' : ''}`));
     return b;
   }
 
@@ -450,8 +484,8 @@ export function createPackagesPanel(ctx, host) {
   document.getElementById('viewport').append(viewSwitch);
   function renderSwitch(r, c, view) {
     const t = r.target, parts = [];
-    for (const [k, label, title] of [['a', `a · ${t.from}`, `cooked with ${t.package} ${t.from}, the version in use`], ['b', `b · ${t.to}`, `cooked with ${t.package} ${t.to}`], ['overlay', 'overlay', `both: grey where they are the same, blue only with ${t.to}, orange only with ${t.from}`]]) {
-      const b = button(label, k === view ? 'on' : '', c.views[k] ? title : k === 'overlay' ? 'no overlay: it needs points cooked with both versions' : `it does not cook with ${k === 'a' ? t.from : t.to}`, () => P.show(r, c, k));
+    for (const [k, label, title] of [['a', `a · ${t.from}`, `Cooked with ${t.package} ${t.from}, the current version`], ['b', `b · ${t.to}`, `Cooked with ${t.package} ${t.to}`], ['overlay', 'overlay', `Grey shows shared geometry. Blue shows ${t.to} only. Orange shows ${t.from} only.`]]) {
+      const b = button(label, k === view ? 'on' : '', c.views[k] ? title : k === 'overlay' ? 'Overlay needs geometry from both versions.' : `Cook failed with ${k === 'a' ? t.from : t.to}`, () => P.show(r, c, k));
       b.disabled = !c.views[k];
       parts.push(b);
     }
@@ -466,7 +500,7 @@ export function createPackagesPanel(ctx, host) {
   /** Show a place of a before/after alone in the view, as a (the version in use), b (the new one) or both overlaid. */
   P.show = (r, c, view = views.get(placeId(r, c)) ?? firstView(c)) => {
     if (!c.views[view]) view = firstView(c);
-    if (!view) { ctx.message(`${c.file} ${c.node} does not cook with either version: ${c.after.errors[0] ?? c.before.errors[0] ?? 'no geometry'}`, 'err'); return; }
+    if (!view) { ctx.message(`${c.file} (${c.node}) fails to cook with both versions: ${c.after.errors[0] ?? c.before.errors[0] ?? 'No geometry.'}`, 'err'); return; }
     const id = placeId(r, c), same = ctx.outputs.active?.id === id;
     views.set(id, view);
     const t = r.target, said = { a: `a, with ${t.package} ${t.from}`, b: `b, with ${t.package} ${t.to}`, overlay: `a and b overlaid` }[view];
@@ -483,8 +517,8 @@ export function createPackagesPanel(ctx, host) {
   function details(d, r, c, view) {
     const t = r.target, v = placeVerdict(c, t);
     d.append(el('p', `pkg-pv ${v.kind}`, v.text));
-    if (!c.before.ok) d.append(el('p', 'err', `with ${t.from} it does not cook: ${c.before.errors.join('; ') || 'no geometry'}`));
-    if (!c.after.ok) d.append(el('p', 'err', `with ${t.to} it does not cook: ${c.after.errors.join('; ') || 'no geometry'}`));
+    if (!c.before.ok) d.append(el('p', 'err', `Cook failed with ${t.from}: ${c.before.errors.join('; ') || 'No geometry.'}`));
+    if (!c.after.ok) d.append(el('p', 'err', `Cook failed with ${t.to}: ${c.after.errors.join('; ') || 'No geometry.'}`));
     d.append(el('p', 'dim', view === 'overlay' ? `Grey: the same · blue: only with ${t.to} · orange: only with ${t.from}` : view === 'a' ? `With ${t.package} ${t.from}, the version in use` : `With ${t.package} ${t.to}`));
     const more = el('div');
     more.append(el('p', 'dim', c.uses.map((u) => `${u.node}: ${u.type}${u.set ? ` ${u.set}` : ''}`).join('\n')));

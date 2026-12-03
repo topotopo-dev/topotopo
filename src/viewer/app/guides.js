@@ -223,9 +223,9 @@ export function createGuides(ctx) {
       G.saved = body;
       if (announce && !G.mode && M.markersBody(G.list) === body) {
         const file = `inputs/markers.json${ctx.layers.where ? ' ' + ctx.layers.where : ''}`;
-        ctx.message(r.count ? `${r.count} guide${r.count === 1 ? '' : 's'} saved to ${file} (${r.points} points, ${r.prims} prims)` : `no guides: ${file} removed`, 'ok');
+        ctx.message(r.count ? `Saved ${r.count} guide${r.count === 1 ? '' : 's'} to ${file} (${r.points} points, ${r.prims} primitives)` : `Removed ${file} after the last guide was deleted.`, 'ok');
       }
-    } else ctx.message(`guides not saved — ${r.error}`, 'err');
+    } else ctx.message(`Could not save guides. ${r.error}`, 'err');
     ctx.emit('guides');
   });
   const save = () => {
@@ -275,7 +275,7 @@ export function createGuides(ctx) {
     const list = G.list;
     const j = await api.markers();
     if (state !== ctx.packageEdits) return;
-    if (!j.markers) { if (j.error) ctx.message(`guides: ${j.error}`, 'err'); return; }
+    if (!j.markers) { if (j.error) ctx.message(`Could not load guides. ${j.error}`, 'err'); return; }
     if (state && !j.error) rememberOpening(state.opening, 'guides', j.markers);
     if (G.list !== list || !canLoad()) { if (state) ctx.emit('package-edits'); return; }
     const body = M.markersBody(j.markers), changed = body !== M.markersBody(G.list);
@@ -469,7 +469,7 @@ export function createGuides(ctx) {
   const placed = (m) => {
     G.setMode(null);
     const marker = G.add(m);
-    ctx.message(`added ${marker.name}`, 'ok', 1500, 1500);
+    ctx.message(`Added ${marker.name}`, 'ok', 1500, 1500);
   };
   const finish = () => {
     if (G.mode !== 'path' && G.mode !== 'zone') return;
@@ -788,17 +788,17 @@ export function createGuides(ctx) {
     if (!m || (m.kind !== 'path' && m.kind !== 'zone')) return false;
     if (h.part === 'point') {
       const next = M.removePoint(m, h.k);
-      if (!next) { ctx.message(`${m.name} keeps its CV: a${m.kind === 'zone' ? 'n area needs 3' : ' curve needs 2'}`, '', 2000); return true; }
+      if (!next) { ctx.message(`Kept the CV on ${m.name}. ${m.kind === 'zone' ? 'Areas need 3' : 'Curves need 2'} points.`, '', 2000); return true; }
       dropCVs(m.id);
       G.change(`remove CV ${h.k} of ${m.name}`, (list) => { list[list.findIndex((o) => o.id === m.id)] = next; });
-      ctx.message(`removed CV ${h.k} of ${m.name}`, 'ok', 1500);
+      ctx.message(`Removed CV ${h.k} from ${m.name}`, 'ok', 1500);
       return true;
     }
     const next = M.insertPoint(m, h.seg, h.at);
     if (!next) return false;
     dropCVs(m.id);
     G.change(`add a CV to ${m.name}`, (list) => { list[list.findIndex((o) => o.id === m.id)] = next; });
-    ctx.message(`added a CV to ${m.name} · drag it, double-click it to remove it`, 'ok', 2000);
+    ctx.message(`Added a CV to ${m.name}. Drag to move it or double-click to remove it.`, 'ok', 2000);
     return true;
   };
   return G;
