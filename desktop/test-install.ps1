@@ -108,6 +108,8 @@ try {
         Check ((Get-Item -LiteralPath $ext).GetValue('') -eq $entry.Value) "$($entry.Key) association"
         $open = (Get-Item -LiteralPath (Join-Path $classes ($entry.Value + '\shell\open\command'))).GetValue('')
         Check ($open -eq ('"' + $paths.App + '" "%1"')) "quoted $($entry.Key) open command"
+        $progId = Get-Item -LiteralPath (Join-Path $classes $entry.Value)
+        Check ($progId.GetValue('AppUserModelID') -eq 'dev.topotopo.desktop') "$($entry.Key) taskbar application ID"
     }
     Check (!(Get-Process TopoTopo -ErrorAction SilentlyContinue)) 'desktop closed before cook'
     $report = Join-Path $project 'report.json'
@@ -126,6 +128,36 @@ try {
     }
     Check ((Get-FileHash -LiteralPath $package).Hash -eq $original -and (Get-Content $prefs) -eq 'preserve') 'package and shared preferences preserved'
     Check ([Environment]::GetEnvironmentVariable('Path','User') -ceq $userPath) 'user PATH preserved'
+
+    $legacy = @{ '.topo'='TopoTopo.Package'; '.topows'='TopoTopo.Workspace' }
+    $oldCommand = '"C:\old\topotopo-open.exe" "%1"'
+    $registry = 'HKEY_CURRENT_USER\Software\Classes'
+    $launchers = @{
+        'Directory\shell\TopoTopo' = 'command'
+        'Directory\Background\shell\TopoTopo' = 'command'
+        'Applications\topotopo-open.exe' = 'shell\open\command'
+    }
+    foreach ($entry in $legacy.GetEnumerator()) {
+        [Microsoft.Win32.Registry]::SetValue("$registry\$($entry.Key)", '', $entry.Value)
+        [Microsoft.Win32.Registry]::SetValue("$registry\$($entry.Key)\OpenWithProgids", $entry.Value, [byte[]]@(), [Microsoft.Win32.RegistryValueKind]::None)
+        [Microsoft.Win32.Registry]::SetValue("$registry\$($entry.Value)\shell\open\command", '', $oldCommand)
+    }
+    foreach ($entry in $launchers.GetEnumerator()) {
+        [Microsoft.Win32.Registry]::SetValue("$registry\$($entry.Key)\$($entry.Value)", '', $oldCommand)
+    }
+    Install
+    foreach ($entry in $legacy.GetEnumerator()) {
+        $ext = Join-Path $classes $entry.Key
+        $newProgId = $entry.Value.Replace('TopoTopo.', 'TopoTopo.Desktop.')
+        Check ((Get-Item -LiteralPath $ext).GetValue('') -eq $newProgId) "replaced legacy $($entry.Key) default"
+        $openWith = (Get-Item -LiteralPath "$ext\OpenWithProgids").GetValueNames()
+        Check ($openWith -contains $newProgId -and $openWith -notcontains $entry.Value) "replaced legacy $($entry.Key) Open With option"
+        Check (!(Test-Path -LiteralPath (Join-Path $classes $entry.Value))) "removed legacy $($entry.Value) ProgID"
+    }
+    foreach ($launcher in $launchers.Keys) {
+        Check (!(Test-Path -LiteralPath (Join-Path $classes $launcher))) "removed legacy $launcher"
+    }
+    Uninstall $dir
 
     [Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\Classes\.topo','','Other.Package')
     Install

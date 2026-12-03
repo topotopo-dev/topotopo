@@ -228,7 +228,6 @@ export function createLayers(ctx) {
   addEventListener('dragleave', (e) => { if (!fileDrag(e)) return; if (--depth <= 0) { depth = 0; document.body.classList.remove('dropping'); } });
   addEventListener('drop', (e) => {
     if (!fileDrag(e)) return;
-    e.preventDefault();
     depth = 0; document.body.classList.remove('dropping');
     // read the items now: the browser empties the DataTransfer after this event
     const files = [], folders = [];
@@ -240,7 +239,11 @@ export function createLayers(ctx) {
       if (f) files.push(f);
     }
     if (!e.dataTransfer.items) files.push(...e.dataTransfer.files);
-    L.upload(files, folders);
+    // a package or workspace file is something to open, not an input: left to the browser, the desktop app opens it
+    const inputs = files.filter((f) => !/\.topo(ws)?$/i.test(f.name));
+    if (!inputs.length && !folders.length) return;
+    e.preventDefault();
+    L.upload(inputs, folders);
   });
   return L;
 }

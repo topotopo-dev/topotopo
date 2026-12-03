@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
-const { Engine, editRoute, fileArgument, localUrl, canonicalDir } = require('./engine.cjs');
+const { Engine, EngineLog, editRoute, fileArgument, droppedFile, localUrl, canonicalDir, workspaceKey } = require('./engine.cjs');
 
 test('file arguments use the launching instance working directory', () => {
   assert.deepEqual(fileArgument(['app.exe', 'one/item.topo'], 'C:\\launch'), { kind: 'package', file: path.resolve('C:\\launch', 'one/item.topo') });
@@ -56,4 +56,46 @@ test('file identity requires a real file and resolves its folder', async t => {
   assert.equal(await canonicalDir(file), await fs.realpath(dir));
   await assert.rejects(canonicalDir(path.join(dir, 'missing.topo')));
   await assert.rejects(canonicalDir(dir));
+});
+
+test('drops accept only existing absolute package and workspace file paths', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'topotopo-drop-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const pkg = path.join(dir, 'My Package.TOPO');
+  const workspace = path.join(dir, 'Scene.topows');
+  const text = path.join(dir, 'Notes.txt');
+  const folder = path.join(dir, 'Folder.topo');
+  await Promise.all([fs.writeFile(pkg, ''), fs.writeFile(workspace, ''), fs.writeFile(text, ''), fs.mkdir(folder)]);
+  assert.deepEqual(await droppedFile(pkg), { kind: 'package', file: pkg });
+  assert.deepEqual(await droppedFile(workspace), { kind: 'workspace', file: workspace });
+  for (const ignored of [text, folder, path.join(dir, 'Missing.topo'), 'relative.topo', 'file:///path/example.topo', null]) {
+    assert.equal(await droppedFile(ignored), null);
+  }
+});
+
+test('workspace pages and file-open routes share the workspace name', () => {
+  const url = value => new URL(value, 'http://127.0.0.1:123/');
+  assert.equal(workspaceKey(url('/w/studio%20%C4%8D/')), 'workspace:studio č');
+  assert.equal(workspaceKey(url('/w/studio%20%c4%8d/a/package/')), 'workspace:studio č');
+  assert.equal(workspaceKey(url('/model/w/studio%20%C4%8D/mesh.glb')), 'workspace:studio č');
+  assert.equal(workspaceKey(url('/l/studio/')), null);
+  assert.equal(workspaceKey(url('/w/bad%/')), null);
+});
+
+test('engine logs keep the current run and two previous runs at bounded size', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'topotopo-log-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  for (const name of ['oldest', 'older', 'previous', 'current']) {
+    const log = new EngineLog(dir);
+    log.start();
+    log.write(Buffer.alloc(300 * 1024, 97));
+    log.write('\n' + name + '\n');
+  }
+  const files = ['engine.log', 'engine.log.1', 'engine.log.2'];
+  assert.deepEqual((await fs.readdir(dir)).sort(), files);
+  for (const [index, name] of ['current', 'previous', 'older'].entries()) {
+    const contents = await fs.readFile(path.join(dir, files[index]), 'utf8');
+    assert.ok(contents.endsWith('\n' + name + '\n'));
+    assert.ok(Buffer.byteLength(contents) <= 256 * 1024);
+  }
 });

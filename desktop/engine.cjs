@@ -4,6 +4,7 @@ const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const readline = require('node:readline');
 const fs = require('node:fs/promises');
+const disk = require('node:fs');
 
 function localUrl(value) {
   try {
@@ -24,34 +25,99 @@ async function canonicalDir(file) {
   if (!(await fs.stat(resolved)).isFile()) throw new Error(`Not a file: ${file}`);
   return fs.realpath(path.dirname(resolved));
 }
+async function droppedFile(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) return null;
+  const target = fileArgument([file], '');
+  if (!target) return null;
+  const stat = await fs.stat(file).catch(() => null);
+  return stat?.isFile() ? target : null;
+}
+function workspaceKey(url) {
+  const name = /^(?:\/model)?\/w\/([^/]+)(?:\/|$)/.exec(url.pathname)?.[1];
+  if (!name) return null;
+  try { return `workspace:${decodeURIComponent(name)}`; } catch { return null; }
+}
 function folderKey(dir) {
   return process.platform === 'win32' ? path.normalize(dir).toLowerCase() : path.normalize(dir);
 }
 function request(url, options = {}) {
   return fetch(url, { ...options, signal: AbortSignal.timeout(5000), redirect: 'manual' });
 }
+class EngineResponseError extends Error {
+  constructor(status, message) {
+    super(message || `Engine returned ${status}`);
+    this.status = status;
+  }
+}
 async function json(response) {
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `Engine returned ${response.status}`);
+  if (!response.ok) throw new EngineResponseError(response.status, data.error);
   return data;
 }
+const LOG_LIMIT = 256 * 1024;
+class EngineLog {
+  constructor(userData) {
+    this.file = path.join(userData, 'engine.log');
+  }
+  start() {
+    try {
+      disk.mkdirSync(path.dirname(this.file), { recursive: true });
+      for (const [from, to] of [[`${this.file}.1`, `${this.file}.2`], [this.file, `${this.file}.1`]]) {
+        try { disk.renameSync(from, to); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+      const header = Buffer.from(`TopoTopo engine started at ${new Date().toISOString()}\n`);
+      disk.writeFileSync(this.file, header);
+      this.size = header.length;
+    } catch (error) { console.error(error); }
+  }
+  write(value) {
+    if (this.size === undefined) return;
+    const chunk = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
+    try {
+      if (this.size + chunk.length > LOG_LIMIT) {
+        const tail = disk.readFileSync(this.file).subarray(-LOG_LIMIT / 2);
+        const kept = chunk.subarray(-LOG_LIMIT / 2);
+        disk.writeFileSync(this.file, Buffer.concat([tail, kept]));
+        this.size = tail.length + kept.length;
+      } else {
+        disk.appendFileSync(this.file, chunk);
+        this.size += chunk.length;
+      }
+    } catch (error) {
+      this.size = undefined;
+      console.error(error);
+    }
+  }
+  error(error) {
+    this.write(`\n${error?.stack || error}\n`);
+  }
+}
 class Engine {
-  constructor(resources) {
+  constructor(resources, log) {
     this.dir = path.join(resources, 'engine');
+    this.log = log;
     this.child = null;
     this.base = null;
   }
   async start() {
+    this.log?.start();
     const child = this.child = spawn(path.join(this.dir, 'node.exe'), [path.join(this.dir, 'dist', 'cli.js'), 'web', '--json', '--port', '0'], {
       cwd: this.dir, env: { ...process.env, TOPOTOPO_EDITOR_IDLE_MS: '10000' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     child.stdin.on('error', () => {});
     child.once('exit', code => { if (this.base) this.onExit?.(code); });
-    child.stderr.on('data', chunk => process.stderr.write(chunk));
+    this.closed = new Promise(resolve => {
+      child.once('close', (code, signal) => {
+        this.log?.write(`\nEngine exited (${signal ?? code}).\n`);
+        resolve();
+      });
+    });
+    child.stdout.on('data', chunk => this.log?.write(chunk));
+    child.stderr.on('data', chunk => this.log?.write(chunk));
     const lines = readline.createInterface({ input: child.stdout });
     const line = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => finish(new Error('Engine did not start in time')), 60000);
-      const finish = (error, value) => { clearTimeout(timer); child.off('error', onError); child.off('exit', onExit); lines.off('line', onLine); error ? reject(error) : resolve(value); };
+      const finish = (error, value) => { clearTimeout(timer); child.off('error', onError); child.off('exit', onExit); lines.off('line', onLine); lines.close(); child.stdout.resume(); error ? reject(error) : resolve(value); };
       const onError = error => finish(error);
       const onExit = () => finish(new Error('Engine exited before starting'));
       const onLine = value => finish(null, value);
@@ -96,8 +162,12 @@ class Engine {
     throw new Error('Editor did not start in time');
   }
   async stop() {
+    this.stopping ??= this.stopChild();
+    return this.stopping;
+  }
+  async stopChild() {
     const child = this.child;
-    if (!child || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return this.closed;
     child.stdin.end();
     await new Promise(resolve => {
       const timer = setTimeout(() => {
@@ -105,8 +175,8 @@ class Engine {
         if (process.platform === 'win32' && child.pid) execFile(path.resolve(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 3000 }, () => resolve());
         else { child.kill('SIGKILL'); resolve(); }
       }, 30000);
-      child.once('exit', () => { clearTimeout(timer); resolve(); });
+      void this.closed.then(() => { clearTimeout(timer); resolve(); });
     });
   }
 }
-module.exports = { Engine, editRoute, fileArgument, localUrl, canonicalDir, folderKey };
+module.exports = { Engine, EngineLog, EngineResponseError, editRoute, fileArgument, droppedFile, localUrl, canonicalDir, folderKey, workspaceKey };
