@@ -3,11 +3,11 @@
   "version": "0.6.1",
   "private": true,
   "description": "TopoTopo package editor and workspace browser",
-  "author": "faxcorp",
+  "author": "MB \"Faxcorp\"",
   "license": "Apache-2.0",
   "main": "main.cjs",
   "scripts": {
-    "test": "node --test engine.test.cjs main.test.cjs",
+    "test": "node --test *.test.*",
     "unpack": "node build.mjs dir",
     "installer": "node build.mjs nsis"
   },
@@ -18,7 +18,7 @@
     "appId": "dev.topotopo.desktop",
     "productName": "TopoTopo",
     "electronVersion": "45.5.0",
-    "files": ["main.cjs", "engine.cjs", "preload.cjs"],
+    "files": ["main.cjs", "engine.cjs", "preload.cjs", "updates.cjs"],
     "extraFiles": ["FFmpeg-source.txt"],
     "extraResources": [
       { "from": "../assets/icons/topotopo-workspace.ico", "to": "topotopo-workspace.ico" },
@@ -32,7 +32,7 @@
       "onlyLoadAppFromAsar": true
     },
     "win": {
-      "signExecutable": false,
+      "signtoolOptions": { "publisherName": "MB \"Faxcorp\"" },
       "icon": "../assets/icons/topotopo-package.ico"
     },
     "nsis": {
@@ -44,7 +44,10 @@
       "createDesktopShortcut": false,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": true,
-      "differentialPackage": false
+      "differentialPackage": true
     }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

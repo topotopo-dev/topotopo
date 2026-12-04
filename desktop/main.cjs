@@ -8,6 +8,7 @@ const {
   Engine, EngineLog, EngineResponseError, editRoute, fileArgument, droppedFile,
   localUrl, canonicalDir, folderKey, workspaceKey,
 } = require('./engine.cjs');
+const { startUpdates } = require('./updates.cjs');
 
 const BACKGROUND = '#1f2124';
 const WINDOW_KINDS = ['home', 'workspace', 'package'];
@@ -109,7 +110,15 @@ function runDesktop() {
     ? path.join(process.resourcesPath, 'mark.svg')
     : path.join(__dirname, '../docs/brand/mark.svg');
   let session;
+  let updates;
+  let restartForUpdate = false;
   ipcMain.handle('topotopo:pick-folder', (event, title) => session?.pickFolder(event, title) ?? null);
+  ipcMain.handle('topotopo:update-status', event => session?.isHome(event) ? updates?.status() ?? null : null);
+  ipcMain.handle('topotopo:update-restart', event => {
+    if (!session?.isHome(event) || updates?.status()?.kind !== 'ready') return;
+    restartForUpdate = true;
+    app.quit();
+  });
 
   function enqueue(target) {
     queue.push(target);
@@ -167,6 +176,12 @@ function runDesktop() {
         properties: ['openDirectory', 'createDirectory'],
       });
       return result.canceled ? null : result.filePaths[0] ?? null;
+    }
+    function homeContents() {
+      const win = windows.get('home')?.win;
+      if (!win || win.isDestroyed()) return null;
+      const url = localUrl(win.webContents.getURL());
+      return url?.origin === engine.base.origin && url.pathname === '/' ? win.webContents : null;
     }
 
     // Chromium turns a file dropped where a page does not take it into a new-tab request for its file: URL. Open
@@ -401,8 +416,12 @@ function runDesktop() {
       if (!splash.isDestroyed()) splash.destroy();
       for (const { win } of windows.values()) if (!win.isDestroyed()) win.destroy();
       await engine.stop();
+      if (!queue.length) await updates?.installOnQuit(restartForUpdate, () => !queue.length);
       session = null;
-      if (queue.length) startSession();
+      if (queue.length) {
+        restartForUpdate = false;
+        startSession();
+      }
       else app.quit();
     }
 
@@ -416,7 +435,11 @@ function runDesktop() {
         void shutdown();
       }
     };
-    session = { drain: () => void drain(), shutdown: () => void shutdown(), pickFolder };
+    session = {
+      drain: () => void drain(), shutdown: () => void shutdown(), pickFolder,
+      isHome: event => event.sender === homeContents() && event.senderFrame === event.sender.mainFrame,
+      updateStatus: status => homeContents()?.send('topotopo:update-status', status),
+    };
     void (async () => {
       try {
         mark = fs.readFileSync(markFile).toString('base64');
@@ -459,7 +482,10 @@ function runDesktop() {
       app.releaseSingleInstanceLock();
     }
   });
-  void app.whenReady().then(startSession);
+  void app.whenReady().then(() => {
+    startSession();
+    updates = startUpdates({ app, notify: status => session?.updateStatus(status) });
+  });
 }
 
 if (process.versions.electron) runDesktop();
