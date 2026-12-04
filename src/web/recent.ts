@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { folderKey } from '../scan.ts';
 import { manifestAt, workspaceAt, writeAtomic } from '../package.ts';
+import { realFolder } from './folder-path.ts';
 
 export interface RecentOpen {
   kind: 'package' | 'workspace';
@@ -29,14 +30,26 @@ export function recentStore(home: string, packageManifestDir: (dir: string) => s
     let rows: unknown;
     try { rows = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; }
     if (!Array.isArray(rows)) return [];
-    const items: RecentOpen[] = rows.filter((entry) => (entry?.kind === 'package' || entry?.kind === 'workspace')
-      && typeof entry.edit === 'boolean' && typeof entry.dir === 'string' && path.isAbsolute(entry.dir) && exists(entry)).slice(0, LIMIT);
-    if (items.length !== rows.length) {
+    const items: RecentOpen[] = [], seen = new Set<string>();
+    let normalized = false;
+    for (const entry of rows) {
+      if ((entry?.kind !== 'package' && entry?.kind !== 'workspace') || typeof entry.edit !== 'boolean'
+        || typeof entry.dir !== 'string' || !path.isAbsolute(entry.dir)) continue;
+      const item: RecentOpen = { kind: entry.kind, dir: realFolder(entry.dir), edit: entry.edit };
+      const key = recentKey(item);
+      if (seen.has(key) || !exists(item)) continue;
+      seen.add(key);
+      items.push(item);
+      normalized ||= item.dir !== entry.dir;
+      if (items.length === LIMIT) break;
+    }
+    if (normalized || items.length !== rows.length) {
       try { save(items); } catch { /* the pruned list is still usable */ }
     }
     return items;
   };
-  const open = (item: RecentOpen): boolean => {
+  const open = (entry: RecentOpen): boolean => {
+    const item = { ...entry, dir: realFolder(entry.dir) };
     const items = read(), key = recentKey(item);
     if (items[0] && recentKey(items[0]) === key && items[0].edit === item.edit) return false;
     save([item, ...items.filter((entry) => recentKey(entry) !== key)].slice(0, LIMIT));

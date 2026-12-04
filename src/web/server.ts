@@ -45,6 +45,7 @@ import { TOPOTOPO_VERSION, fetchLatestVersion, isNewerVersion } from '../host/ve
 import { BakeQueue, is3DOutput, OutputPreviews } from './bake.ts';
 import { connectPage, editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
 import { agentConnection } from './connect.ts';
+import { realFolder, resolveFolder } from './folder-path.ts';
 import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, ThumbnailFrame, Urls, UserRow } from './pages.ts';
 import { recentKey, recentStore } from './recent.ts';
 import type { RecentOpen } from './recent.ts';
@@ -208,11 +209,6 @@ function engineWritten(ws: string): Root['engine'] {
 
 const firstLine = (s: string | undefined) => { const l = (s ?? '').trim().split('\n')[0] ?? ''; return l.length > 240 ? `${l.slice(0, 240)}…` : l; };
 
-/** Follow junctions and symlinks where possible; keep the path that pages report when a folder is missing. */
-const realFolder = (dir: string) => {
-  try { return fs.realpathSync.native(dir); } catch { return dir; }
-};
-
 export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const configured = o.config ?? loadConfig();
   const normalize = (ref: LibraryRef): LibraryRef => ({ ...ref, path: realFolder(ref.path) });
@@ -235,8 +231,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   // ---------------------------------------------------------------- workspaces and libraries
   let scans: LibraryScan[] = [];
   const packages = new Map<string, Package>();
-  /** the packages by folder (folderKey) */
+  /** The packages by scanned path and real path, so requests and Recent can find them by either. */
   const byDir = new Map<string, Package>();
+  const packageAt = (dir: string) => byDir.get(folderKey(dir)) ?? byDir.get(folderKey(realFolder(dir)));
   const keyOf = (p: Package) => `${p.lib}/${p.id}`;
   /** one of TopoTopo's own packages: never baked or edited here */
   const isBuiltin = (p: Package) => p.lib === BUILTIN_LIBRARY.name;
@@ -304,7 +301,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     // a package's address is its library's or workspace's name and its id: the first folder of an id keeps it (the scan says so)
     for (const s of scans) for (const p of s.packages) {
       if (!packages.has(keyOf(p))) packages.set(keyOf(p), p);
-      if (!byDir.has(folderKey(p.dir))) byDir.set(folderKey(p.dir), p);
+      for (const key of [folderKey(p.dir), folderKey(realFolder(p.dir))]) {
+        if (!byDir.has(key)) byDir.set(key, p);
+      }
     }
   };
   /** A workspace's scan as a game: its file read, or when it cannot be, the problem and the folders still scanned. */
@@ -397,7 +396,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const clients = new Set<http.ServerResponse>();
   const broadcast = (ev: object) => { const m = `data: ${JSON.stringify(ev)}\n\n`; for (const c of clients) c.write(m); };
   const rememberRecent = (kind: RecentOpen['kind'], dir: string, edit = false) => safe('save recent opens', () => {
-    if (recent.open({ kind, dir: realFolder(dir), edit })) broadcast({ recent: true });
+    if (recent.open({ kind, dir, edit })) broadcast({ recent: true });
   });
   type BakeLocation = Pick<PreviewItem, 'package' | 'title' | 'url'>;
   let bakeLocations = new Map<string, BakeLocation>();
@@ -589,7 +588,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     if (s.workspace) { const g = gameFor(s); games.push(g.game); scan = g.scan; }
     scan = workingScan(scan);
     // the libraries inside a workspace are the workspace's own
-    scans = [...scans.filter((x) => x.name === BUILTIN_LIBRARY.name ? false : !(s.workspace && !x.workspace && within(x.root, s.root))), scan, scans.find((x) => x.name === BUILTIN_LIBRARY.name) ?? scanBuiltin()];
+    const root = realFolder(s.root);
+    scans = [...scans.filter((x) => x.name === BUILTIN_LIBRARY.name ? false : !(s.workspace && !x.workspace && within(realFolder(x.root), root))), scan, scans.find((x) => x.name === BUILTIN_LIBRARY.name) ?? scanBuiltin()];
     indexPackages();
     buildRoots();
     watchRoots();
@@ -620,7 +620,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const builtinVersionAt = (dir: string) => {
     const parent = path.dirname(dir);
     if (path.basename(parent).toLowerCase() !== 'versions') return;
-    const p = byDir.get(folderKey(path.dirname(parent)));
+    const p = packageAt(path.dirname(parent));
     if (p && builtinAt.get(p.dir)?.versions.some((v) => v.version === path.basename(dir))) return p;
   };
   const editPageOf = (p: Package) => {
@@ -631,20 +631,21 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
 
   /** The page of a package or workspace, or a working package's editor, listed first when it is not. */
   const openPage = (kind: 'package' | 'workspace', dir: string, edit = false): string => {
+    const real = realFolder(dir), key = folderKey(real);
     if (kind === 'workspace') {
       const file = workspaceAt(dir);
       if (!file) throw new HttpError(400, `${dir} holds no .topows file`);
-      const have = games.find((g) => folderKey(g.dir) === folderKey(dir));
-      const url = urls.folder('w', have ? have.name : addWorkspaceRoot(dir, file.name), '');
+      const have = games.find((g) => folderKey(realFolder(g.dir)) === key);
+      const url = urls.folder('w', have ? have.name : addWorkspaceRoot(real, file.name), '');
       rememberRecent(kind, dir);
       return url;
     }
     const m = manifestAt(dir), copy = m && publishedFolder(m.file);
-    let p = byDir.get(folderKey(dir));
+    let p = byDir.get(key);
     if (!p || copy) {
-      const at = locate(copy ?? dir), ws = at.workspace ?? at.outside?.workspace;
+      const at = locate(copy ?? real), ws = at.workspace ?? at.outside?.workspace;
       const wsName = ws ? workspaceAt(ws)?.name ?? (slugify(path.basename(ws)) || 'workspace') : '';
-      const rel = ws ? path.relative(ws, copy ?? dir).split(path.sep) : [];
+      const rel = ws ? path.relative(ws, copy ?? real).split(path.sep) : [];
       // a copy the workspace uses (its topotopo-packages folder) has no page: the package it is a copy of has
       if (ws && rel[0]?.toLowerCase() === WORKSPACE_PACKAGES)
         throw new HttpError(409, `${dir} is a copy of ${rel[1] && rel[2] ? `${rel[1]}/${rel[2]}` : 'a package'} that the workspace "${wsName}" uses (its ${WORKSPACE_PACKAGES} folder), which has no page: open the package itself, in the folder of the workspace or library that holds it`);
@@ -673,16 +674,16 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         throw new HttpError(409, `${dir} is a copy of ${name} ${v} that ${holder} uses, which is never changed and has no page: open the package itself`);
       }
       // made a moment ago, before the watch noticed: the roots around it (not all of them) are read again
-      const near = scans.filter((x) => x.name !== BUILTIN_LIBRARY.name && within(dir, x.root)).map((x) => x.root);
-      if (near.length) { rescanPackages(near); p = byDir.get(folderKey(dir)); }
+      const near = scans.filter((x) => x.name !== BUILTIN_LIBRARY.name && within(real, realFolder(x.root))).map((x) => x.root);
+      if (near.length) { rescanPackages(near); p = byDir.get(key); }
       if (!p && at.workspace) {
         // the workspace the person works in is listed, as the workspace
-        if (!games.some((g) => folderKey(g.dir) === folderKey(at.workspace!))) addWorkspaceRoot(at.workspace, wsName);
-        p = byDir.get(folderKey(dir));
+        if (!games.some((g) => folderKey(realFolder(g.dir)) === folderKey(at.workspace!))) addWorkspaceRoot(at.workspace, wsName);
+        p = byDir.get(key);
       } else if (!p) {
         if (!m) throw new HttpError(400, `${dir} holds no .topo file`);
-        addSingle(dir, m.id);
-        p = byDir.get(folderKey(dir));
+        addSingle(real, m.id);
+        p = byDir.get(key);
       }
     }
     if (!p) throw new HttpError(409, `${dir} is a package the web app cannot list (another package there uses its id, or its manifest cannot be read): see its folder page`);
@@ -702,10 +703,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
 
   /** Resolve even a missing folder against its existing ancestor, which must be outside the built-in library. */
   const checkWritableLocation = (dir: string) => {
-    let ancestor = dir;
-    while (path.dirname(ancestor) !== ancestor && !fs.existsSync(ancestor)) ancestor = path.dirname(ancestor);
     let real: string;
-    try { real = fs.realpathSync.native(ancestor); }
+    try { real = resolveFolder(dir); }
     catch (error) {
       if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
         throw new HttpError(400, 'Choose a folder on a drive or share that exists.');
@@ -718,7 +717,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         throw new HttpError(400, 'Choose a folder outside the built-in library.');
       }
     }
-    return path.resolve(real, path.relative(ancestor, dir));
+    return real;
   };
 
   const folderInput = (value: unknown) => {
@@ -741,11 +740,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const holdingPlace = (places: PlaceRef[], dir: string): PlaceRef | undefined =>
     places.filter((p) => within(dir, p.path))
       .sort((a, b) => Number(!!b.workspace) - Number(!!a.workspace) || b.path.length - a.path.length)[0];
-  const libraryTitle = (name: string, dir: string) =>
-    folderKey(realFolder(dir)) === folderKey(realFolder(defaultPackageFolder)) ? 'My packages' : name;
+  const isDefaultPackageFolder = (dir: string) => folderKey(dir) === folderKey(realFolder(defaultPackageFolder));
+  const libraryTitle = (name: string, dir: string) => isDefaultPackageFolder(realFolder(dir)) ? 'My packages' : name;
   const newLibraryRef = (dir: string, saved: WebConfig): LibraryRef => {
-    const wanted = folderKey(realFolder(defaultPackageFolder)) === folderKey(dir)
-      ? 'my-packages' : slugify(path.basename(dir)) || 'library';
+    const wanted = isDefaultPackageFolder(dir) ? 'my-packages' : slugify(path.basename(dir)) || 'library';
     const diskNames = new Set([...saved.libraries, ...saved.workspaces].map((r) => r.name));
     let name = freeName(wanted);
     for (let n = 2; diskNames.has(name); n++) name = freeName(`${wanted}-${n}`);
@@ -789,8 +787,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     if (packageDirOf(dir)) throw new HttpError(400, 'Choose a workspace folder outside any existing package.');
     const present = workspaceAt(dir);
     if (present && present.name !== name) throw new HttpError(409, 'This folder already has a workspace. Choose another folder.');
-    const old = cfg.workspaces.find((w) => folderKey(w.path) === folderKey(dir));
-    const other = roots.find((r) => r.name === name && folderKey(r.dir) !== folderKey(dir));
+    const old = cfg.workspaces.find((w) => folderKey(realFolder(w.path)) === folderKey(dir));
+    const other = roots.find((r) => r.name === name && folderKey(realFolder(r.dir)) !== folderKey(dir));
     if (other || cfg.libraries.some((l) => l.name === name) || name === BUILTIN_LIBRARY.name) {
       throw new HttpError(409, 'That workspace name is already in use. Choose another name.');
     }
@@ -1265,7 +1263,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
    * in it (never from plumbing, which is not served).
    */
   const pictureOf = (r: Root, rel: string, abs: string, first?: string): string | undefined => {
-    const p = byDir.get(folderKey(abs));
+    const p = packageAt(abs);
     const own = p ? previewOf(p) : undefined;
     if (own) return own;
     if (first) return urls.raw(r.kind, r.name, first);
@@ -1296,7 +1294,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     modelUrl: (rel) => urls.model(r.kind, r.name, rel),
     noteUrl: noteUrlOf(r, here),
     card: (rel, abs) => {
-      const p = byDir.get(folderKey(abs));
+      const p = packageAt(abs);
       if (p) return { title: p.manifest.title, sub: p.manifest.name ? `package ${p.manifest.name}` : 'package', thumb: pictureOf(r, rel, abs) };
       const l = listFolder(abs, rel, r.dir);
       const image = l.files.find((f) => f.kind === 'image')?.rel;
@@ -1320,7 +1318,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const engines = audit?.walk.engines ?? [];
     const engineAt = engines.find((e) => rel === e || rel.startsWith(e + '/'));
     const scoped = listing.topo.length === 1 ? packages.get(`${r.name}/${path.basename(listing.topo[0], '.topo')}`) : undefined;
-    const found = scoped && folderKey(scoped.dir) === folderKey(abs) ? scoped : byDir.get(folderKey(abs));
+    const found = scoped && folderKey(realFolder(scoped.dir)) === folderKey(realFolder(abs)) ? scoped : packageAt(abs);
     const p = found && (isBuiltin(found) || (listing.topo.length && !publishedPackage(found))) ? found : null;
     const name = rel ? rel.split('/').pop()! : r.name;
     const crumbs = [{ name: r.name, url: urls.folder(r.kind, r.name, '') }, ...rel.split('/').filter(Boolean).map((s, i, a) => ({ name: s, url: urls.folder(r.kind, r.name, a.slice(0, i + 1).join('/')) }))];
@@ -1355,10 +1353,11 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (f.workspace) {
         let wsName = f.name;
         try { wsName = workspaceAt(fabs)?.name ?? f.name; } catch { /* its folder's name */ }
-        const reg = games.find((g) => folderKey(g.dir) === folderKey(fabs));
+        const key = folderKey(realFolder(fabs));
+        const reg = games.find((g) => folderKey(realFolder(g.dir)) === key);
         return { name: f.name, url: reg ? urls.folder('w', reg.name, '') : url, kind: 'workspace', title: String(wsName), sub: reg ? 'another workspace' : 'another workspace, not registered', flags: 0, packages: 0 };
       }
-      const q = byDir.get(folderKey(fabs));
+      const q = packageAt(fabs);
       const flags = flagsHere.filter((x) => under(f.rel, x.at)).length;
       const what = [count(f.folders, 'folder'), count(f.files, 'file'), ...(f.unreal ? [count(f.unreal, 'Unreal asset')] : [])].join(' · ');
       if (q) {
@@ -1371,9 +1370,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     });
     // exports TopoTopo made: check whether their graphs would now make them differently
     let above: Package | null = null;
-    for (let d = abs; within(d, r.dir); d = path.dirname(d)) { const q = byDir.get(folderKey(d)); if (q) { above = q; break; } if (folderKey(d) === folderKey(r.dir)) break; }
+    for (let d = abs; within(d, r.dir); d = path.dirname(d)) { const q = packageAt(d); if (q) { above = q; break; } if (folderKey(d) === folderKey(r.dir)) break; }
     const graphs = above ? graphsOf(above) : null;
-    const inExports = above && within(abs, path.join(above.dir, 'exports'));
+    const inExports = above && within(realFolder(abs), path.join(realFolder(above.dir), 'exports'));
     const reads = exportStalenessReads();
     const files: FileItem[] = [...listing.files, ...unboxed.map((n) => ({ ...n, kind: 'other' as const }))].map((f) => {
       const source = f.made ?? (inExports && /\.(glb|gltf)$/i.test(f.name) ? modelSource(path.join(abs, f.name)) : null);
@@ -1686,7 +1685,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const dir = path.resolve(ask.dir);
         if (ask.kind === 'folder') {
           if (!isDir(dir)) throw new HttpError(404, `${dir} does not exist`);
-          const p = byDir.get(folderKey(dir));
+          const p = packageAt(dir);
           if (p) rememberRecent('package', p.dir);
           return json(200, { url: p ? pageOf(p) : rememberOpenPage({ dir }) });
         }

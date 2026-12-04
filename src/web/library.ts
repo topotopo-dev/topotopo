@@ -15,6 +15,7 @@ import { folderKey, forgetScans, scanLibraryFolder, unscanned } from '../scan.ts
 import type { Package, Scan } from '../scan.ts';
 import { engineFile, readWorkspace, scanWorkspace } from '../workspace.ts';
 import { godotIgnore, isEngineFile } from '../engines.ts';
+import { realFolder } from './folder-path.ts';
 
 export type { Package };
 
@@ -68,7 +69,11 @@ export function scanLibrary(lib: PlaceRef): LibraryScan {
  * registered workspace is left out (its packages are the workspace's).
  */
 export function scanAll(cfg: WebConfig = loadConfig()): LibraryScan[] {
-  const libs = cfg.libraries.filter((l) => !cfg.workspaces.some((w) => within(l.path, w.path)));
+  const workspaceDirs = cfg.workspaces.map((w) => realFolder(w.path));
+  const libs = cfg.libraries.filter((l) => {
+    const dir = realFolder(l.path);
+    return !workspaceDirs.some((w) => within(dir, w));
+  });
   return [...libs.map((l) => scanLibrary(l)), ...cfg.workspaces.map((w) => scanLibrary({ ...w, workspace: true }))];
 }
 
@@ -125,10 +130,15 @@ export function createPackage(lib: PlaceRef, rel: string, o: CreateOptions = {})
 export function placeNamed(cfg: WebConfig, name: string): { place: PlaceRef; prefix: string } | null {
   const lib = cfg.libraries.find((l) => l.name === name);
   if (lib) {
-    const w = cfg.workspaces.find((x) => within(lib.path, x.path));
-    if (!w) return { place: lib, prefix: '' };
-    const prefix = path.relative(path.resolve(w.path), path.resolve(lib.path)).split(path.sep).join('/');
-    return { place: workspaceRef(w), prefix };
+    const dir = realFolder(lib.path);
+    for (const w of cfg.workspaces) {
+      const workspaceDir = realFolder(w.path);
+      if (within(dir, workspaceDir)) {
+        const prefix = path.relative(workspaceDir, dir).split(path.sep).join('/');
+        return { place: workspaceRef(w), prefix };
+      }
+    }
+    return { place: lib, prefix: '' };
   }
   const ws = cfg.workspaces.map(workspaceRef).find((w) => w.name === name);
   return ws ? { place: ws, prefix: '' } : null;
