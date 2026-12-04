@@ -108,7 +108,10 @@ try {
     process.env.TOPOTOPO_CONFIG = path.join(home, 'config.json');
     process.env.TOPOTOPO_HOME = home;
     fs.mkdirSync(library, { recursive: true });
-    const start = () => startWeb({ port: 0, session: true, bake: false, onStop: () => {}, defaultPackageFolder: documents });
+    const homeLink = path.join(tmp, 'form-home-link');
+    fs.symlinkSync(home, homeLink, process.platform === 'win32' ? 'junction' : 'dir');
+    const documentsLink = path.join(homeLink, 'Documents', 'TopoTopo');
+    const start = () => startWeb({ port: 0, session: true, bake: false, onStop: () => {}, defaultPackageFolder: documentsLink });
     let web = await start();
     const get = (url: string) => reqAt(web.port, url);
     const post = async (url: string, body: object, guard = true, origin = new URL(web.url).origin) => {
@@ -163,13 +166,13 @@ try {
       check(studioCard?.includes('<b>0</b> <span>files</span>'), 'the workspace card leaves the workspace manifest out of the file count');
       const wsForm = (await get('/new-package?workspace=studio')).body.toString();
       check(workspacePage.includes('href="/new-package?workspace=studio">New package here') && !workspacePage.includes('studio.topows?download')
-        && wsForm.includes(esc(workspace)), 'the workspace links to its package form and does not list the workspace file for download');
+        && wsForm.includes(esc(fs.realpathSync.native(workspace))), 'the workspace links to its package form and does not list the workspace file for download');
       const make = (name: string, parent: string) => post('/api/package/new', { name, parent });
       const workspaceSubfolder = path.join(workspace, 'Props');
       const kit = await make('Workshop Kit', workspaceSubfolder);
       check(kit.url === '/p/studio/workshop-kit/edit' && (await page('/p/studio/workshop-kit', web.port)).url === '/w/studio/Props/Workshop%20Kit/'
         && !loadConfig().libraries.some((l) => l.path === workspaceSubfolder), 'a new package inside a workspace subfolder uses the workspace route');
-      const first = await make('Garden Shed', documents), second = await make('Greenhouse', documents);
+      const first = await make('Garden Shed', documentsLink), second = await make('Greenhouse', documents);
       const shed = path.join(documents, 'Garden Shed');
       check(!fs.existsSync(path.join(shed, 'graphs', 'main.json'))
         && (await get('/')).body.toString().match(/href="\/connect"/g)?.length === 1,
@@ -195,10 +198,11 @@ try {
       const third = await make('Bench', elsewhere);
       const registered = loadConfig().libraries;
       check(first.url === '/p/my-packages/garden-shed/edit' && second.url === '/p/my-packages/greenhouse/edit'
-        && registered.filter((l) => l.path === documents).map((l) => l.name).join() === 'my-packages'
+        && registered.filter((l) => l.path === fs.realpathSync.native(documents)).map((l) => l.name).join() === 'my-packages'
         && (await get('/')).body.includes('>My packages<'), 'two new packages in the default folder share My packages');
-      check(third.url === '/p/furniture/bench/edit' && registered.some((l) => l.path === elsewhere && l.name === 'furniture')
-        && !registered.some((l) => l.path === path.join(elsewhere, 'Bench')), 'the chosen parent is registered, not the package folder');
+      const realElsewhere = fs.realpathSync.native(elsewhere);
+      check(third.url === '/p/furniture/bench/edit' && registered.some((l) => l.path === realElsewhere && l.name === 'furniture')
+        && !registered.some((l) => l.path === path.join(realElsewhere, 'Bench')), 'the chosen parent is registered, not the package folder');
 
       const props = path.join(documents, 'Props');
       const stool = await make('Stool', props);
@@ -207,11 +211,11 @@ try {
       check(stool.url === '/p/my-packages/stool/edit' && libraryNames() === 'furniture,my-packages,shared-models'
         && [...nestedHome.matchAll(/data-key="[^"]+\/stool"/g)].map((m) => m[0]).join() === 'data-key="my-packages/stool"',
         `a package under My packages uses one library and appears once in search (${stool.url}; ${libraryNames()})`);
-      const nestedLib = await post('/api/library/add', { folder: props });
+      const nestedLib = await post('/api/library/add', { folder: path.join(documentsLink, 'Props') });
       const nestedWs = await post('/api/library/add', { folder: workspaceSubfolder });
       check(nestedLib.url === '/l/my-packages/' && nestedWs.url === '/w/studio/' && libraryNames() === 'furniture,my-packages,shared-models',
         `Add a library inside a registered library or workspace opens its root (${nestedLib.url}; ${nestedWs.url})`);
-      const enclosingLib = await post('/api/library/add', { folder: path.dirname(documents) });
+      const enclosingLib = await post('/api/library/add', { folder: path.dirname(documentsLink) });
       const enclosingWs = await post('/api/library/add', { folder: path.dirname(workspace) });
       check(enclosingLib.status === 409 && enclosingLib.error?.includes('the library "My packages"')
         && enclosingWs.status === 409 && enclosingWs.error?.includes('the workspace "studio"')
@@ -219,7 +223,7 @@ try {
 
       for (let n = 1; n <= 6; n++) await make(`Part ${n}`, documents);
       await post('/api/open', { kind: 'workspace', dir: workspace });
-      await post('/api/open', { kind: 'package', dir: path.join(documents, 'Part 2'), edit: true });
+      await post('/api/open', { kind: 'package', dir: path.join(documentsLink, 'Part 2'), edit: true });
       const row = await recent();
       const titles = (markup: string) => [...markup.matchAll(/class="recent-title">([^<]+)</g)].map((m) => m[1]);
       check(titles(row).join('|') === 'Part 2|studio|Part 6|Part 5|Part 4|Part 3|Part 1|Stool',
@@ -251,7 +255,7 @@ try {
       const standaloneHome = (await get('/')).body.toString();
       const annexPage = await page('/p/annex/annex', web.port);
       check(outside.url === '/p/annex/annex/edit' && libraryNames() === 'annex,furniture,my-packages,shared-models'
-        && loadConfig().libraries.some((l) => l.name === 'annex' && l.path === annex)
+        && loadConfig().libraries.some((l) => l.name === 'annex' && l.path === fs.realpathSync.native(annex))
         && [...standaloneHome.matchAll(/data-key="[^"]+\/annex"/g)].map((m) => m[0]).join() === 'data-key="annex/annex"'
         && annexPage.status === 200 && annexPage.url === '/l/annex/' && annexPage.body.includes('Open in editor'),
         `a package made above an existing library registers its own folder and survives a restart (${outside.url}; ${libraryNames()})`);
@@ -598,6 +602,8 @@ if (process.argv[2] === 'edit') {
     fs.cpSync(path.join(source, 'nature', 'versions'), path.join(nature, 'versions'), { recursive: true });
     // A release has no working manifest. Stage the thumbnails separately so this also exercises serving them.
     fs.cpSync(path.join(source, 'nature', 'thumbs'), path.join(nature, 'thumbs'), { recursive: true });
+    const installedLink = path.join(tmp, 'installed-link');
+    fs.symlinkSync(installed, installedLink, process.platform === 'win32' ? 'junction' : 'dir');
     BUILTIN_LIBRARY.path = installed;
     try {
       f = await startWeb({ config: { ...cfg, libraries: [], workspaces: [] }, port: 0, bake: false, auditWait: 60_000 });
@@ -615,7 +621,7 @@ if (process.argv[2] === 'edit') {
       check(thumb.status === 200 && thumb.body.length > 1000, 'the search card serves the packaged thumbnail when it is present');
       const recentOpen = await fetch(new URL('/api/open', f.url), {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' },
-        body: JSON.stringify({ kind: 'package', dir: nature }),
+        body: JSON.stringify({ kind: 'package', dir: path.join(installedLink, 'nature') }),
       });
       f.close();
       f = await startWeb({ config: { ...cfg, libraries: [], workspaces: [] }, port: 0, bake: false, auditWait: 60_000 });
