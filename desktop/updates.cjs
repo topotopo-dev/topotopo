@@ -84,20 +84,49 @@ function startUpdates({
     if (error.code !== 'ENOENT') log.error(error);
   }
 
-  let status = blockedVersion ? { kind: 'busy', version: blockedVersion } : null;
+  const blockedInstaller = blockedVersion && installerFor(blockedVersion);
+  let candidate = blockedInstaller && fs.existsSync(blockedInstaller)
+    ? { file: blockedInstaller, version: blockedVersion } : null;
+  let status = candidate ? { kind: 'busy', version: blockedVersion } : null;
   if (fs.existsSync(errorFile)) {
     status = { kind: 'signature' };
     try { fs.unlinkSync(errorFile); } catch (error) { log.error(error); }
   }
-  let candidate = blockedVersion && fs.existsSync(installerFor(blockedVersion)) ? installerFor(blockedVersion) : null;
   let checking = false;
+  let downloadAnnounced = false;
+  let downloadRevision = 0;
   let quitting = false;
   const updateStatus = next => { status = next; notify(next); };
+  function stopWatchingCandidate() {
+    if (candidate) fs.unwatchFile(candidate.file, removeMissingCandidate);
+  }
+  function clearCandidate() {
+    stopWatchingCandidate();
+    candidate = null;
+    if (status?.kind === 'ready' || status?.kind === 'busy') updateStatus(null);
+  }
+  function removeMissingCandidate() {
+    if (candidate && !fs.existsSync(candidate.file)) clearCandidate();
+  }
+  function watchCandidate() {
+    fs.watchFile(candidate.file, { persistent: false, interval: 1000 }, removeMissingCandidate);
+    removeMissingCandidate();
+  }
+  if (candidate) watchCandidate();
+
   const rejectSignature = reason => {
     log.error(reason);
+    downloadRevision++;
+    stopWatchingCandidate();
     candidate = null;
     updateStatus({ kind: 'signature' });
   };
+  updater.on('update-available', ({ version }) => {
+    downloadAnnounced = true;
+    downloadRevision++;
+    if (candidate?.version !== version) clearCandidate();
+    else removeMissingCandidate();
+  });
   updater.on('error', error => {
     if (error.code === signatureError) rejectSignature(error);
     else log.error(error);
@@ -105,47 +134,85 @@ function startUpdates({
   updater.on('update-downloaded', ({ version, downloadedFile }) => {
     if (quitting || !versionPattern.test(version)) return;
     const installer = installerFor(version);
-    if (path.relative(installer, downloadedFile) !== '') return;
+    if (path.relative(installer, downloadedFile) !== '' || !fs.existsSync(installer)) return;
+    const revision = ++downloadRevision;
     void verify(installer).then(error => {
-      if (quitting) return;
+      if (quitting || revision !== downloadRevision || !fs.existsSync(installer)) return;
       if (error !== null) return rejectSignature(error);
-      candidate = installer;
+      stopWatchingCandidate();
+      candidate = { file: installer, version };
       updateStatus({ kind: version === blockedVersion ? 'busy' : 'ready', version });
-    }).catch(rejectSignature);
+      watchCandidate();
+    }).catch(error => {
+      if (!quitting && revision === downloadRevision && fs.existsSync(installer)) rejectSignature(error);
+    });
   });
 
   async function check() {
     if (checking || quitting) return;
     checking = true;
-    try { await (await updater.checkForUpdates())?.downloadPromise; }
-    catch (error) {
-      // The updater emits the same failure on its error event.
-    } finally { checking = false; }
+    let download;
+    try {
+      download = (await updater.checkForUpdates())?.downloadPromise;
+      await download;
+    } catch {
+      // A feed error alone leaves a verified cached update available for offline use.
+      if (download || downloadAnnounced) {
+        downloadRevision++;
+        clearCandidate();
+      }
+    } finally {
+      removeMissingCandidate();
+      downloadAnnounced = false;
+      checking = false;
+    }
   }
   void check();
   const timer = setInterval(check, interval);
   timer.unref();
   return {
-    status: () => status,
+    status() {
+      removeMissingCandidate();
+      return status;
+    },
     async installOnQuit(restart, canQuit = () => true) {
       if (quitting) return;
       quitting = true;
+      const relaunch = () => { if (restart && canQuit()) app.relaunch(); };
+      let installer;
       try {
-        if (!candidate) return;
-        const installer = candidate;
-        const error = await verify(installer);
-        if (!canQuit()) return;
-        if (error !== null) {
-          rejectSignature(error);
-          fs.writeFileSync(errorFile, '');
-          return;
+        removeMissingCandidate();
+        const pending = candidate;
+        if (pending) {
+          installer = pending.file;
+          const error = await verify(installer);
+          if (!canQuit()) return;
+          removeMissingCandidate();
+          if (candidate === pending) {
+            if (error !== null) {
+              rejectSignature(error);
+              fs.writeFileSync(errorFile, '');
+            } else {
+              await launch(installer, restart);
+            }
+            return;
+          }
         }
-        await launch(installer, restart);
+        relaunch();
       } catch (error) {
-        log.error(error);
+        if (installer && !fs.existsSync(installer)) {
+          removeMissingCandidate();
+          relaunch();
+        } else {
+          log.error(error);
+        }
       } finally {
-        if (canQuit()) clearInterval(timer);
-        else quitting = false;
+        if (canQuit()) {
+          stopWatchingCandidate();
+          clearInterval(timer);
+        } else {
+          quitting = false;
+        }
       }
     },
   };

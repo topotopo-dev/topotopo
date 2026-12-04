@@ -115,7 +115,8 @@ function runDesktop() {
   ipcMain.handle('topotopo:pick-folder', (event, title) => session?.pickFolder(event, title) ?? null);
   ipcMain.handle('topotopo:update-status', event => session?.isHome(event) ? updates?.status() ?? null : null);
   ipcMain.handle('topotopo:update-restart', event => {
-    if (!session?.isHome(event) || updates?.status()?.kind !== 'ready') return;
+    // A cached installer can disappear between the home window's click and this request.
+    if (!session?.isHome(event) || !updates) return;
     restartForUpdate = true;
     app.quit();
   });

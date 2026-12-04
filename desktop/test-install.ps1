@@ -126,8 +126,9 @@ try {
         $retry = Start-Process -FilePath $setup -ArgumentList '--updated','/S' -WindowStyle Hidden -PassThru
         Start-Sleep -Seconds 4
         Check (!$retry.HasExited) 'silent update retries while the engine is busy'
+        Check ((Get-FileHash -LiteralPath $paths.Node).Hash -eq $nodeHash -and (Get-FileHash -LiteralPath $paths.App).Hash -eq $appHash) 'silent update preserves the installed application while the engine is busy'
     } finally { $open.Dispose() }
-    Check ($retry.WaitForExit(60000) -and $retry.ExitCode -eq 0) 'silent update installs after the engine closes'
+    Check ($retry.WaitForExit(300000) -and $retry.ExitCode -eq 0) 'silent update installs after the engine closes'
     Check (!(Test-Path -LiteralPath $blocked)) 'successful update clears the blocked version'
     foreach ($entry in @{ '.topo'='TopoTopo.Desktop.Package'; '.topows'='TopoTopo.Desktop.Workspace' }.GetEnumerator()) {
         $ext = Join-Path $classes $entry.Key

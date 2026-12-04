@@ -34,6 +34,8 @@ export function createSignHook({ thumbprint, tool = 'signtool.exe', timeout = 90
       const name = path.basename(file);
       if (error.killed) throw new Error(`Signing ${name} timed out. ${simplySign}`);
       if (error.code === 'ENOENT') throw new Error('SignTool could not start. Set TOPOTOPO_SIGN_TOOL to its full path.');
+      const output = error.stderr?.trim() || error.stdout?.trim();
+      if (output) throw new Error(`Signing ${name} failed: ${output.split(/[\r\n]+/).at(-1).trim()}`);
       throw new Error(`Signing ${name} failed. ${simplySign}`);
     }
   };

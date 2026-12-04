@@ -47,6 +47,29 @@ test('stops a waiting signing tool and asks the releaser to log in', async t => 
   assert.throws(() => process.kill(Number(fs.readFileSync(record, 'utf8')), 0), { code: 'ESRCH' });
 });
 
+test('reports the last non-empty error line from SignTool', async t => {
+  const dir = scratch(t);
+  const tool = path.join(dir, 'failing-tool.cjs');
+  const record = path.join(dir, 'args.json');
+  fs.writeFileSync(tool, `
+    require('node:fs').writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));
+    console.log('Signing started');
+    console.error('SignTool Error: signing failed.');
+    console.error('SignTool Error: No certificates were found.');
+    console.error('   ');
+    process.exitCode = 1;
+  `);
+  const sign = createSignHook({ thumbprint, tool });
+  const file = path.join(dir, 'TopoTopo.exe');
+  await assert.rejects(sign({ path: file }), error => {
+    assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')), [
+      'sign', '/sha1', thumbprint, '/tr', 'http://time.certum.pl', '/td', 'sha256', '/fd', 'sha256', file,
+    ]);
+    assert.equal(error.message, 'Signing TopoTopo.exe failed: SignTool Error: No certificates were found.');
+    return true;
+  });
+});
+
 test('electron-builder writes no update configuration during an unsigned installer build', async t => {
   const dir = scratch(t);
   const config = windowsReleaseOptions();
