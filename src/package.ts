@@ -305,9 +305,9 @@ export function writeManifest(dir: string, m: PackageManifest, id?: string) {
 }
 
 /** Written as a dot-file next to the target and renamed, so readers never see half a file. */
-export function writeAtomic(file: string, data: string | Uint8Array) {
+export function writeAtomic(file: string, data: string | Uint8Array, mode?: number) {
   const part = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}-${Date.now().toString(36)}.part`);
-  try { fs.writeFileSync(part, data); renameInto(part, file); } catch (e) { fs.rmSync(part, { force: true }); throw e; }
+  try { fs.writeFileSync(part, data, { mode }); renameInto(part, file); } catch (e) { fs.rmSync(part, { force: true }); throw e; }
 }
 
 /**
@@ -324,11 +324,13 @@ export function packageDirOf(start: string): string | null {
   }
 }
 
+export const MCP_CONFIG = '.mcp.json';
+
 /**
  * What a package's .gitignore holds: files derived from it (previews, caches, the hashes of its copies' files) and the
- * lock its package commands hold while they write.
+ * lock its package commands hold while they write, along with this machine's Claude Code setup.
  */
-const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock'];
+const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock', MCP_CONFIG];
 /**
  * What a package's .gitattributes holds: its published versions and its package copies are kept byte for byte, their
  * line ends never changed by a checkout (their hashes read text with LF line ends anyway, src/packages/registry.ts).
@@ -336,13 +338,14 @@ const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock'];
 const ATTRIBUTES = ['versions/** -text', 'packages/** -text'];
 
 /** Add to a text file the lines it does not hold yet, at its end (a new file holds just them). */
-function addLines(file: string, lines: string[]) {
+export function addLines(file: string, lines: string[]) {
   let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
+  try { text = fs.readFileSync(file, 'utf8'); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
   const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
   const missing = lines.filter((l) => !have.has(l));
   if (!missing.length) return;
-  fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+  writeAtomic(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }
 
 /** A package's .gitignore and .gitattributes, made or completed. */
@@ -374,13 +377,13 @@ const STARTER = { description: 'A starting point: replace it with the package\'s
 /**
  * Make a folder a package (`topotopo init`), in a workspace, a library or anywhere: <id>.topo (the id and title from the
  * folder's name, or from `title`; the graph it shows; and the name it publishes under, `name`, "owner/name"), graphs/
- * with a starter graph when it holds none (so that
+ * with a starter graph when it holds none (unless empty is requested, so that
  * the graph the manifest shows is there: graphs/main.json, a box), a .gitignore for the derived files and a
  * .gitattributes that keeps its versions and package copies byte for byte (both completed when they exist). In a folder
  * that is a package already, `name` sets the name it publishes under (when it has none yet); without it, that is an
  * error. Fails for a folder inside another package, and for one that holds project.json (oldManifest).
  */
-export function initPackage(dir: string, o: { name?: string; title?: string; main?: Uint8Array } = {}): { dir: string; id: string; manifest: PackageManifest; said: string } {
+export function initPackage(dir: string, o: { name?: string; title?: string; main?: Uint8Array; empty?: boolean } = {}): { dir: string; id: string; manifest: PackageManifest; said: string } {
   const abs = path.resolve(dir);
   if (o.name !== undefined) ownPackageName(o.name);
   const at = manifestAt(abs);
@@ -411,7 +414,7 @@ export function initPackage(dir: string, o: { name?: string; title?: string; mai
   if (o.main) {
     if (fs.existsSync(main)) throw new Error(`${main} already exists. Choose another folder for --example.`);
     fs.writeFileSync(main, o.main, { flag: 'wx' });
-  } else if (!held.length) fs.writeFileSync(main, JSON.stringify(STARTER, null, 2) + '\n');
+  } else if (!held.length && !o.empty) fs.writeFileSync(main, JSON.stringify(STARTER, null, 2) + '\n');
   const raw = { title, graph, created: new Date().toISOString().slice(0, 10), ...(o.name !== undefined ? { name: o.name } : {}) };
   const manifest = parseManifest(raw, id);
   writeAtomic(path.join(abs, `${id}${MANIFEST_EXT}`), JSON.stringify(raw, null, 2) + '\n');

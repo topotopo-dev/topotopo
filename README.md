@@ -239,6 +239,11 @@ off). Threads start on first use and stop after 30 s idle (`TOPOTOPO_WORKERS_IDL
 thread.
 
 ### Connect to Claude Code
+
+Open a package in TopoTopo and choose **Build with an AI agent**. **Add to Claude Code** writes the package folder's `.mcp.json`.
+You can also copy the command and run it in the package folder. The Windows desktop app fills in the paths to its bundled engine.
+Start Claude Code in that folder, then ask it what to build. The package editor shows its changes live.
+
 With TopoTopo installed globally and on `PATH`:
 
 ```bash
@@ -250,6 +255,8 @@ To run the server through `npx`:
 ```bash
 claude mcp add topotopo -- npx -y topotopo mcp --package /absolute/path/to/package
 ```
+
+On native Windows, use `-- cmd /c topotopo mcp` or `-- cmd /c npx -y topotopo mcp` before the package argument.
 
 From a clone, the repository includes [.mcp.json](https://github.com/topotopo-dev/topotopo/blob/main/.mcp.json) (it runs `node src/mcp/server.ts`), so opening a Claude
 Code session in this folder offers the `topotopo` server. To register a clone from anywhere, use an absolute path:

@@ -121,6 +121,13 @@ try {
     const recent = async () => /<section[^>]*id="recent"[^>]*>([\s\S]*?)<\/section>/.exec((await get('/')).body.toString())?.[1] ?? '';
     try {
       const front = (await get('/')).body.toString(), status = JSON.parse((await get('/api/status')).body.toString());
+      check(front.includes('id="recent" hidden') && !(await get('/api/recent')).body.length,
+        'Recent is hidden while there are no entries');
+      check(front.match(/href="\/connect"/g)?.length === 2, 'the first home page links to the agent panel from its header and a card');
+      const connect = (await get('/connect')).body.toString();
+      check(connect.includes('Build with an AI agent') && connect.includes('claude mcp add topotopo -- &quot;')
+        && !connect.includes('--package') && connect.includes('TopoTopo uses a topotopo subfolder there.'),
+        'the desktop web connection page uses its bundled engine and explains the default folder');
       check(front.includes('New workspace…') && front.includes('Add a library…') && !front.includes('topotopo workspace init'),
         'the desktop home offers folder forms without terminal instructions');
       check(!front.includes('data-stop-topotopo') && status.stoppable === false, 'a private session has no Stop TopoTopo button');
@@ -140,7 +147,20 @@ try {
       check(lib.status === 200 && lib.url === '/l/shared-models/' && loadConfig().libraries.some((l) => l.name === 'shared-models'),
         'Add a library uses the folder name and registers the folder');
       check((await post('/api/library/add', { folder: path.join(home, 'missing') })).status === 400, 'Add a library requires an existing folder');
+      if (process.platform === 'win32') {
+        const drive = [...'ZYXWVUTSRQPONMLKJIHGFED'].find((letter) => !fs.existsSync(`${letter}:\\`));
+        if (drive) {
+          const invalid = await post('/api/workspace/new', { folder: `${drive}:\\Games`, name: 'Games' });
+          check(invalid.status === 400 && invalid.error === 'Choose a folder on a drive or share that exists.',
+            'a missing drive gets a plain error');
+        }
+      }
       const workspacePage = (await get('/w/studio/')).body.toString();
+      const afterWorkspace = (await get('/')).body.toString();
+      check(afterWorkspace.includes('id="recent">') && (await get('/api/recent')).body.toString().includes('>studio</span>'),
+        'Recent shows the first workspace in the page and its live refresh');
+      const studioCard = /<a class="rcard[^>]*href="\/w\/studio\/"[^>]*>([\s\S]*?)<\/a>/.exec(afterWorkspace)?.[1];
+      check(studioCard?.includes('<b>0</b> <span>files</span>'), 'the workspace card leaves the workspace manifest out of the file count');
       const wsForm = (await get('/new-package?workspace=studio')).body.toString();
       check(workspacePage.includes('href="/new-package?workspace=studio">New package here') && !workspacePage.includes('studio.topows?download')
         && wsForm.includes(esc(workspace)), 'the workspace links to its package form and does not list the workspace file for download');
@@ -150,6 +170,27 @@ try {
       check(kit.url === '/p/studio/workshop-kit/edit' && (await page('/p/studio/workshop-kit', web.port)).url === '/w/studio/Props/Workshop%20Kit/'
         && !loadConfig().libraries.some((l) => l.path === workspaceSubfolder), 'a new package inside a workspace subfolder uses the workspace route');
       const first = await make('Garden Shed', documents), second = await make('Greenhouse', documents);
+      const shed = path.join(documents, 'Garden Shed');
+      check(!fs.existsSync(path.join(shed, 'graphs', 'main.json'))
+        && (await get('/')).body.toString().match(/href="\/connect"/g)?.length === 1,
+        'new packages start empty and the home page keeps only the header link after the first one');
+      check(fs.readFileSync(path.join(shed, '.gitignore'), 'utf8').split(/\r?\n/).includes('.mcp.json'),
+        'a new package ignores its local MCP configuration');
+      const homepage = (await get('/')).body.toString();
+      const ownCard = /<a class="rcard[^>]*href="\/l\/my-packages\/"[^>]*>([\s\S]*?)<\/a>/.exec(homepage)?.[1];
+      check(ownCard?.includes('<span class="stat ok"><b>0</b> <span>flags</span>'), 'a library of new empty packages has zero flags');
+      const shedPage = await page('/p/my-packages/garden-shed', web.port);
+      check(shedPage.status === 200 && shedPage.body.includes('No graphs yet.') && !/class="bake err|class="flags"/.test(shedPage.body.toString()),
+        'a new empty package opens its package page without an error');
+      const tiles = [...(await get('/api/recent')).body.toString().matchAll(/<a class="recent-card"[^>]*>([\s\S]*?)<\/a>/g)];
+      const shedTile = tiles.find((m) => m[1].includes('>Garden Shed</span>'))?.[1];
+      const thumb = await get('/p/my-packages/garden-shed/thumb.png');
+      check(shedTile?.includes('class="mosaic icon cube"') && !shedTile.includes('<img') && thumb.status === 200
+        && thumb.headers['content-type'] === 'image/png' && thumb.body.subarray(1, 4).toString() === 'PNG'
+        && !fs.existsSync(path.join(shed, '.web', 'bake.json')), 'Recent and thumbnails use placeholders for a new empty package');
+      const checkShed = spawnSync(process.execPath, ['src/cli.ts', 'check', shed], { encoding: 'utf8' });
+      check(checkShed.status === 0 && checkShed.stdout.includes('ok: package Garden Shed (0)'),
+        `topotopo check passes a new empty package with zero outputs (${checkShed.stdout.trim().split('\n').slice(-2).join(' | ')})`);
       const elsewhere = path.join(home, 'Furniture');
       const third = await make('Bench', elsewhere);
       const registered = loadConfig().libraries;

@@ -47,6 +47,7 @@ import { imageFromPNGFile } from '../io/textures.ts';
 import { SIDECAR_NAMES, SIDECAR_TEXT } from '../io/sidecars.ts';
 import { outputKind } from '../io/kinds.ts';
 import { CLI_PATH } from '../host/godot.ts';
+import { agentConnection, setUpClaude } from '../web/connect.ts';
 import { sidecarFile } from '../host/sidecars.ts';
 // the page's guide rules, shared so the page and this server check a marker list the same way
 import { MARKER_KINDS as KINDS, MarkerError, parseMarkers as parseMarkerList, boxPoints, mm, pointBounds, quatOfRotate, rotateOf, rotateOfQuat, turnY } from './app/markers.js';
@@ -304,6 +305,8 @@ export interface Viewer {
 
 export async function startViewer(ws: Session, port = Number(process.env.TOPOTOPO_PORT ?? 7341), opts: ViewerOptions = {}): Promise<Viewer> {
   const instanceId = randomUUID(), reopen = process.env.TOPOTOPO_EDITOR_REOPEN || null;
+  const desktopEngine = process.env.TOPOTOPO_EDITOR_SESSION === '1' ? { node: process.execPath, cli: CLI_PATH } : null;
+  let connectKey = randomUUID();
   const clients = new Set<http.ServerResponse>();
   let lastPageClosed = 0, activeRequests = 0;
   const broadcast = (ev: object) => {
@@ -326,16 +329,19 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
   let builtin: { name: string; title: string; description: string; version: string | null; outputs: string }[] | null = null;
   /**
    * GET /api/package: the package the viewer shows (null for a folder that is in no package), the folder, the graph
-   * file of `topotopo view`, TopoTopo's built-in packages, the graph files that could not be read and the line that
-   * connects Claude Code to this folder.
+   * file of `topotopo view`, TopoTopo's built-in packages, unreadable graphs and how to connect to the package.
    */
   const packageInfo = () => {
     builtin ??= builtinLibrary().map((b) => {
       const v = b.versions.at(-1);
       return { name: b.name, title: b.manifest.title, description: b.manifest.description, version: v?.version ?? null, outputs: v ? outputsLine(v) : '0 outputs' };
     });
-    const connect = `claude mcp add topotopo -- "${process.execPath}" "${CLI_PATH}" mcp --package "${ws.dir}"`;
-    return { package: packageOf(true), folder: ws.dir, file: opts.source?.label ?? null, builtin, unread: [...ws.unread, ...(opts.source?.unread ? [opts.source.unread] : [])], connect, instanceId, reopen };
+    const pkg = packageOf(true);
+    const connect = pkg && !opts.source ? {
+      ...agentConnection(desktopEngine, pkg.dir),
+      addKey: connectKey,
+    } : null;
+    return { package: pkg, folder: ws.dir, file: opts.source?.label ?? null, builtin, unread: [...ws.unread, ...(opts.source?.unread ? [opts.source.unread] : [])], connect, instanceId, reopen };
   };
   // the package's default graph cooks its cards first
   const makeOutputs = () => createOutputs(ws, () => broadcast({ outputs: true }), { source: opts.source, first: () => packageOf()?.graph });
@@ -692,6 +698,16 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
         return;
       }
       if (u.pathname === '/api/package') return json(200, packageInfo());
+      if (u.pathname === '/api/connect/claude') {
+        if (req.method !== 'POST') return json(405, { message: 'Use Add to Claude Code in the editor.' });
+        if (origin !== `http://${host}` || req.headers['x-topotopo-connect'] !== connectKey) {
+          return json(403, { message: 'Open the connection panel in the editor and try again.' });
+        }
+        const pkg = packageOf();
+        if (!pkg || opts.source) return json(404, { message: 'Open a package to add TopoTopo to Claude Code.' });
+        const { status, message } = setUpClaude(pkg.dir, agentConnection(desktopEngine, pkg.dir).server);
+        return json(status, { ok: status === 200, message });
+      }
       if (u.pathname === '/api/graphs') {
         const out = [...ws.graphs].map(([name, g]) => {
           const last = ws.lastReport.get(name);
@@ -864,6 +880,7 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
       varQueues.clear();
       inputThumbs.clear();
       ws = next;
+      connectKey = randomUUID();
       ws.listeners.add(graphChanged);
       ws.activityListeners.add(onActivity);
       outputs = makeOutputs();

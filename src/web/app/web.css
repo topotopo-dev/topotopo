@@ -76,6 +76,12 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .mosaic.engine .mono { font-size: 20px; color: var(--dim); letter-spacing: 0.02em; }
 
 /* the front page: workspaces and libraries as cards */
+.connect-card { display: block; width: min(100%, 600px); margin: 22px 0 0; padding: 18px 22px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); text-decoration: none; }
+.connect-card:hover { border-color: var(--accent); }
+.connect-card strong { display: block; color: var(--accent); font-size: 18px; margin-bottom: 4px; }
+.connect-card span { color: var(--text); }
+.connect-page { max-width: 720px; padding-top: 36px; }
+.connect-page .agent-panel { padding: clamp(16px, 4vw, 28px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .roots h2 { font-size: 18px; margin-top: 32px; }
 .recent-grid { display: flex; gap: 12px; overflow-x: auto; padding: 3px; margin: -3px; scrollbar-width: thin; }
 .recent-card { display: block; flex: 0 0 132px; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }

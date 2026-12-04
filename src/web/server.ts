@@ -26,7 +26,7 @@ import { MIME, appDir, threeDir } from '../viewer/server.ts';
 import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
 import { addLibrary, addWorkspace, BUILTIN_LIBRARY, loadConfig } from '../config.ts';
 import { initWorkspace, readWorkspace, engineFile } from '../workspace.ts';
-import { VERSION_RE, WORKSPACE_EXT, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath } from '../package.ts';
+import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath } from '../package.ts';
 import type { WorkspaceManifest } from '../workspace.ts';
 import { folderKey, forgetScans, forgetScansOf, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
@@ -43,7 +43,8 @@ import { CACHE_MAX_BYTES, cacheClear, cacheRoot, cacheUsage } from '../host/cook
 import { NODE_CACHE_MAX_BYTES, clearNodeCache, nodeCacheFolder, nodeCacheUsage } from '../host/diskcache.ts';
 import { TOPOTOPO_VERSION, fetchLatestVersion, isNewerVersion } from '../host/version.ts';
 import { BakeQueue, is3DOutput, OutputPreviews } from './bake.ts';
-import { editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
+import { connectPage, editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
+import { agentConnection } from './connect.ts';
 import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, ThumbnailFrame, Urls, UserRow } from './pages.ts';
 import { recentKey, recentStore } from './recent.ts';
 import type { RecentOpen } from './recent.ts';
@@ -703,7 +704,14 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const checkWritableLocation = (dir: string) => {
     let ancestor = dir;
     while (path.dirname(ancestor) !== ancestor && !fs.existsSync(ancestor)) ancestor = path.dirname(ancestor);
-    const real = fs.realpathSync.native(ancestor);
+    let real: string;
+    try { real = fs.realpathSync.native(ancestor); }
+    catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        throw new HttpError(400, 'Choose a folder on a drive or share that exists.');
+      }
+      throw error;
+    }
     if (fs.existsSync(BUILTIN_LIBRARY.path)) {
       const relative = path.relative(fs.realpathSync.native(BUILTIN_LIBRARY.path), real);
       if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
@@ -804,7 +812,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (!pending || !('dir' in pending) || !isDir(pending.dir)) throw new HttpError(404, 'Open the folder again to make it a package.');
       const dir = folderInput(pending.dir);
       if (workspaceAt(dir) || oldWorkspace(dir)) throw new HttpError(400, 'This folder is a workspace. Choose a different folder for the package.');
-      initPackage(dir);
+      initPackage(dir, { empty: true });
       return openPage('package', dir, true);
     }
     const name = typeof ask?.name === 'string' ? ask.name.trim() : '';
@@ -835,7 +843,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (e?.code === 'EEXIST') throw new HttpError(409, 'That name is already taken in this parent folder. Choose another name.');
       throw e;
     }
-    try { initPackage(dir); }
+    try { initPackage(dir, { empty: true }); }
     catch (e) {
       try { fs.rmdirSync(dir); } catch { /* keep anything that was written */ }
       throw e;
@@ -1367,8 +1375,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const graphs = above ? graphsOf(above) : null;
     const inExports = above && within(abs, path.join(above.dir, 'exports'));
     const reads = exportStalenessReads();
-    const shownFiles = listing.files.filter((f) => path.extname(f.name).toLowerCase() !== WORKSPACE_EXT);
-    const files: FileItem[] = [...shownFiles, ...unboxed.map((n) => ({ ...n, kind: 'other' as const }))].map((f) => {
+    const files: FileItem[] = [...listing.files, ...unboxed.map((n) => ({ ...n, kind: 'other' as const }))].map((f) => {
       const source = f.made ?? (inExports && /\.(glb|gltf)$/i.test(f.name) ? modelSource(path.join(abs, f.name)) : null);
       const graph = source && graphs?.get(source.graph);
       const made = source ? { graph: source.graph, output: source.output, stale: graph ? exportStale(graph, source, reads) : null } : undefined;
@@ -1394,7 +1401,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const kicker = !rel ? [rootLabel(r), ...(r.kind === 'w' && engineLabel(r) ? [engineLabel(r)!] : [])].join(' · ')
       : p ? `Package${p.manifest.name ? ` · ${p.manifest.name}` : ''}` : engineAt === rel ? `${notice?.includes('Unreal') ? 'Unreal' : 'Godot'} project` : 'Folder';
     const workspaceRoot = !rel && r.kind === 'w';
-    const stats = [count(listing.folders.length, 'folder'), count(shownFiles.length + listing.notes.length, 'file'), ...(listing.notes.length ? [count(listing.notes.length, 'note')] : []), ...(workspaceRoot ? [count(packagesOf(r).length, 'package')] : [])].join(' · ');
+    const stats = [count(listing.folders.length, 'folder'), count(listing.files.length + listing.notes.length, 'file'), ...(listing.notes.length ? [count(listing.notes.length, 'note')] : []), ...(workspaceRoot ? [count(packagesOf(r).length, 'package')] : [])].join(' · ');
     return {
       root: { kind: r.kind, name: r.name, label: rootLabel(r) }, rel, crumbs, kicker, title: p ? p.manifest.title : name, stats, dir: abs,
       ...(workspaceRoot && games.some((g) => g.name === r.name && g.m) ? { newPackage: `/new-package?workspace=${enc(r.name)}` } : {}),
@@ -1539,6 +1546,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         } : undefined;
         return html(newPackagePage(urls, { parent: workspace?.dir ?? defaultPackageFolder, use,
           back: workspace && urls.folder('w', workspace.name, '') }));
+      }
+      if (u.pathname === '/connect') {
+        if (write) throw new HttpError(405, 'GET');
+        return html(connectPage(urls, agentConnection(o.session ? { node: process.execPath, cli } : null)));
       }
       if (u.pathname === '/new-workspace' || u.pathname === '/add-library') {
         if (write) throw new HttpError(405, 'GET');

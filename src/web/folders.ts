@@ -29,7 +29,7 @@ import { jsonFormat, SIDECAR_FORMATS, SIDECAR_HEAD_BYTES } from '../io/sidecars.
 import { publishedOutputs } from '../io/targets.ts';
 import { openPackages } from '../packages/registry.ts';
 import { skippedName, isCheckout } from '../scan.ts';
-import { workspaceFileIn } from '../package.ts';
+import { WORKSPACE_EXT, workspaceFileIn } from '../package.ts';
 import { escHtml, markdownLinks, renderMarkdown, slug } from './markdown.ts';
 import type { LinkOut, MdLink } from './markdown.ts';
 import type { VarRow } from './pages.ts';
@@ -342,14 +342,16 @@ export interface Listing {
 
 /**
  * The files of a folder that its page lists (`names`: the folder's file names): dot files, the files engines write
- * beside ours and .topo files left out, Unreal's assets counted apart, an export's sidecar joined to the file it
+ * beside ours and TopoTopo manifests left out, Unreal's assets counted apart, an export's sidecar joined to the file it
  * describes. The folder cards, the front page and the folder page count by this.
  */
+const hiddenFile = (name: string) => name.startsWith('.') || GODOT_SIDE.test(name) || isTopo(name) || path.extname(name).toLowerCase() === WORKSPACE_EXT;
+
 function shownFiles(abs: string, names: string[]): { shown: string[]; unreal: number } {
   const shown: string[] = [], side: string[] = [];
   let unreal = 0;
   for (const f of names) {
-    if (f.startsWith('.') || GODOT_SIDE.test(f) || isTopo(f)) continue;
+    if (hiddenFile(f)) continue;
     if (UNREAL_ASSET.test(f)) { unreal++; continue; }
     (isSidecarName(f) ? side : shown).push(f);
   }
@@ -407,7 +409,7 @@ export function listFolder(abs: string, rel: string, root?: string): Listing {
       out.folders.push({ name: e.name, rel: at(e.name), ...peek(path.join(abs, e.name), at(e.name)) });
       continue;
     }
-    if (!file || e.name.startsWith('.') || GODOT_SIDE.test(e.name) || isTopo(e.name)) continue;
+    if (!file || hiddenFile(e.name)) continue;
     if (UNREAL_ASSET.test(e.name)) { out.engineAssets++; continue; }
     if (isSidecarName(e.name)) { sidecars.push(e.name); continue; }
     const st = fs.statSync(path.join(abs, e.name), { throwIfNoEntry: false });

@@ -40,7 +40,7 @@ fs.writeFileSync(path.join(wsDir, 'notes.md'), 'what this folder is for\n');
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [path.join(root, 'src/mcp/server.ts'), '--package', wsDir],
-  env: { ...getDefaultEnvironment(), TOPOTOPO_CONFIG: configFile, TOPOTOPO_NODE_CACHE_DIR: process.env.TOPOTOPO_NODE_CACHE_DIR! },
+  env: { ...getDefaultEnvironment(), TOPOTOPO_CONFIG: configFile, TOPOTOPO_NODE_CACHE_DIR: process.env.TOPOTOPO_NODE_CACHE_DIR!, TOPOTOPO_PORT: '0' },
   stderr: 'pipe',
 });
 const client = new Client({ name: 'topotopo-test', version: '0.0.1' });

@@ -23,6 +23,7 @@ import { fmtStep, fmtSize, fmtNum } from './units.js';
 import { disconnectedNotice, otherPackageNotice, RECONNECTED_LINE, messageLife } from './status.js';
 import { compareLine, cookLine, isRunning } from './cooking.js';
 import { pageTitle, defaultGraph, renderWelcome, unreadMessage } from './welcome.js';
+import { CONNECT_TITLE, connectionPanel, wireConnectionPanel } from './connect-panel.js';
 import { kindLine, resultName } from './output-info.js';
 import * as PT from './pointer.js';
 import { moveGizmo, hitGizmo, ringPoints, rotateGizmo, hitRing, scaleGizmo, hitScale } from './transform.js';
@@ -266,15 +267,44 @@ const refreshGraphs = ctx.coalesce(async () => {
 });
 // the package shown: the tab's title, the graph shown first, the welcome while there is no graph
 ctx.package = null;
+const connectButton = document.createElement('button'), connectDialog = document.createElement('dialog');
+const inlineConnection = document.createElement('div'), dialogConnection = document.createElement('div');
+connectButton.type = 'button';
+connectButton.id = 'connect-agent';
+connectButton.textContent = CONNECT_TITLE;
+connectButton.hidden = true;
+connectButton.setAttribute('aria-haspopup', 'dialog');
+$('top').insertBefore(connectButton, $('help'));
+connectDialog.className = 'agent-dialog';
+connectDialog.setAttribute('aria-label', CONNECT_TITLE);
+const closeConnection = document.createElement('form');
+closeConnection.method = 'dialog';
+closeConnection.innerHTML = '<button type="submit">Close</button>';
+connectDialog.append(closeConnection, dialogConnection);
+document.body.append(connectDialog);
+ctx.openConnection = () => { if (!connectButton.hidden && !connectDialog.open) connectDialog.showModal(); };
+connectButton.onclick = ctx.openConnection;
+let renderedConnection = '';
 function renderPackageNotice() {
   const hasGraphs = ctx.graph.list.length > 0;
-  renderWelcome($('welcome'), ctx.package, !hasGraphs);
+  renderWelcome($('welcome'), ctx.package, !hasGraphs && !!ctx.package && ctx.graph.fetched >= 0, ctx.package?.connect ? inlineConnection : null);
   const note = $('unread-note'), text = hasGraphs ? unreadMessage(ctx.package?.unread, ctx.graph.list.map((g) => g.name)) : '';
   if (note.textContent !== text) note.textContent = note.title = text;
   note.hidden = !text;
 }
 function showPackage(info) {
   ctx.package = info;
+  connectButton.hidden = !info.connect;
+  if (!info.connect && connectDialog.open) connectDialog.close();
+  const signature = JSON.stringify(info.connect);
+  if (signature !== renderedConnection) {
+    renderedConnection = signature;
+    const markup = info.connect ? connectionPanel(info.connect) : '';
+    for (const host of [inlineConnection, dialogConnection]) {
+      host.innerHTML = markup;
+      wireConnectionPanel(host, info.connect?.addKey);
+    }
+  }
   props.controls.openPackage(info);
   document.title = pageTitle(info);
   renderPackageNotice();

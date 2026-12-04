@@ -1415,27 +1415,15 @@ section('the tab\'s title, the welcome, and messages that clear themselves (sect
     'the tab is titled after the package (a graph file, a folder)');
   check(welcome.defaultGraph(proj, ['a', 'main']) === 'main' && welcome.defaultGraph(proj, ['a', 'b']) === 'a' && welcome.defaultGraph(loose, []) === null, 'the package\'s default graph is shown first');
   const wp = welcome.welcomeOf(proj), wf = welcome.welcomeOf(loose);
-  check(wp.kind === 'package' && wp.title === 'Lantern' && wp.lead === 'This package has no graphs yet.' && wp.builtin.length === 1
-    && wp.steps.join('\n') === [
-      'Ask an AI agent connected to TopoTopo to build a graph. For example, “Build a street with two houses, lamp posts and trees from TopoTopo’s built-in packages.”',
-      'The graph and its changes appear here as soon as they’re ready.',
-    ].join('\n'), 'a package without graphs says how a graph gets built and lists TopoTopo\'s built-in packages');
+  check(wp.kind === 'package' && wp.title === 'Lantern' && wp.lead === 'This package has no graphs yet.' && !wp.steps.length,
+    'a package without graphs leaves connection instructions to the shared panel');
   check(wf.kind === 'folder' && wf.lead === 'This folder is not a TopoTopo package.' && wf.steps.join('\n') === [
     'A package groups graphs, the packages they use and their exports. You can open it in the web app.',
     'To make this folder a package, run: topotopo init "/home/me/stuff"',
     'An AI agent connected to TopoTopo, such as Claude Code, can build a graph in this folder too. It appears here when ready.',
   ].join('\n'), 'a folder that is no package says how to make it one and how a graph gets built');
-  const connect = 'claude mcp add topotopo -- "node" "cli.js" mcp --package "C:/p"';
-  const cp = welcome.welcomeOf({ ...proj, connect }), cf = welcome.welcomeOf({ ...loose, connect });
-  const connectStep = 'To connect Claude Code, run: ' + connect;
-  check(cp.steps.at(-1) === connectStep, 'a package without graphs ends with its exact connection command');
-  check(cf.steps.at(-1) === connectStep, 'a folder without graphs ends with its exact connection command');
-  check([wp, wf].every(({ steps }) => steps.every((s: string) => !s.includes('To connect Claude Code'))),
-    'with no connection command, neither welcome offers one');
-  check([wp, wf, cp, cf].every(({ steps }) => steps.every((s: string) => !/your agent|the agent/i.test(s))),
-    'neither welcome uses the old wording');
   const unread = [{ file: 'graphs/main.json', error: 'Unexpected token' }, { file: 'graphs/other.json', error: 'Unexpected end of JSON input' }];
-  const damaged = welcome.welcomeOf({ ...proj, unread, connect });
+  const damaged = welcome.welcomeOf({ ...proj, unread });
   check(damaged.lead === 'Could not read a graph file in this package.' && damaged.steps.join('\n') === [
     'graphs/main.json: Unexpected token', 'graphs/other.json: Unexpected end of JSON input',
     'Fix the file or restore an earlier copy to see it here.',
@@ -1449,7 +1437,7 @@ section('the tab\'s title, the welcome, and messages that clear themselves (sect
   const fileUnread = [{ file: 'my rock.json', error: 'Unexpected token', graph: 'my_rock' }];
   check(welcome.unreadMessage(fileUnread, ['my_rock']) === 'Could not read my rock.json (Unexpected token). Showing the last readable version.',
     'the file viewer uses the graph name supplied with the notice');
-  const fileWelcome = welcome.welcomeOf({ ...loose, file: 'my rock.json', unread: fileUnread, connect });
+  const fileWelcome = welcome.welcomeOf({ ...loose, file: 'my rock.json', unread: fileUnread });
   check(fileWelcome.title === 'my rock.json' && fileWelcome.lead === 'Could not read this graph file.' && fileWelcome.steps.some((s: string) => s.includes('Unexpected token'))
     && fileWelcome.steps.every((s: string) => !s.includes('topotopo init')), 'the file viewer explains the unreadable file without offering to make a package');
   check(status.messageLife('saved 2 values', 'ok') === 6000 && status.messageLife('no such node', 'err') === 12000 && status.messageLife('undid move', '', 2000) === 6000 && status.messageLife('x', '', 9000) === 9000,

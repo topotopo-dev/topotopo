@@ -4,6 +4,7 @@
 // Outside a workspace, check the package around the folder and the published versions in its library. Outside
 // any package, check the registered libraries' published versions. Report what broke and why. Only missing
 // .gdignore files inside a Godot project are written.
+import fs from 'node:fs';
 import path from 'node:path';
 import { Engine } from '../graph/engine.ts';
 import { createNodeHost } from '../host/node.ts';
@@ -59,12 +60,17 @@ async function cookIn(dir: string, jobs?: Job[]): Promise<Pick<CheckItem, 'outpu
   const skipped = new Set<string>();
   const working = jobs === undefined;
   if (!jobs) {
-    const current = packageOutputs(dir);
-    problems.push(...current.problems);
-    for (const bad of current.invalid) failures.push({ where: bad.id, error: bad.message });
-    outputs += current.invalid.length;
-    jobs = current.outputs.map((o) => ({ graph: o.graph, node: o.node, label: o.label ?? o.id }));
-    for (const g of graphFiles(dir).keys()) {
+    const files = graphFiles(dir);
+    jobs = [];
+    // A brand-new package has nothing to cook. A file beside its manifest may still be a broken default graph.
+    if (files.size || fs.existsSync(path.join(dir, `${pk.manifest?.graph ?? 'main'}.json`))) {
+      const current = packageOutputs(dir);
+      problems.push(...current.problems);
+      for (const bad of current.invalid) failures.push({ where: bad.id, error: bad.message });
+      outputs += current.invalid.length;
+      jobs = current.outputs.map((o) => ({ graph: o.graph, node: o.node, label: o.label ?? o.id }));
+    }
+    for (const g of files.keys()) {
       if (engine.root.graphs?.(g)?.fragment === true && !jobs.some((j) => j.graph === g)) skipped.add(g);
     }
   }
