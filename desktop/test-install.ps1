@@ -91,11 +91,17 @@ try {
     }
     $version = (Get-Content -Raw -LiteralPath (Join-Path $dir 'resources\engine\package.json') | ConvertFrom-Json).version
     Check ($version -eq $paths.Version) 'registered engine version'
+    Check (!(Test-Path -LiteralPath (Join-Path $dir 'resources\app-update.yml'))) 'unsigned app has no update feed'
+    $company = 'MB "Faxcorp"'
+    Check ((Get-Item -LiteralPath $paths.App).VersionInfo.CompanyName -ceq $company) 'application CompanyName includes the publisher quotes'
+    $nodeSignature = Get-AuthenticodeSignature -LiteralPath $paths.Node
+    Check ($nodeSignature.Status -eq 'Valid' -and $nodeSignature.SignerCertificate.GetNameInfo('SimpleName', $false) -ceq 'OpenJS Foundation') 'installed Node retains its valid OpenJS Foundation signature'
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs','Create')) 'TopoTopo.lnk'
     Check (Test-Path -LiteralPath $shortcut) 'Start menu shortcut'
     Check (!(Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('DesktopDirectory','Create')) 'TopoTopo.lnk'))) 'desktop shortcut omitted'
     $apps = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object DisplayName -eq "TopoTopo $version")
     Check ($apps.Count -eq 1 -and $apps[0].DisplayVersion -eq $version -and $apps[0].UninstallString.Contains($dir)) 'Settings Apps entry'
+    Check ($apps[0].Publisher -ceq $company) 'Settings Apps Publisher includes the publisher quotes'
     foreach ($file in @($paths.App,$paths.Node)) {
         $open = [IO.File]::Open($file,'Open','Read','Read')
         try {
@@ -103,6 +109,27 @@ try {
             Check ($busy.ExitCode -eq 32) "setup reported the file in use: $file"
         } finally { $open.Dispose() }
     }
+    $setup = Join-Path $PSScriptRoot 'setup.exe'
+    $blocked = Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater\blocked-version'
+    $nodeHash = (Get-FileHash -LiteralPath $paths.Node).Hash
+    $appHash = (Get-FileHash -LiteralPath $paths.App).Hash
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $open = [IO.File]::Open($paths.Node,'Open','Read','Read')
+    try {
+        $busy = Start-Process -FilePath $setup -ArgumentList '--updated','/S' -WindowStyle Hidden -PassThru
+        Check ($busy.WaitForExit(150000) -and $busy.ExitCode -eq 32 -and $clock.Elapsed.TotalSeconds -ge 115) 'silent update times out after waiting for the engine'
+        Check ((Get-Content -Raw -LiteralPath $blocked) -eq $version) 'silent update records the blocked version'
+        Check ((Get-FileHash -LiteralPath $paths.Node).Hash -eq $nodeHash -and (Get-FileHash -LiteralPath $paths.App).Hash -eq $appHash) 'blocked update preserves the installed application'
+    } finally { $open.Dispose() }
+    $open = [IO.File]::Open($paths.Node,'Open','Read','Read')
+    try {
+        $retry = Start-Process -FilePath $setup -ArgumentList '--updated','/S' -WindowStyle Hidden -PassThru
+        Start-Sleep -Seconds 4
+        Check (!$retry.HasExited) 'silent update retries while the engine is busy'
+        Check ((Get-FileHash -LiteralPath $paths.Node).Hash -eq $nodeHash -and (Get-FileHash -LiteralPath $paths.App).Hash -eq $appHash) 'silent update preserves the installed application while the engine is busy'
+    } finally { $open.Dispose() }
+    Check ($retry.WaitForExit(300000) -and $retry.ExitCode -eq 0) 'silent update installs after the engine closes'
+    Check (!(Test-Path -LiteralPath $blocked)) 'successful update clears the blocked version'
     foreach ($entry in @{ '.topo'='TopoTopo.Desktop.Package'; '.topows'='TopoTopo.Desktop.Workspace' }.GetEnumerator()) {
         $ext = Join-Path $classes $entry.Key
         Check ((Get-Item -LiteralPath $ext).GetValue('') -eq $entry.Value) "$($entry.Key) association"
@@ -120,7 +147,7 @@ try {
     [void][IO.Directory]::CreateDirectory($appDataDir)
     Set-Content -LiteralPath (Join-Path $appDataDir 'window-state') -Value 'example'
     Uninstall $dir
-    foreach ($removed in @($key,$shortcut,$appDataDir,$apps[0].PSPath,(Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater\installer.exe'))) {
+    foreach ($removed in @($key,$shortcut,$appDataDir,$apps[0].PSPath,(Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater'))) {
         Check (!(Test-Path -LiteralPath $removed)) "removed $removed"
     }
     foreach ($removed in '.topo','.topows','TopoTopo.Desktop.Package','TopoTopo.Desktop.Workspace') {

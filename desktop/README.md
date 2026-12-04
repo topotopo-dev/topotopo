@@ -26,7 +26,25 @@ The build uses the zip's `node.exe` and `LICENSE`, the engine's npm tarball and 
 
 Use `npm --prefix desktop run unpack` with the same arguments to build just the application directory. On x64, open `TopoTopo.exe` from `app\win-unpacked`. To open a file from a terminal, pass its path to that executable. Keep the executable alongside its resources.
 
-The application carries Electron's licence and Chromium notices beside `ffmpeg.dll`. See [FFmpeg-source.txt](FFmpeg-source.txt) for the matching FFmpeg revision, patches and build instructions. Provide the corresponding source alongside public installer downloads.
+## Release on Windows
+
+Log in to SimplySign Desktop, set `TOPOTOPO_SIGN_SHA1` to the publisher certificate's thumbprint, and put the Windows SDK's SignTool on PATH or set `TOPOTOPO_SIGN_TOOL` to the full path to its executable. Build into a fresh output folder.
+
+```powershell
+npm --prefix desktop run installer -- <extracted-node-folder> <new-output-folder> --sign
+```
+
+Verify the Authenticode signer and timestamp on the installed app, uninstaller and installer. Verify the bundled Node executable still has its OpenJS Foundation signature. Signed apps check for updates at startup and every four hours, download in the background, and install when TopoTopo closes.
+
+The application carries Electron's licence and Chromium notices beside `ffmpeg.dll`. Use [FFmpeg-source.txt](FFmpeg-source.txt) to prepare `TopoTopo-FFmpeg-source-<version>.tar.gz` with the matching FFmpeg revision, Electron patches and build instructions.
+
+Every GitHub release must carry the same version's installer, its `.blockmap`, `latest.yml` and the corresponding FFmpeg source archive.
+
+```powershell
+node desktop/release.mjs <build-output-folder> <FFmpeg-source-archive>
+```
+
+The script checks the assets and prints their paths. After testing the signed update and pushing the version tag, add `--draft <release-notes-file>` to verify the installer's signature and upload all four assets to a GitHub draft. Check the draft's assets before publishing it.
 
 ## Find an installed engine
 

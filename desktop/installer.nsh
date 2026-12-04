@@ -2,6 +2,8 @@
 !define TOPO_DISCOVERY "Software\TopoTopo"
 !define TOPO_PACKAGE "TopoTopo.Desktop.Package"
 !define TOPO_WORKSPACE "TopoTopo.Desktop.Workspace"
+!define TOPO_UPDATER "$LOCALAPPDATA\topotopo-desktop-updater"
+!define TOPO_BLOCKED_VERSION "${TOPO_UPDATER}\blocked-version"
 
 !macro customHeader
   # One-click per-user builds otherwise use the package name as the folder name.
@@ -9,7 +11,7 @@
   !define APP_FILENAME "${PRODUCT_FILENAME}"
 !macroend
 
-!macro requireClosedFile RELATIVE
+!macro requireClosedFile RELATIVE REPORT_BUSY
   ${Do}
     ${IfNot} ${FileExists} "$INSTDIR\${RELATIVE}"
       ${ExitDo}
@@ -21,6 +23,27 @@
       System::Call 'kernel32::CloseHandle(p r0)'
       ${ExitDo}
     ${EndIf}
+    !ifndef BUILD_UNINSTALLER
+      ${If} ${Silent}
+      ${AndIf} ${isUpdated}
+        ${If} $R8 > 0
+          IntOp $R8 $R8 - 1
+          Sleep 1000
+          ${Continue}
+        ${EndIf}
+        !if "${REPORT_BUSY}" == "yes"
+          CreateDirectory "${TOPO_UPDATER}"
+          ClearErrors
+          FileOpen $0 "${TOPO_BLOCKED_VERSION}" w
+          ${IfNot} ${Errors}
+            FileWrite $0 "${VERSION}"
+            FileClose $0
+          ${EndIf}
+        !endif
+        SetErrorLevel 32
+        Quit
+      ${EndIf}
+    !endif
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close TopoTopo and any cooks using $INSTDIR\${RELATIVE}, then choose Retry." /SD IDCANCEL IDRETRY +3
     SetErrorLevel 32
     Quit
@@ -28,8 +51,12 @@
 !macroend
 
 !macro customCheckAppRunning
-  !insertmacro requireClosedFile "${APP_EXECUTABLE_FILENAME}"
-  !insertmacro requireClosedFile "resources\engine\node.exe"
+  # Only the incoming installer waits. The old uninstaller is already retried by NSIS.
+  !ifndef BUILD_UNINSTALLER
+    StrCpy $R8 120
+  !endif
+  !insertmacro requireClosedFile "${APP_EXECUTABLE_FILENAME}" no
+  !insertmacro requireClosedFile "resources\engine\node.exe" yes
 !macroend
 
 !macro registerTopoFile EXT PROGID LEGACY DESCRIPTION ICON
@@ -80,16 +107,13 @@
   DeleteRegKey HKCU "${TOPO_CLASSES}\Directory\Background\shell\TopoTopo"
   DeleteRegKey HKCU "${TOPO_CLASSES}\Applications\topotopo-open.exe"
   !insertmacro notifyTopoAssociations
+  Delete "${TOPO_BLOCKED_VERSION}"
 !macroend
 
 !macro customUnInstall
   ${IfNot} ${isUpdated}
-    # The embedded installer stores a copy for differential updates.
-    !ifdef APP_INSTALLER_STORE_FILE
-      Delete "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}"
-      ${GetParent} "$LOCALAPPDATA\${APP_INSTALLER_STORE_FILE}" $0
-      RMDir "$0"
-    !endif
+    # This cache includes pending installers and blockmaps as well as the current installer.
+    RMDir /r "${TOPO_UPDATER}"
     !insertmacro unregisterTopoFile ".topo" "${TOPO_PACKAGE}"
     !insertmacro unregisterTopoFile ".topows" "${TOPO_WORKSPACE}"
     ReadRegStr $0 HKCU "${TOPO_DISCOVERY}" "App"

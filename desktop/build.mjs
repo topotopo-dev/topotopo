@@ -3,11 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import builder from 'electron-builder';
+import { createSignHook, windowsReleaseOptions } from './sign.mjs';
 
-const [target, nodeFolder, outputFolder] = process.argv.slice(2);
-if (process.platform !== 'win32' || !['dir', 'nsis'].includes(target) || !nodeFolder || !outputFolder || !process.env.npm_execpath) {
-  throw new Error('On Windows, run npm run unpack or npm run installer with -- <official Node distribution folder> <new output folder>');
+const [target, nodeFolder, outputFolder, flag, ...extra] = process.argv.slice(2);
+const signed = flag === '--sign' && target === 'nsis';
+if (process.platform !== 'win32' || !['dir', 'nsis'].includes(target) || !nodeFolder ||
+    !outputFolder || !process.env.npm_execpath || extra.length || (flag && !signed)) {
+  throw new Error('On Windows, run npm run unpack or npm run installer with -- <official Node distribution folder> <new output folder>. Add --sign to sign the installer build.');
 }
+const sign = signed ? createSignHook({
+  thumbprint: process.env.TOPOTOPO_SIGN_SHA1,
+  tool: process.env.TOPOTOPO_SIGN_TOOL,
+}) : undefined;
 const desktop = import.meta.dirname;
 const repo = path.dirname(desktop);
 const invocationDir = process.env.INIT_CWD ?? process.cwd();
@@ -39,6 +46,7 @@ await builder.build({
   config: {
     directories: { output: path.join(output, 'app') },
     extraMetadata: { version: pkg.version },
+    ...windowsReleaseOptions(sign),
     // electron-builder filters node_modules from extraResources. The separate Node
     // runtime needs its full locked production tree, including the viewer's assets.
     afterPack({ appOutDir }) {
