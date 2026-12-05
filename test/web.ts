@@ -713,7 +713,9 @@ if (process.argv[2] === 'edit') {
     const pages = await Promise.all([req('/'), page('/p/game/crate'), req('/l/no-such-library/')]);
     check(pages.every((r) => (r.body.toString().match(/<footer class="running"/g) ?? []).length === 1
       && r.body.includes('An editor stops by itself 10 minutes after its last tab is closed.')
-      && r.body.includes('Stops TopoTopo and its editors. Open a file to start it again.')), 'every shell page carries one running bar with the editor and stop tooltips');
+      && r.body.includes('Quits TopoTopo and closes its editors. Open a file to start it again.') && r.body.includes('>· Quit TopoTopo</button></span>')
+      && /<button class="btn" type="button" id="running-pause"[^>]*hidden>Pause previews<\/button>/.test(r.body.toString())),
+      'every shell page carries one running bar with the editor tooltip, Pause previews by the progress, and Quit TopoTopo set apart at its end');
     const small = runningWords('120 MB'), large = runningWords('1.3 GB', '2');
     check(small.running + small.memory === 'TopoTopo is running · 120 MB', 'the running text gives the memory without an editor count');
     check(large.running + large.editors + large.memory === 'TopoTopo is running · 2 editors open · 1.3 GB',
@@ -1391,8 +1393,8 @@ if (process.argv[2] === 'edit') {
       && simple.includes('>Show workspaces, libraries and versions<') && start.includes('>Hide workspaces, libraries and versions<'),
       'the start screen hides workspaces and libraries until the advanced switch at its end is on');
     check(/<button class="btn" type="button" data-open-file[^>]*>Open…<\/button>/.test(simple) && /<button class="btn" type="button" data-open-folder[^>]*>Open folder…<\/button>/.test(simple)
-      && simple.includes('<form class="open-path" hidden>') && simple.includes('placeholder="Search 2 files'),
-      'the start screen has Open… and Open folder… (a path field where there is no picker), and searches files');
+      && simple.includes('<dialog class="browse" id="browse"') && simple.includes('placeholder="Search 2 files'),
+      'the start screen has Open… and Open folder… (the Browse dialog where there is no picker), and searches files');
     check(/<a class="card file" href="\/edit" target="_blank" rel="noopener" data-key="game\/shed"/.test(simpleFiles) && simpleFiles.includes('~/games/shed/shed.topo') && simpleFiles.includes('uses houses')
       && !simpleFiles.includes('fax/shed') && !simpleFiles.includes('class="pkg"') && searchResults(simple).includes('>Built-in<') && searchResults(simple).includes('<h2>Files '),
       'a file\'s card opens it in the editor and says where it is and what it uses, with no package name or version');
@@ -1463,6 +1465,16 @@ if (process.argv[2] === 'edit') {
       check(again.status === 302 && again.headers.location === opened.url, `Recent opens the folder's view again (${again.status} ${again.headers.location})`);
       const newHere = (await req(`/new-package?folder=${opened.url!.slice('/folder/'.length)}`)).body.toString();
       check(newHere.includes(`value="${esc(fs.realpathSync.native(game))}"`) && newHere.includes(`href="${opened.url}"`), 'New file here makes the file in the folder, and goes back to its view');
+      // the Browse dialog: a folder's folders and, for Open…, its .topo files; only the page's own guarded request
+      const browsed = await postOpen('/api/browse', { dir: game }) as any, inHouses = await postOpen('/api/browse', { dir: path.join(game, 'houses'), files: true }) as any;
+      check((await postOpen('/api/browse', { dir: game }, false)).status === 403 && browsed.status === 200 && browsed.dir === game
+        && JSON.stringify(browsed.folders.map((f: any) => f.name)) === JSON.stringify(['houses', 'landscape', 'map', 'props', 'Saved', 'topotopo-packages'])
+        && browsed.files.length === 0 && browsed.parent === path.dirname(game) && browsed.places[0]?.name === 'Home',
+        `Browse lists a folder's folders (not dot folders or node_modules), its parent and places to start from (${browsed.folders?.map((f: any) => f.name).join(', ')})`);
+      check(JSON.stringify(inHouses.files) === JSON.stringify([{ name: 'houses.topo', path: path.join(game, 'houses', 'houses.topo') }]) && inHouses.folders.some((f: any) => f.name === 'graphs'),
+        'for Open…, Browse lists the .topo files too');
+      const nowhere = await postOpen('/api/browse', { dir: path.join(game, 'nowhere') }) as any;
+      check(nowhere.status === 200 && nowhere.dir === os.homedir(), 'a folder that is not there starts Browse at home');
       const lost = await req(`/folder/${'0'.repeat(24)}`);
       const missing = await postOpen('/api/open', { kind: 'view', dir: path.join(tmp, 'simpler', 'nowhere') });
       check(lost.status === 404 && lost.body.toString().includes('Open folder…') && missing.status === 404, 'an unknown folder view and a missing folder are 404s that say what to do');

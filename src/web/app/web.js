@@ -110,9 +110,8 @@ if (page === 'front') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshRecent(); });
   filter();
   // Open… (a .topo file, in the editor) and Open folder… (every .topo file in a folder): the desktop app's pickers; a
-  // browser has none, so each asks for the path instead
-  const openError = document.querySelector('.open-error'), openForm = document.querySelector('.open-path');
-  const openInput = openForm.querySelector('input'), openLabel = openForm.querySelector('[data-open-label]');
+  // browser has none, so each opens the Browse dialog, which the web app fills from this computer's folders
+  const openError = document.querySelector('.open-error');
   const showError = (text) => { openError.textContent = text; openError.hidden = false; };
   const ask = async (body) => {
     const res = await fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify(body) });
@@ -120,36 +119,84 @@ if (page === 'front') {
     if (res.ok && result.url) return result.url;
     throw new Error(result.error || 'Could not open that. Check the path and try again.');
   };
-  // a path typed in a browser: a .topo file opens in the editor (a new tab), a folder in this page
-  const openPath = async (value) => {
-    const file = /\.topo$/i.test(value);
-    const dir = file ? value.replace(/[\\/][^\\/]*$/, '') : value;
-    const url = await ask(file ? { kind: 'package', dir, edit: true } : { kind: 'view', dir });
-    if (file) { window.open(url, '_blank', 'noopener'); openForm.hidden = true; } else location.assign(url);
+  // the Browse dialog: places, the folder's path (typed or pasted too), its folders, and for Open… its .topo files; it
+  // starts where it was last
+  const browse = document.getElementById('browse'), browsePath = document.getElementById('browse-path');
+  const browseList = browse.querySelector('.browse-list'), browsePlaces = browse.querySelector('.browse-places');
+  const browseError = browse.querySelector('.browse-error'), browseUp = browse.querySelector('[data-browse-up]');
+  const browsePick = browse.querySelector('[data-browse-pick]'), browseHint = browse.querySelector('.browse-hint');
+  let browseKind = 'folder', browseDir = localStorage.getItem('topotopo.browse') || '', browseSeq = 0;
+  const entry = (cls, name, title, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `browse-item ${cls}`;
+    b.textContent = name;
+    b.title = title;
+    b.setAttribute('role', 'listitem');
+    b.addEventListener('click', onClick);
+    return b;
   };
-  let openKind = 'file';
-  const askPath = (kind) => {
-    openKind = kind;
-    openLabel.textContent = kind === 'file' ? 'Full path of a .topo file' : 'Full path of a folder';
-    openInput.placeholder = kind === 'file' ? 'C:\\Games\\my-game\\houses\\houses.topo' : 'C:\\Games\\my-game';
-    openForm.hidden = false;
-    openInput.focus();
+  const loadBrowse = async (dir) => {
+    const seq = ++browseSeq;
+    browseError.hidden = true;
+    let j;
+    try {
+      const res = await fetch('/api/browse', { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ dir, files: browseKind === 'file' }) });
+      j = await res.json();
+      if (!res.ok) throw new Error(j.error || 'Could not read that folder.');
+    } catch (err) {
+      if (seq !== browseSeq) return;
+      browseError.textContent = err.message || 'Could not reach TopoTopo. Open it again, then try again.';
+      browseError.hidden = false;
+      return;
+    }
+    if (seq !== browseSeq) return;
+    browseDir = j.dir;
+    localStorage.setItem('topotopo.browse', j.dir);
+    browsePath.value = j.dir;
+    browseUp.disabled = !j.parent;
+    browseUp.dataset.dir = j.parent ?? '';
+    browsePlaces.replaceChildren(...j.places.map((p) => entry('place', p.name, p.path, () => void loadBrowse(p.path))));
+    const items = [
+      ...j.files.map((f) => entry('file', f.name, `Open ${f.path} in the editor`, () => void openFile(f.path))),
+      ...j.folders.map((f) => entry('dir', f.name, f.path, () => void loadBrowse(f.path))),
+    ];
+    if (!items.length) { const p = document.createElement('p'); p.className = 'dim small browse-empty'; p.textContent = browseKind === 'file' ? 'No folders or .topo files here.' : 'No folders here.'; items.push(p); }
+    browseList.replaceChildren(...items);
+    browseList.scrollTop = 0;
+    if (j.error) { browseError.textContent = j.error; browseError.hidden = false; }
   };
-  openForm.addEventListener('submit', async (e) => {
+  const openBrowse = (kind) => {
+    browseKind = kind;
+    browse.querySelector('#browse-title').textContent = kind === 'file' ? 'Open a .topo file' : 'Open a folder';
+    browsePick.hidden = kind === 'file';
+    browseHint.textContent = kind === 'file' ? 'A .topo file is in its own folder: open the folder, then the file.' : 'Every .topo file in the folder and below it shows.';
+    browse.showModal();
+    void loadBrowse(browseDir);
+  };
+  // a .topo file opens in the editor, a folder as the view of its files, both in this page
+  const openFile = async (file) => {
+    try { location.assign(await ask({ kind: 'package', dir: file.replace(/[\\/][^\\/]*$/, ''), edit: true })); }
+    catch (err) { browseError.textContent = err.message; browseError.hidden = false; }
+  };
+  browseUp.addEventListener('click', () => { if (browseUp.dataset.dir) void loadBrowse(browseUp.dataset.dir); });
+  browse.querySelector('.browse-path').addEventListener('submit', (e) => {
     e.preventDefault();
-    openError.hidden = true;
-    const value = openInput.value.trim();
-    if (openKind === 'file' && !/\.topo$/i.test(value)) { showError('Enter the path of a .topo file, or choose Open folder… for a folder.'); return; }
-    try { await openPath(value); } catch (err) { showError(err.message); }
+    const value = browsePath.value.trim().replace(/^"(.*)"$/, '$1');
+    if (/\.topo$/i.test(value)) void openFile(value); else void loadBrowse(value);
   });
-  openForm.querySelector('[data-open-cancel]').addEventListener('click', () => { openForm.hidden = true; openError.hidden = true; });
+  browsePick.addEventListener('click', async () => {
+    try { location.assign(await ask({ kind: 'view', dir: browseDir })); }
+    catch (err) { browseError.textContent = err.message; browseError.hidden = false; }
+  });
+  browse.querySelector('[data-browse-cancel]').addEventListener('click', () => browse.close());
   const desktop = window.topotopoDesktop;
   const button = (selector, kind, pick) => {
     const b = document.querySelector(selector);
     if (!b) return;
     b.addEventListener('click', async () => {
       openError.hidden = true;
-      if (!pick) { askPath(kind); return; }
+      if (!pick) { openBrowse(kind); return; }
       b.disabled = true;
       try { await pick(); }
       catch (err) { showError(err?.message || 'Could not open the picker. Try again.'); }
@@ -529,7 +576,7 @@ es.onmessage = (m) => {
   if (ev.audited) { audited(ev.audited, ev.n); return; }
   if (ev.bakes) {
     bakeRevision++;
-    showPreviewBar(ev.previewBar);
+    showPreviewBar(ev.previewBar, ev.bakes.paused);
     for (const card of ev.cards) updateCard(card);
     if (page === 'front' && ev.cards.length) void refreshRecent();
     if (previews) {
@@ -573,12 +620,25 @@ function runningBarWords(words, status) {
 const running = document.getElementById('running');
 const words = JSON.parse(running.dataset.words);
 const runningParts = ['running-state', 'running-editors', 'running-memory'].map((id) => document.getElementById(id));
-const runningPreviews = document.getElementById('running-previews');
-function showPreviewBar(text) {
+const runningPreviews = document.getElementById('running-previews'), pauseButton = document.getElementById('running-pause');
+let previewsPaused = false;
+// the previews' progress, and beside it Pause previews (Resume previews): stopping the pictures never stops TopoTopo
+function showPreviewBar(text, paused = previewsPaused) {
   if (runningPreviews.textContent !== text) runningPreviews.textContent = text;
   runningPreviews.hidden = !text;
+  previewsPaused = !!paused;
+  pauseButton.hidden = !text;
+  pauseButton.textContent = previewsPaused ? 'Resume previews' : 'Pause previews';
 }
-const stopButton = running.querySelector('button');
+pauseButton.addEventListener('click', async () => {
+  pauseButton.disabled = true;
+  try {
+    const res = await fetch('/api/bakes', { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ action: previewsPaused ? 'resume' : 'pause' }) });
+    if (res.ok) { const j = await res.json(); showPreviewBar(runningPreviews.textContent, j.paused); }
+  } catch { /* the running bar reports lost contact */ }
+  finally { pauseButton.disabled = false; }
+});
+const stopButton = running.querySelector('[data-stop-topotopo]');
 const showStatus = (status) => {
   const parts = runningBarWords(words, status);
   runningParts.forEach((el, i) => { if (el.textContent !== parts[i]) el.textContent = parts[i]; });
@@ -602,7 +662,7 @@ const refreshStatus = async () => {
     statusFailures = 0;
     showStatus(status);
     if (revision === bakeRevision) {
-      showPreviewBar(status.previewBar);
+      showPreviewBar(status.previewBar, status.bakes?.paused);
       if (previews && previewSummary.textContent !== status.previewLine) previewSummary.textContent = status.previewLine;
     }
   } catch {
