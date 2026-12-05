@@ -85,7 +85,7 @@ if (page === 'front') {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const on = words.length > 0;
     let shown = 0;
-    for (const card of $$('.card')) {
+    for (const card of $$('.card', results)) {
       const hay = card.dataset.hay;
       // an output is found when every word is in it or in its package, and at least one in the output itself
       const outs = $$('.out', card);
@@ -109,6 +109,32 @@ if (page === 'front') {
   document.addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement !== search) { e.preventDefault(); search.focus(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshRecent(); });
   filter();
+  // Open…: the desktop app's folder picker, then the package, workspace or folder there
+  const open = document.querySelector('[data-open-folder]'), openError = document.querySelector('.open-error');
+  if (open && window.topotopoDesktop) {
+    open.hidden = false;
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      openError.hidden = true;
+      try {
+        const dir = await window.topotopoDesktop.pickFolder('Open a TopoTopo folder');
+        if (dir === null) return;
+        const res = await fetch('/api/open', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' },
+          body: JSON.stringify({ kind: 'folder', dir }),
+        });
+        const result = await res.json();
+        if (res.ok && result.url) { location.assign(result.url); return; }
+        openError.textContent = result.error || 'Could not open that folder. Try again.';
+        openError.hidden = false;
+      } catch {
+        openError.textContent = 'Could not open the folder picker. Try again.';
+        openError.hidden = false;
+      } finally {
+        open.disabled = false;
+      }
+    });
+  }
 }
 
 if (page === 'folder') {
@@ -346,7 +372,8 @@ if (page === 'editor' && data.starting) {
   const waitForEditor = async () => {
     seconds.textContent = Math.floor((Date.now() - started) / 1000);
     try {
-      const res = await fetch('?wait=1', { signal: AbortSignal.timeout(5000) });
+      // the address keeps its ?graph= (the graph the editor shows first)
+      const res = await fetch(`${location.search ? `${location.search}&` : '?'}wait=1`, { signal: AbortSignal.timeout(5000) });
       const r = await res.json();
       if (r.url) return location.replace(r.url);
       if (!r.ok) {
@@ -402,15 +429,16 @@ if (previews) {
 
 function updateCard(card) {
   if (page === 'front') {
-    const el = document.querySelector(`.card[data-key="${CSS.escape(card.package)}"]`);
-    if (!el) return;
-    const mark = el.querySelector('.status');
-    mark.className = `status s-${card.status}`;
-    mark.textContent = data.statusWords[card.status];
-    const img = el.querySelector('img');
-    const src = img.getAttribute('src');
-    const versioned = src.replace(/(\?v=[^&]*)?$/, `?v=${card.version}`);
-    if (versioned !== src) img.src = versioned;
+    // a package of the person's own has its card twice: under Your files and in the search results
+    for (const el of document.querySelectorAll(`.card[data-key="${CSS.escape(card.package)}"]`)) {
+      const mark = el.querySelector('.status');
+      mark.className = `status s-${card.status}`;
+      mark.textContent = data.statusWords[card.status];
+      const img = el.querySelector('img');
+      const src = img.getAttribute('src');
+      const versioned = src.replace(/(\?v=[^&]*)?$/, `?v=${card.version}`);
+      if (versioned !== src) img.src = versioned;
+    }
   } else if (page === 'folder' && card.package === data.package && !['unread', 'empty'].includes(card.status)) {
     document.getElementById('bakenow').textContent = card.active;
     const line = document.getElementById('bake');

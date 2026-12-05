@@ -89,6 +89,20 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .recent-card .mosaic { aspect-ratio: 16 / 9; }
 .recent-title { display: block; padding: 7px 9px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-kind { display: block; padding: 1px 9px 7px; color: var(--accent); font-size: 11px; }
+/* the start screen's built-in assets, by package: a click tries one in the editor */
+.roots h3 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 18px 0 8px; }
+.assets { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+.asset { display: flex; flex-direction: column; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.asset:hover { border-color: var(--accent); }
+.asset-pic { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: var(--view); }
+.asset-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.asset-pic .cube { width: 40%; height: 40%; background: var(--cube) center / contain no-repeat; }
+.asset-title { padding: 6px 8px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* workspaces and libraries, folded away at the end of the start screen */
+.places { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 14px; }
+.places > summary { cursor: pointer; color: var(--dim); }
+.places > summary:hover { color: var(--text); }
+.places .actions { margin: 14px 0 0; }
 .rgrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .rgrid.big { grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: 20px; }
 .rcard { display: flex; flex-direction: column; min-width: 0; text-decoration: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; transition: border-color 0.12s; }

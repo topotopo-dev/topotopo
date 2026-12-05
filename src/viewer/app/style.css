@@ -35,6 +35,7 @@ input:focus, select:focus { outline: 1px solid var(--faint); outline-offset: -1p
 #top .tb { display: flex; align-items: center; gap: 4px; color: var(--dim); }
 #top .tb select { color: var(--text); max-width: 180px; }
 #top .tbtn { width: 24px; height: 24px; }
+#try-bar { display: flex; align-items: center; gap: 10px; color: var(--accent); }
 #connect-agent { color: var(--sel); border-color: var(--sel); padding: 2px 8px; }
 #connect-agent:hover { background: var(--sel-bg); }
 .grow { flex: 1; }

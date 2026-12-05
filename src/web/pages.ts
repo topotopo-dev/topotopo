@@ -19,8 +19,8 @@ export interface Urls {
   glb(lib: string, id: string, version?: string | number): string;
   embed(lib: string, id: string): string;
   file(lib: string, id: string, rel: string): string;
-  /** null where there is no editor (TopoTopo's built-in packages) */
-  edit(lib: string, id: string): string | null;
+  /** a package's editor (a built-in package's opens on a try copy) */
+  edit(lib: string, id: string): string;
   /** a folder page of a workspace ("w") or library ("l"), '' for its root */
   folder(kind: string, name: string, rel: string): string;
   /** a file of a workspace or library, as the browser shows it */
@@ -59,7 +59,7 @@ export interface FileRow { path: string; size: number; image: boolean }
  * its kind and tags (none in a version published before TopoTopo recorded kinds), and its thumbnail when the package
  * keeps one (thumbs/<output>.png: TopoTopo's built-in packages do).
  */
-export interface OutputRow { type: string; alias?: string; label: string; kind?: string; tags: string[]; graph: string; node: string; params: string[]; inputs: string[]; thumb?: string; view?: string }
+export interface OutputRow { type: string; alias?: string; label: string; kind?: string; tags: string[]; graph: string; node: string; params: string[]; inputs: string[]; thumb?: string; open?: string }
 /** A published version: `big` when it starts a big version, `marked` when its author marked it big; its outputs. */
 export interface VersionRow { version: string; note: string; published: string; big: boolean; marked: boolean; outputs?: OutputRow[] }
 export interface PackageData extends CardData {
@@ -80,7 +80,8 @@ export interface PackageData extends CardData {
   glb: boolean;
   /** it has a preview picture (a baked thumb.png, a built-in package's output's) */
   thumb: boolean;
-  defaultOutputView?: string;
+  /** its default asset in the editor (a built-in package's in its try copy) */
+  defaultOutputOpen?: string;
   bake: { at: number; ok: boolean; error?: string; ms?: number; glb?: boolean; points?: number; prims?: number; warnings?: string[] } | null;
   created: string;
   /** absolute URLs for the copy boxes (the board pastes them) */
@@ -121,7 +122,9 @@ export interface RootCardData {
 
 /** The front page's data: the workspaces, the libraries (TopoTopo's built-in one last), every package for the search. */
 export interface RecentCard { kind: 'package' | 'workspace'; title: string; url: string; thumbs: string[] }
-export interface WebData { workspaces: RootCardData[]; libraries: RootCardData[]; packages: CardData[]; problems: string[]; recent?: RecentCard[] }
+/** TopoTopo's built-in assets on the start screen, by package: each opens in the editor in try mode. */
+export interface BuiltinAssets { title: string; assets: { label: string; thumb?: string; open: string }[] }
+export interface WebData { workspaces: RootCardData[]; libraries: RootCardData[]; packages: CardData[]; problems: string[]; recent?: RecentCard[]; builtinAssets?: BuiltinAssets[] }
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -379,9 +382,9 @@ export function connectPage(u: Urls, info: ReturnType<typeof agentConnection>) {
 }
 
 /**
- * The front page: the registered workspaces as large cards, then the libraries (TopoTopo's built-in one last), each a
- * door to its folder pages; the search finds every package by name, tag and the packages it uses, and their outputs
- * by name, kind and tag.
+ * The start screen: Recent, the person's own packages ("Your files"), TopoTopo's built-in assets (each opens in the
+ * editor in try mode). Workspaces and libraries are folded away at the end. The search finds every package by name, tag
+ * and the packages it uses, and their outputs by name, kind and tag.
  */
 export function frontPage(d: WebData, u: Urls): string {
   const outputs = d.packages.reduce((n, c) => n + (c.outputs?.length ?? 0), 0);
@@ -390,21 +393,28 @@ export function frontPage(d: WebData, u: Urls): string {
     ? `<div class="rgrid big">${d.workspaces.map(rootCard).join('\n')}</div>`
     : '<p class="empty">No workspace registered yet.</p>';
   const own = d.libraries.filter((l) => !l.builtin);
-  const hasOwnPackage = d.packages.some((p) => p.lib !== BUILTIN_LIBRARY.name);
+  const files = d.packages.filter((p) => p.lib !== BUILTIN_LIBRARY.name);
   const libs = `<div class="rgrid">${d.libraries.map(rootCard).join('\n')}</div>${own.length ? '' : '<p class="empty small">No library of your own yet.</p>'}`;
+  const builtin = d.builtinAssets ?? [];
+  const assetCount = builtin.reduce((n, b) => n + b.assets.length, 0);
+  const assets = builtin.map((b) => `<h3>${esc(b.title)}</h3>
+  <div class="assets">${b.assets.map((a) => `<a class="asset" href="${esc(a.open)}" target="_blank" rel="noopener">
+    <span class="asset-pic">${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy" width="128" height="128">` : '<span class="cube"></span>'}</span>
+    <span class="asset-title">${esc(a.label)}</span>
+  </a>`).join('\n')}</div>`).join('\n');
   return shell('TopoTopo', u, `<header class="bar front-bar">
   <a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a>
-  <input id="search" type="search" placeholder="Search ${total} package${total === 1 ? '' : 's'}${outputs ? ` and ${outputs} output${outputs === 1 ? '' : 's'}` : ''}" autocomplete="off" aria-label="Search packages${outputs ? ' and their outputs' : ''}">
+  <input id="search" type="search" placeholder="Search ${total} package${total === 1 ? '' : 's'}${outputs ? ` and ${outputs} asset${outputs === 1 ? '' : 's'}` : ''}" autocomplete="off" aria-label="Search packages${outputs ? ' and their assets' : ''}">
   <button id="clear" class="btn" type="button" hidden title="clear the search">Clear</button>
-  <a class="btn primary" href="/new-package">New package</a>
-  <a class="btn" href="/new-workspace">New workspace…</a>
-  <a class="btn" href="/add-library">Add a library…</a>
+  <a class="btn primary" href="/new-package">New</a>
+  <button class="btn" type="button" data-open-folder hidden>Open…</button>
   <a class="btn" href="/connect">${CONNECT_TITLE}</a>
   <a href="/previews">Previews</a>
   <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
 </header>
 <main class="wrap front">
-${hasOwnPackage ? '' : `<div class="roots"><a class="connect-card" href="/connect">
+<p class="open-error notice" role="alert" hidden></p>
+${files.length ? '' : `<div class="roots"><a class="connect-card" href="/connect">
   <strong>${CONNECT_TITLE}</strong>
   <span>Connect your agent and watch it build in TopoTopo.</span>
 </a></div>`}
@@ -412,21 +422,34 @@ ${hasOwnPackage ? '' : `<div class="roots"><a class="connect-card" href="/connec
   <h2>Recent</h2>
   <div id="recent-cards">${recentCards(d.recent ?? [])}</div>
 </section>
-<section class="roots" id="workspaces">
-  <h2>Workspaces <span class="count">${d.workspaces.length}</span></h2>
-  ${ws}
-  ${u.desktop || d.workspaces.length ? '' : '<p class="dim small">From a terminal: <code>topotopo workspace init &lt;folder&gt;</code> or <code>topotopo workspace add &lt;folder&gt;</code></p>'}
+<section class="roots" id="files">
+  <h2>Your files <span class="count">${files.length}</span></h2>
+  ${files.length ? `<div class="grid">${files.map((c) => card(c, u)).join('\n')}</div>` : '<p class="empty">No files yet. Choose New, or try a built-in asset below and Save as.</p>'}
 </section>
-<section class="roots" id="libraries">
-  <h2>Libraries <span class="count">${d.libraries.length}</span></h2>
-  ${libs}
-  ${u.desktop || own.length ? '' : '<p class="dim small">From a terminal: <code>topotopo library add &lt;name&gt; &lt;folder&gt;</code></p>'}
-</section>
+${assetCount ? `<section class="roots" id="builtin-assets">
+  <h2>Built-in assets <span class="count">${assetCount}</span></h2>
+  <p class="dim small">Click one to try it in the editor with its sliders. Nothing is kept until you choose Save as.</p>
+  ${assets}
+</section>` : ''}
 <section id="results" hidden>
   <h2>Packages <span class="count" id="found" data-total="${total}">${total}</span></h2>
   <div class="grid">${d.packages.map((c) => card(c, u)).join('\n')}</div>
   <p class="empty" id="nomatch" hidden>Nothing matches. <button class="btn" type="button" data-clear>Clear the search</button></p>
 </section>
+<details class="roots places" id="places">
+  <summary>Workspaces and libraries</summary>
+  <p class="actions"><a class="btn" href="/new-workspace">New workspace…</a> <a class="btn" href="/add-library">Add a library…</a></p>
+  <section id="workspaces">
+    <h2>Workspaces <span class="count">${d.workspaces.length}</span></h2>
+    ${ws}
+    ${u.desktop || d.workspaces.length ? '' : '<p class="dim small">From a terminal: <code>topotopo workspace init &lt;folder&gt;</code> or <code>topotopo workspace add &lt;folder&gt;</code></p>'}
+  </section>
+  <section id="libraries">
+    <h2>Libraries <span class="count">${d.libraries.length}</span></h2>
+    ${libs}
+    ${u.desktop || own.length ? '' : '<p class="dim small">From a terminal: <code>topotopo library add &lt;name&gt; &lt;folder&gt;</code></p>'}
+  </section>
+</details>
 ${d.problems.length ? `<details class="problems"><summary>${d.problems.length} problem${d.problems.length > 1 ? 's' : ''}</summary><ul>${d.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>` : ''}
 </main>`, { page: 'front', data: { statusWords: STATUS } });
 }
@@ -454,21 +477,28 @@ export function placeFormPage(u: Urls, kind: 'workspace' | 'library') {
 </form></main>`, { page: 'place-form' });
 }
 
-export function newPackagePage(u: Urls, target: { parent: string; use?: PackageParts; back?: string } | { dir: string; token: string }) {
+/** Save as from a built-in package's try copy: the copy (the built-in id), the graph shown, the names to show. */
+export interface SaveAsData { try: string; graph: string; title: string; name: string; thumb: string }
+
+export function newPackagePage(u: Urls, target: { parent: string; use?: PackageParts; saveAs?: SaveAsData; back?: string } | { dir: string; token: string }) {
   const existing = 'dir' in target;
-  const title = existing ? 'This folder is not a TopoTopo package yet' : 'New package';
-  const use = existing ? undefined : target.use;
+  const saveAs = existing ? undefined : target.saveAs;
+  const title = existing ? 'This folder is not a TopoTopo package yet' : saveAs ? `Save ${saveAs.name} as your own` : 'New package';
+  const use = existing || saveAs ? undefined : target.use;
   const parts = use ? (use.count === 1 ? use.first : `${use.first} and ${count(use.count - 1, 'more part')}`) : '';
   return shell(`${title} · TopoTopo`, u, `<header class="bar"><a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a></header>
 <main class="wrap folder"><div class="head"><h1>${title}</h1>
 ${existing ? `<p class="hstats">${esc(target.dir)}</p>` : ''}</div>
 ${use ? `<div class="package-parts"><img src="${esc(use.thumb)}" alt="" width="96" height="96">
   <p><strong>${esc(use.title)}:</strong> ${esc(parts)} will be ready to use in your new package.</p></div>` : ''}
+${saveAs ? `<div class="package-parts"><img src="${esc(saveAs.thumb)}" alt="" width="96" height="96">
+  <p>A copy of TopoTopo's <strong>${esc(saveAs.title)}</strong> with your changes, opened on ${esc(saveAs.name)}. It is yours to change.</p></div>` : ''}
 <form id="new-package" class="new-package" data-folder-form data-error="Could not create the package. Try again." action="/api/package/new" method="post">
   ${existing ? `<input type="hidden" name="folder" value="${esc(target.token)}">` : `
-  <label>Name <input name="name" required></label>
+  <label>Name <input name="name" required${saveAs ? ` value="${esc(saveAs.name)}"` : ''}></label>
+  ${saveAs ? `<input type="hidden" name="try" value="${esc(saveAs.try)}"><input type="hidden" name="graph" value="${esc(saveAs.graph)}">` : ''}
   ${folderField('parent', 'Parent folder', target.parent, 'Choose a parent folder')}`}
-  ${formActions(existing ? 'Make it a package' : 'Create package', existing ? u.home : target.back ?? u.home)}
+  ${formActions(existing ? 'Make it a package' : saveAs ? 'Save' : 'Create package', existing ? u.home : target.back ?? u.home)}
 </form></main>`, { page: 'new-package' });
 }
 
@@ -480,20 +510,27 @@ export function openErrorPage(u: Urls, error: string) {
 }
 
 /** The outputs a package's newest version publishes, with their thumbnails, kinds and tags ('' before its first version). */
-function outputsSection(pk: NonNullable<PackageData['package']>): string {
+/** A slider's or input's name as people read it: wall_length is "wall length". */
+export const plainName = (name: string) => name.replace(/_+/g, ' ').trim();
+
+/** The assets a package's newest version publishes: each picture and name opens it in the editor, with its sliders. */
+function outputsSection(pk: NonNullable<PackageData['package']>, builtin: boolean): string {
   if (!pk.versions.length || !pk.outputs.length) return '';
   const outputs = pk.outputs.map((o) => {
-    const what = [`node "${o.node}" of graph "${o.graph}"`, o.params.length ? `params ${o.params.join(', ')}` : '', o.inputs.length ? `input${o.inputs.length > 1 ? 's' : ''} ${o.inputs.join(', ')}` : ''].filter(Boolean).join(' · ');
+    const what = [o.params.length ? `Sliders: ${o.params.map(plainName).join(', ')}` : '', o.inputs.length ? `Input${o.inputs.length > 1 ? 's' : ''}: ${o.inputs.join(', ')}` : ''].filter(Boolean).join(' · ');
     const marks = kindTagMarks(o);
     const thumb = o.thumb ? `<img class="othumb" src="${esc(o.thumb)}" alt="" loading="lazy" width="96" height="96">` : '';
     const name = o.label || o.type;
-    const picture = o.view && thumb ? `<a href="${esc(o.view)}" aria-label="View ${esc(name)} in 3D">${thumb}</a>` : thumb;
-    const label = o.view ? `<a href="${esc(o.view)}">${esc(name)}</a>` : esc(o.label);
+    const link = (inner: string, aria = '') => `<a href="${esc(o.open!)}" target="_blank" rel="noopener"${aria}>${inner}</a>`;
+    const picture = o.open && thumb ? link(thumb, ` aria-label="Open ${esc(name)} in the editor"`) : thumb;
+    const label = o.open ? link(esc(name)) : esc(name);
     return `<tr><th>${picture}<code>${esc(o.type)}</code>${o.alias ? `<br><code>${esc(o.alias)}</code> <span class="dim">(the default)</span>` : ''}</th><td>${label}${marks ? `<span class="tags">${marks}</span>` : ''}</td><td class="dim">${esc(what)}</td></tr>`;
   }).join('');
-  return `<h2>Published outputs <span class="count">${pk.outputs.length}</span></h2>
+  return `<h2>Assets <span class="count">${pk.outputs.length}</span></h2>
     <div class="table"><table class="vars outputs"><tbody>${outputs}</tbody></table></div>
-    <p class="dim small">The outputs of ${esc(pk.versions[0].version)}: a package's graph uses one as a node type, <code>{"type": "${esc(pk.outputs[0]?.type ?? pk.name)}"}</code>, with its params.</p>`;
+    <p class="dim small">${builtin
+    ? 'Click one to try it in the editor with its sliders. Nothing is kept until you choose Save as.'
+    : `Click one to open it in the editor with its sliders. These are the assets of version ${esc(pk.versions[0].version)}.`}</p>`;
 }
 
 /** A package's versions with their notes and dates (each opens to the outputs it published), and the packages that use it. */
@@ -561,8 +598,8 @@ export function packageBlock(p: PackageData, u: Urls): string {
   // the 3D view; else the preview picture at its own size; else a short word that there is none yet, and why
   const none = previewPlaceholder(p.status, b);
   const picture = `<img class="view pic" src="${esc(u.thumb(p.lib, p.id, p.version))}" alt="${esc(p.title)}" width="512" height="512">`;
-  const cover = p.defaultOutputView
-    ? `<a class="cover-link" href="${esc(p.defaultOutputView)}" aria-label="View ${esc(p.title)} in 3D">${picture}</a>` : picture;
+  const cover = p.defaultOutputOpen
+    ? `<a class="cover-link" href="${esc(p.defaultOutputOpen)}" target="_blank" rel="noopener" aria-label="Open ${esc(p.title)} in the editor">${picture}</a>` : picture;
   const view = p.glb
     ? `<iframe class="view" src="${esc(u.embed(p.lib, p.id))}" title="${esc(p.title)} in 3D" allow="fullscreen"></iframe>`
     : p.thumb ? cover : `<div class="view none"><span class="cube"></span><p>${esc(none)}</p></div>`;
@@ -576,8 +613,7 @@ export function packageBlock(p: PackageData, u: Urls): string {
     ${p.tags.length ? `<p class="tags">${p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : ''}
     ${p.links.length ? `<ul class="links">${p.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a></li>`).join('')}</ul>` : ''}
     <div class="actions">
-      ${edit ? `<a class="btn primary" href="${esc(edit)}" target="_blank" rel="noopener">Open in editor</a>` : ''}
-      ${p.builtin ? `<a class="btn primary" href="/new-package?use=${encodeURIComponent(p.id)}">Use in a new package</a>` : ''}
+      <a class="btn primary" href="${esc(edit)}" target="_blank" rel="noopener">${p.builtin ? 'Try in the editor' : 'Open in editor'}</a>
       ${p.builtin || p.status === 'empty' || p.status === 'unread' ? '' : `<button class="btn" type="button" data-post="${esc(`${u.package(p.lib, p.id)}/bake`)}">Re-bake</button>`}
       <span class="bakenow" id="bakenow" aria-live="polite">${FOLDER_BAKE[p.status] ?? ''}</span>
     </div>
@@ -594,7 +630,7 @@ const cols = (cls: string, a: string, b: string) =>
  * (the files to download; those older than their graph marked).
  */
 export function packageOutputs(p: PackageData): string {
-  return cols('pkgout', p.package ? outputsSection(p.package) : '', p.exports.length ? `<h2>Exports <span class="count">${p.exports.length}</span></h2>${fileList(p.exports)}` : '');
+  return cols('pkgout', p.package ? outputsSection(p.package, p.builtin) : '', p.exports.length ? `<h2>Exports <span class="count">${p.exports.length}</span></h2>${fileList(p.exports)}` : '');
 }
 
 /** A package on its folder page, after its pictures: its versions and the packages that use it, beside the packages it uses. */

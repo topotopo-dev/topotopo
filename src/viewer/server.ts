@@ -305,6 +305,9 @@ export interface Viewer {
 
 export async function startViewer(ws: Session, port = Number(process.env.TOPOTOPO_PORT ?? 7341), opts: ViewerOptions = {}): Promise<Viewer> {
   const instanceId = randomUUID(), reopen = process.env.TOPOTOPO_EDITOR_REOPEN || null;
+  // a built-in package's try copy, which the web app started (TOPOTOPO_EDITOR_TRY): the page offers Save as there
+  const tryId = process.env.TOPOTOPO_EDITOR_TRY, web = process.env.TOPOTOPO_WEB_URL;
+  const tried = tryId && web && /^[a-z0-9][a-z0-9_-]*$/.test(tryId) ? { saveAs: new URL(`/new-package?try=${encodeURIComponent(tryId)}`, web).href } : null;
   const desktopEngine = process.env.TOPOTOPO_EDITOR_SESSION === '1' ? { node: process.execPath, cli: CLI_PATH } : null;
   let connectKey = randomUUID();
   const clients = new Set<http.ServerResponse>();
@@ -337,11 +340,11 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
       return { name: b.name, title: b.manifest.title, description: b.manifest.description, version: v?.version ?? null, outputs: v ? outputsLine(v) : '0 outputs' };
     });
     const pkg = packageOf(true);
-    const connect = pkg && !opts.source ? {
+    const connect = pkg && !opts.source && !tried ? {
       ...agentConnection(desktopEngine, pkg.dir),
       addKey: connectKey,
     } : null;
-    return { package: pkg, folder: ws.dir, file: opts.source?.label ?? null, builtin, unread: [...ws.unread, ...(opts.source?.unread ? [opts.source.unread] : [])], connect, instanceId, reopen };
+    return { package: pkg, folder: ws.dir, file: opts.source?.label ?? null, builtin, unread: [...ws.unread, ...(opts.source?.unread ? [opts.source.unread] : [])], connect, instanceId, reopen, tried };
   };
   // the package's default graph cooks its cards first
   const makeOutputs = () => createOutputs(ws, () => broadcast({ outputs: true }), { source: opts.source, first: () => packageOf()?.graph });

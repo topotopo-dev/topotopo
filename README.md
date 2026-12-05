@@ -615,10 +615,16 @@ A file or folder that cannot open shows an error page and still exits with code 
 `TOPOTOPO_HOME` names the TopoTopo folder instead of `~/.topotopo`; `TOPOTOPO_BROWSER_LOG` names a
 file the address is written to instead of opening a browser (scripts and tests).
 
-- **Front page**: each registered workspace and library as a card with a few pictures from inside and its counts of
-  packages, folders, files and flags; TopoTopo's built-in library last. The search finds every package by name, tag
-  and the packages it uses, and their outputs by name, kind and tag. A built-in package opens read-only. Its
-  **Use in a new package** action starts the new package form and names what to find in the editor's **Packages** tab.
+- **Start screen**: **Recent**, then **Your files** (your own packages), then TopoTopo's **Built-in assets**, each a
+  tile that opens it in the editor with its sliders. The workspaces and libraries are folded away at the end, each a
+  card with a few pictures from inside and its counts of packages, folders, files and flags. The header has the
+  search, **New**, **Open…** (in the desktop app: a folder with a `.topo` file opens its package, one with a `.topows`
+  file its workspace), **Connect** and **Previews**. The search finds every package by name, tag and the packages it
+  uses, and their assets by name, kind and tag.
+- **Try mode**: a built-in asset opens in the editor on a copy of its package's newest version
+  (`~/.topotopo/try/<id>/`, made again whenever no editor runs on it). A bar says nothing is kept, and **Save as…**
+  makes a package of your own from the copy, with your changes and the graph you were on as its default. A try copy is
+  never listed, baked or put in Recent.
 - **Folder pages** at `/w/<workspace>/<path>/` and `/l/<library>/<path>/` lead with what there is to look at: a card
   per subfolder (with a picture and counts) and the folder's files by type: images to view large, sounds and videos in
   players, models (`.glb`, `.gltf`) in 3D on a click, the rest to open or download. Below one divider come its notes
@@ -638,7 +644,7 @@ file the address is written to instead of opening a browser (scripts and tests).
   a network share (`\\host\share`) or passes hidden folders stays text and is never looked up.
 - **Packages**: a folder with a `.topo` file shows its package on its page: the baked preview in 3D (the wheel
   scrolls the page until you click into it, or hold Ctrl), description, tags and links, Open in editor and Re-bake;
-  its published outputs and exports; its pictures (attachments, and the images in its folders such as `previews/`);
+  its assets (each opens its graph in the editor, with its sliders) and exports; its pictures (attachments, and the images in its folders such as `previews/`);
   its versions, the packages that use it and those it uses; its folders and files. Below the divider: its notes, its
   graphs (each folded to a line), how its preview baked, its flags and the snippets for a board. Previews bake by
   themselves when a package changes. Open **Previews** to see what's being made, what's waiting and what failed.

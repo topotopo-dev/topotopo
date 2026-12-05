@@ -181,8 +181,9 @@ version holds, an export its graph would now make differently, published outputs
 a stable address (/p/<library or workspace>/<id>, leading to its folder page), a thumbnail (…/thumb.png) and an iframe
 embed (/embed/<library or workspace>/<id>) that the person's board pastes. It bakes the previews by itself after
 graphs, assets or inputs change, from the graph named in "graph" (or "bake": another graph, a node, a frame);
-TopoTopo's own packages open read-only and show the thumbnails they keep of their outputs. Use in a new package
-opens the new package form and names the built-in package to find in the editor's Packages tab.`,
+an asset on a package's page opens its graph in the editor. TopoTopo's own packages show the thumbnails they keep of
+their outputs and open in the editor on a try copy (~/.topotopo/try/<id>/, nothing kept) whose Save as makes a package
+of your own with the graph shown as its default.`,
   graph: `GRAPH FORMAT
 {
   "nodes": {
