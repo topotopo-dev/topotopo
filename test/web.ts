@@ -755,8 +755,9 @@ if (process.argv[2] === 'edit') {
     check(runningWords(undefined, undefined, bar).previews === ' · making previews: 3 of 7'
       && runningWords(undefined, undefined, { ...bar, paused: true }).previews === ' · previews paused'
       && runningWords(undefined, undefined, { ...bar, active: 1, waiting: false, paused: true }).previews === ' · making previews: 3 of 7'
-      && runningWords(undefined, undefined, { ...bar, active: 0, waiting: false }).previews === '',
-      'the bar shows progress, says paused only while something waits, and clears the finished round');
+      && runningWords(undefined, undefined, { ...bar, active: 0, waiting: false }).previews === ''
+      && runningWords(undefined, undefined, { ...bar, active: 0, waiting: false, paused: true }).previews === ' · previews paused',
+      'the bar shows progress, says paused while paused (also with nothing waiting), and clears the finished round');
   }
 
   section('preview pages and actions');
@@ -1458,6 +1459,14 @@ if (process.argv[2] === 'edit') {
       check(cards.every((c) => c[1] === `/p/${c[2]}/edit`), 'each card opens its own file\'s editor');
       const houses = path.join(game, 'houses');
       check(await until(() => !!bakeState(houses)?.ok, 60_000), `the files of an opened folder bake their pictures (${bakeDetails(bakeState(houses))})`);
+      // fax's map again: houses saved (by its editor or anything else) makes its picture again, and the map's, which uses it
+      const map = path.join(game, 'map');
+      if (await until(() => !!bakeState(map)?.ok, 60_000)) {
+        const housesAt = bakeState(houses)!.at, mapAt = bakeState(map)!.at;
+        fs.writeFileSync(path.join(houses, 'graphs', 'main.json'), JSON.stringify({ nodes: { b: { type: 'sphere' } }, output: 'b' }));
+        check(await until(() => bakeState(houses)?.at !== housesAt && bakeState(map)?.at !== mapAt, 90_000),
+          'a file saved in an opened folder makes its picture again, and the picture of the file that uses it');
+      } else check(false, `the map that uses houses bakes its picture (${bakeDetails(bakeState(map))})`);
       const recentHtml = (await req('/api/recent')).body.toString();
       check(/<span class="recent-title">my-game<\/span>\s*<span class="recent-kind">Folder<\/span>/.test(recentHtml), 'Recent lists the opened folder as a folder');
       const recentUrl = /<a class="recent-card" href="(\/recent\/[0-9a-f]+)">[\s\S]*?my-game/.exec(recentHtml)?.[1] ?? '';
