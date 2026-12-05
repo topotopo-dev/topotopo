@@ -54,6 +54,8 @@ fs.writeFileSync(process.env.TOPOTOPO_CONFIG, JSON.stringify({ libraries: [{ nam
 let failures = 0, passes = 0;
 const check = (cond: any, msg: string) => { if (cond) passes++; else failures++; console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`); };
 const section = (s: string) => console.log(`\n== ${s}`);
+// the start screen's search results (the person's own packages have their card under Your files too)
+const searchResults = (html: string) => html.slice(html.indexOf('<section id="results"'), html.indexOf('<details class="roots places"'));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (pred: () => boolean | Promise<boolean>, ms: number) => { const t0 = Date.now(); while (!(await pred()) && Date.now() - t0 < ms) await sleep(100); return pred(); };
 function bakeState(dir: string): BakeState | null {
@@ -209,7 +211,7 @@ try {
       const libraryNames = () => loadConfig().libraries.map((l) => l.name).sort().join();
       const nestedHome = (await get('/')).body.toString();
       check(stool.url === '/p/my-packages/stool/edit' && libraryNames() === 'furniture,my-packages,shared-models'
-        && [...nestedHome.matchAll(/data-key="[^"]+\/stool"/g)].map((m) => m[0]).join() === 'data-key="my-packages/stool"',
+        && [...searchResults(nestedHome).matchAll(/data-key="[^"]+\/stool"/g)].map((m) => m[0]).join() === 'data-key="my-packages/stool"',
         `a package under My packages uses one library and appears once in search (${stool.url}; ${libraryNames()})`);
       const nestedLib = await post('/api/library/add', { folder: path.join(documentsLink, 'Props') });
       const nestedWs = await post('/api/library/add', { folder: workspaceSubfolder });
@@ -256,7 +258,7 @@ try {
       const annexPage = await page('/p/annex/annex', web.port);
       check(outside.url === '/p/annex/annex/edit' && libraryNames() === 'annex,furniture,my-packages,shared-models'
         && loadConfig().libraries.some((l) => l.name === 'annex' && l.path === fs.realpathSync.native(annex))
-        && [...standaloneHome.matchAll(/data-key="[^"]+\/annex"/g)].map((m) => m[0]).join() === 'data-key="annex/annex"'
+        && [...searchResults(standaloneHome).matchAll(/data-key="[^"]+\/annex"/g)].map((m) => m[0]).join() === 'data-key="annex/annex"'
         && annexPage.status === 200 && annexPage.url === '/l/annex/' && annexPage.body.includes('Open in editor'),
         `a package made above an existing library registers its own folder and survives a restart (${outside.url}; ${libraryNames()})`);
       if (outside.url === '/p/annex/annex/edit') {
@@ -349,13 +351,16 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
       check(missing(await byName('studio/unknown', 'box')), 'an unknown published package name shows the missing output page');
       check(missing(await byName('studio/samples', 'unknown')), 'an unknown output name shows the missing output page');
       const markup = (await page('/p/topotopo/architecture', port)).body.toString();
-      check(/href="\/p\/topotopo\/architecture\/output\/@default"[^>]*><img class="view pic"/.test(markup),
-        'a still package cover opens the default output in 3D');
+      check(/<a class="cover-link" href="\/p\/topotopo\/architecture\/edit\?graph=lineup" target="_blank"[^>]*><img class="view pic"/.test(markup),
+        'a still package cover opens its default asset\'s graph in the editor');
       const live = (await page('/p/models/samples', port)).body.toString();
       check(live.includes('<iframe class="view" src="/embed/models/samples"') && !live.includes('class="cover-link"'),
         'a working package with a published default keeps its live 3D preview');
-      check(new RegExp(`href="${arch}"[^>]*><img [^>]+/thumbs/arch[.]png"`).test(markup)
-        && markup.includes(`href="${arch}">Arch</a>`), 'the built-in package links both the Arch thumbnail and its name');
+      const tryArch = '/p/topotopo/architecture/edit?graph=arch';
+      check(markup.includes(`<a href="${tryArch}" target="_blank" rel="noopener" aria-label="Open Arch in the editor"><img class="othumb" src="/p/topotopo/architecture/thumbs/arch.png"`)
+        && markup.includes(`<a href="${tryArch}" target="_blank" rel="noopener">Arch</a>`) && markup.includes('Sliders: width, height')
+        && markup.includes('Try in the editor') && !markup.includes('Use in a new package'),
+        'the built-in package links both the Arch thumbnail and its name to its graph in the editor, and names its sliders');
       const view = await reqAt(port, arch), html = view.body.toString();
       check(view.status === 200 && html.includes('<h1>Arch</h1>') && html.includes('href="/l/topotopo/architecture/"')
         && html.includes('/thumbs/arch.png') && html.includes('Preparing the 3D view…'), 'the Arch page names the output, links back, and shows its thumbnail while loading');
@@ -397,8 +402,10 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
         && fs.readdirSync(cache, { recursive: true }).some((file) => file.endsWith('.glb')), 'a later request reuses the GLB in the isolated cook cache');
       const samples = '/p/models/samples/output';
       const own = (await page('/p/models/samples', port)).body.toString();
-      check(own.includes(`href="${samples}/box">Box</a>`) && own.includes('Grid of points') && !own.includes(`href="${samples}/points"`),
-        'a library package links its mesh output and leaves its points output unlinked');
+      const onMain = '/p/models/samples/edit?graph=main';
+      check(['Box', 'Grid of points', 'Terrain'].every((name) => own.includes(`<a href="${onMain}" target="_blank" rel="noopener">${name}</a>`))
+        && own.includes('<h2>Assets <span class="count">4</span></h2>') && own.includes('<a href="/p/models/samples/edit?graph=broken" target="_blank" rel="noopener">Broken</a>'),
+        'a library package links each asset to its graph in the editor, whatever its kind');
       const unsupported = await reqAt(port, `${samples}/points`);
       check(unsupported.status === 200 && unsupported.body.toString().includes('This kind of output cannot be shown in 3D.')
         && cooks('studio/samples/points') === 0, 'a direct visit to a points output explains why it cannot be shown');
@@ -406,11 +413,57 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
       const bounds = model.status === 200 ? (await importGeometryAsync(model.body, 'glb')).bbox() : undefined;
       check(bounds && bounds.max[0] - bounds.min[0] === 4, 'a library package serves its newest published model with its default parameter');
       const ground = await getModel(`${samples}/terrain`);
-      check(own.includes(`href="${samples}/terrain">Terrain</a>`) && ground.status === 200
-        && ground.body.subarray(0, 4).toString() === 'glTF', 'a published terrain is linked and exported as a preview mesh');
+      check(ground.status === 200 && ground.body.subarray(0, 4).toString() === 'glTF', 'a published terrain is exported as a preview mesh');
       const failed = await getModel(`${samples}/broken`);
       check(failed.status === 500 && failed.body.toString() === 'This output could not be cooked for the 3D view.',
         'a model that fails to cook returns a plain explanation');
+      // a built-in package opens in the editor on a try copy: made again when no editor runs on it, never listed
+      const tryDir = path.join(home, 'try', 'architecture'), tryEdit = '/p/topotopo/architecture/edit?graph=arch';
+      write(path.join(tryDir, 'stray.txt'), 'left from an earlier try');
+      const opened = await reqAt(port, tryEdit);
+      let tried: { url?: string; error?: string } = {};
+      const tryUp = await until(async () => !!(tried = JSON.parse((await reqAt(port, `${tryEdit}&wait=1`)).body.toString())).url || !!tried.error, 45_000) && !!tried.url;
+      const copied = fs.existsSync(path.join(tryDir, 'graphs', 'arch.json')) ? JSON.parse(fs.readFileSync(path.join(tryDir, 'architecture.topo'), 'utf8')) : null;
+      check(tryUp && new URL(tried.url!).searchParams.get('graph') === 'arch' && !fs.existsSync(path.join(tryDir, 'stray.txt'))
+        && copied?.title === 'Architecture' && copied.graph === 'lineup' && copied.name === undefined
+        && copied.uses?.['topotopo/architecture'] && fs.existsSync(path.join(tryDir, 'packages', 'topotopo', 'architecture')),
+        `a built-in asset opens in the editor on its graph, on a fresh copy that publishes nothing and uses the package for the outputs its graphs name (HTTP ${opened.status}; ${tried.url ?? tried.error})`);
+      if (tried.url) {
+        const info: any = await (await fetch(new URL('/api/package', tried.url))).json();
+        const saveAs = info.tried?.saveAs ? new URL(info.tried.saveAs) : null;
+        check(saveAs?.port === String(port) && saveAs.pathname === '/new-package' && saveAs.searchParams.get('try') === 'architecture' && !info.connect,
+          `the editor of a try copy offers Save as and no agent connection (${info.tried?.saveAs})`);
+        fs.writeFileSync(path.join(tryDir, 'kept.txt'), 'made while trying');
+        const arch = path.join(tryDir, 'graphs', 'arch.json'), graph = JSON.parse(fs.readFileSync(arch, 'utf8'));
+        fs.writeFileSync(arch, JSON.stringify({ ...graph, vars: { ...graph.vars, width: 3.5 } }, null, 2));
+        await reqAt(port, tryEdit);
+        check(fs.existsSync(path.join(tryDir, 'kept.txt')), 'a try copy is kept while its editor runs');
+        const listed = JSON.parse((await reqAt(port, '/api/packages')).body.toString()).packages as { lib: string }[];
+        const recentFile = path.join(home, 'recent.json');
+        const recentDirs = fs.existsSync(recentFile) ? (JSON.parse(fs.readFileSync(recentFile, 'utf8')) as { dir: string }[]).map((r) => r.dir) : [];
+        check(!listed.some((x) => x.lib === 'try') && !recentDirs.some((d) => d.includes(`${path.sep}try${path.sep}`)),
+          'a try copy is never listed nor kept in Recent');
+        const form = (await reqAt(port, '/new-package?try=architecture&graph=arch')).body.toString();
+        check(form.includes('<h1>Save Arch as your own</h1>') && form.includes('name="name" required value="Arch"')
+          && form.includes('<input type="hidden" name="try" value="architecture"><input type="hidden" name="graph" value="arch">')
+          && form.includes('href="/l/topotopo/architecture/"'), 'Save as asks where to keep the tried asset, named after it');
+        const savePost = (body: object) => fetch(`http://127.0.0.1:${port}/api/package/new`, {
+          method: 'POST', headers: { 'x-topotopo-open': '1', 'content-type': 'application/json' }, body: JSON.stringify(body),
+        }).then(async (r) => ({ status: r.status, ...await r.json() as { url?: string; error?: string } }));
+        const savedParent = path.join(tmp, 'saved-from-try');
+        fs.mkdirSync(savedParent, { recursive: true });
+        const saved = await savePost({ name: 'My Arch', parent: savedParent, try: 'architecture', graph: 'arch' });
+        const savedDir = path.join(savedParent, 'My Arch');
+        const savedManifest = fs.existsSync(path.join(savedDir, 'my-arch.topo')) ? JSON.parse(fs.readFileSync(path.join(savedDir, 'my-arch.topo'), 'utf8')) : null;
+        const savedArch = fs.existsSync(path.join(savedDir, 'graphs', 'arch.json')) ? JSON.parse(fs.readFileSync(path.join(savedDir, 'graphs', 'arch.json'), 'utf8')) : null;
+        check(saved.status === 200 && /\/edit\?graph=arch$/.test(saved.url ?? '') && savedManifest?.graph === 'arch' && savedManifest.title === 'My Arch'
+          && savedManifest.uses?.['topotopo/architecture'] && !savedManifest.name
+          && savedArch?.vars.width === 3.5 && fs.existsSync(path.join(savedDir, 'graphs', 'lineup.json')) && !fs.existsSync(path.join(savedDir, 'kept.txt')),
+          `Save as makes a package of the try copy's graphs, with the changes and the graph shown as its default (${saved.url ?? saved.error})`);
+        const gone = await savePost({ name: 'Other Arch', parent: savedParent, try: 'nature', graph: 'log' });
+        check(gone.status === 404 && gone.error?.includes('The copy you tried is gone') && !fs.existsSync(path.join(savedParent, 'Other Arch')),
+          'Save as from a try copy that is gone says so and makes nothing');
+      }
       check(JSON.stringify(listing(BUILTIN_LIBRARY.path)) === JSON.stringify(before)
         && JSON.stringify(listing(library.path)) === JSON.stringify(libraryBefore), 'viewing outputs leaves both library trees untouched');
     } finally {
@@ -488,7 +541,17 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
         && workspaceAlias.url === workspace.url && workspaceAlias.dir === workspace.dir && normal.url === '/w/session/kit/' && normal.dir === undefined
         && edit.status === 200 && edit.url === '/p/session/kit/edit' && edit.dir === canonicalDir,
         'workspace and editor opens return routes with canonical folder identity, and a normal package open keeps its page');
-      check(builtin.status === 400 && builtin.error?.includes('read-only') && !builtin.url, 'opening a built-in package for editing reports that it is read-only');
+      check(builtin.status === 200 && builtin.url === `/p/topotopo/${builtinLibrary()[0].id}/edit` && path.basename(path.dirname(builtin.dir ?? '')) === 'try'
+        && path.basename(builtin.dir ?? '') === builtinLibrary()[0].id, `opening a built-in package for editing opens it to try, in its try copy's folder (${builtin.url ?? builtin.error}; ${builtin.dir})`);
+      // Open… on the start screen: a folder with a .topo file opens as a package, one with a .topows file as a workspace
+      const loose = path.join(tmp, 'open-folder', 'Loose Crate'), yard = path.join(tmp, 'open-folder', 'Yard');
+      write(path.join(loose, 'crate.topo'), { title: 'Crate', graph: 'main' });
+      write(path.join(loose, 'graphs', 'main.json'), BOX);
+      write(path.join(yard, 'yard.topows'), { libraries: [] });
+      const looseOpen = await post(port, '/api/open', { kind: 'folder', dir: loose });
+      const yardOpen = await post(port, '/api/open', { kind: 'folder', dir: yard });
+      check(looseOpen.status === 200 && looseOpen.url === '/l/crate/' && yardOpen.status === 200 && yardOpen.url === '/w/yard/',
+        `Open… on a folder with a .topo file opens its package, and on one with a .topows file its workspace (${looseOpen.url ?? looseOpen.error}; ${yardOpen.url ?? yardOpen.error})`);
       const portOfEditor = async () => {
         const r = await reqAt(port, `${edit.url}?wait=1`);
         return JSON.parse(r.body.toString()) as { ok?: boolean; url?: string; dir?: string };
@@ -613,7 +676,7 @@ if (process.argv[2] === 'edit') {
       const version = await page('/l/topotopo/nature/versions/1.0/', f.port);
       check(found?.status === 200 && /<h1>Nature<\/h1>/.test(found.body.toString())
         && /<img class="othumb" src="\/p\/topotopo\/nature\/thumbs\/tree_lowpoly\.png"/.test(found.body.toString())
-        && /Use in a new package/.test(found.body.toString()) && !/Open in editor|data-post="[^"]*bake"/.test(found.body.toString()),
+        && /Try in the editor/.test(found.body.toString()) && !/Open in editor|Use in a new package|data-post="[^"]*bake"/.test(found.body.toString()),
         `the search link for tree_lowpoly opens a read-only built-in package page with previews (${found?.url})`);
       check(version.url === found?.url && !version.body.includes('none of the packages of the library'),
         `a published version folder leads to its built-in package page (${version.url}${version.body.includes('none of the packages of the library') ? ': none of the packages of the library' : ''})`);
@@ -1223,8 +1286,8 @@ if (process.argv[2] === 'edit') {
       && pg.indexOf('id="v-1.1"') < pg.indexOf('id="v-1.0"') && /id="v-1\.0"[\s\S]*?<ul class="vouts"><li><code>studio\/trees\/pine<\/code>/.test(pg),
       'its versions, newest first, with their dates and notes (escaped); each opens to the outputs it published');
     check(/<h2>Used by <span class="count">1<\/span><\/h2><table class="vars uses"><tbody><tr><th><a href="\/l\/game\/levels\/forest\/">Forest<\/a><\/th><td>1\.0<\/td>/.test(pg), 'a package\'s page lists the packages that use it, linked to their folder pages');
-    check(/<code>studio\/trees\/pine<\/code><br><code>studio\/trees<\/code> <span class="dim">\(the default\)<\/span><\/th><td><a href="\/p\/game\/trees\/output\/pine">Pine<\/a><span class="tags"><span class="kind"[^>]*>mesh<\/span><span class="tag">conifer<\/span><span class="tag">low-poly<\/span><\/span><\/td><td class="dim">node &quot;tree&quot; of graph &quot;main&quot; · params height · input ground<\/td>/.test(pg),
-      'the outputs it publishes, by the node type a graph names them with: their kinds, tags, params and inputs, the default output');
+    check(/<code>studio\/trees\/pine<\/code><br><code>studio\/trees<\/code> <span class="dim">\(the default\)<\/span><\/th><td><a href="\/p\/game\/trees\/edit\?graph=main" target="_blank" rel="noopener">Pine<\/a><span class="tags"><span class="kind"[^>]*>mesh<\/span><span class="tag">conifer<\/span><span class="tag">low-poly<\/span><\/span><\/td><td class="dim">Sliders: height · Input: ground<\/td>/.test(pg),
+      'the assets it publishes, by the node type a graph names them with: their kinds, tags, sliders and inputs, the default asset, each opening its graph in the editor');
     const user = (await page('/p/game/forest')).body.toString();
     check(/<h2>Packages it uses <span class="count">1<\/span><\/h2>/.test(user) && /<th><a href="\/l\/game\/nature\/trees\/">studio\/trees<\/a><\/th><td>1\.0<\/td><td class="unotes"><span class="urow"><span class="newer">1\.1 is out<\/span><span class="udate">2026-10-20<\/span><span class="unote" title="first trees">first trees<\/span><\/span><\/td>/.test(user) && /publishes no versions/.test(user),
       'a package\'s page lists the packages it uses: the version in use, a newer version, its date and its note on one line (whole on hover)');
@@ -1233,7 +1296,7 @@ if (process.argv[2] === 'edit') {
     check(cardOf('game/trees').includes('<span class="pkg" title="package studio/trees, newest version 1.1">studio/trees 1.1</span>') && cardOf('game/forest') && !cardOf('game/forest').includes('class="pkg"'),
       'the search\'s cards mark a package with its full name and newest version');
     check(/<span class="out" hidden data-hay="studio\/trees\/pine studio\/trees pine mesh conifer low-poly"><code>studio\/trees\/pine<\/code><span class="kind"[^>]*>mesh<\/span><span class="tag">conifer<\/span>/.test(cardOf('game/trees')) && !cardOf('game/forest').includes('class="out"')
-      && /placeholder="Search \d+ packages and \d+ outputs"/.test(grid), 'the search finds a package\'s outputs by name, kind and tag: each card carries them, shown when the search finds them');
+      && /placeholder="Search \d+ packages and \d+ assets"/.test(grid), 'the search finds a package\'s outputs by name, kind and tag: each card carries them, shown when the search finds them');
     check(/data-hay="[^"]*studio\/trees/.test(cardOf('game/forest')) && /<span class="upd" title="studio\/trees 1\.0 is in use; 1\.1 is out">update: studio\/trees 1\.1<\/span>/.test(cardOf('game/forest')),
       'a package\'s card: the search finds it by the packages it uses, and it says that an update exists');
     // TopoTopo's built-in library: a library like the others, last; its packages have folder pages
@@ -1296,10 +1359,23 @@ if (process.argv[2] === 'edit') {
   section('templates');
   {
     check(esc(`<a href="x">'&`) === '&lt;a href=&quot;x&quot;&gt;&#39;&amp;', 'esc');
-    const u = { home: '/', package: () => '/p', thumb: () => '/t', glb: () => '/g', embed: () => '/e', file: () => '/f', edit: () => null, folder: () => '/w/', raw: () => '/r', model: () => '/m', asset: (n: string) => n, app: (n: string) => n, three: '/3/' };
+    const u = { home: '/', package: () => '/p', thumb: () => '/t', glb: () => '/g', embed: () => '/e', file: () => '/f', edit: () => '/edit', folder: () => '/w/', raw: () => '/r', model: () => '/m', asset: (n: string) => n, app: (n: string) => n, three: '/3/' };
     const html = frontPage({ workspaces: [], libraries: [], packages: [], problems: ['<script>'] }, u);
     check(html.includes('&lt;script&gt;') && html.includes('library add') && html.includes('workspace init'), 'problems are escaped; an empty web app says how to add a workspace and a library');
     check(html.indexOf('<details class="problems">') > html.indexOf('id="libraries"') && html.indexOf('id="libraries"') > html.indexOf('id="workspaces"'), 'the front page: the workspaces and libraries first, problems after them');
+    const card = { lib: 'game', id: 'shed', title: 'Shed', collection: '', description: '', tags: [], status: 'baked' } as any;
+    const start = frontPage({
+      workspaces: [], libraries: [], problems: [], packages: [card, { ...card, lib: BUILTIN_LIBRARY.name, id: 'architecture', title: 'Architecture' }],
+      builtinAssets: [{ title: 'Architecture', assets: [{ label: 'Arch', open: '/p/topotopo/architecture/edit?graph=arch', thumb: '/a.png' }] }],
+    }, u);
+    const at = (s: string) => start.indexOf(s);
+    check(at('id="recent"') < at('id="files"') && at('id="files"') < at('id="builtin-assets"') && at('id="builtin-assets"') < at('<details class="roots places" id="places">')
+      && at('<details class="roots places" id="places">') < at('id="workspaces"') && /<a class="btn primary" href="\/new-package">New<\/a>/.test(start),
+      'the start screen: Recent, Your files, the built-in assets, then workspaces and libraries folded away, with New in the header');
+    const files = start.slice(at('id="files"'), at('id="builtin-assets"'));
+    check(files.includes('data-key="game/shed"') && !files.includes('architecture'), 'Your files lists the person\'s own packages and not the built-in ones');
+    check(/<a class="asset" href="\/p\/topotopo\/architecture\/edit\?graph=arch" target="_blank" rel="noopener">[\s\S]*?<img src="\/a\.png"[\s\S]*?<span class="asset-title">Arch<\/span>/.test(start),
+      'a built-in asset is a tile that opens its graph in the editor');
   }
 
   // ------------------------------------------------------------------------------------------- folder pages

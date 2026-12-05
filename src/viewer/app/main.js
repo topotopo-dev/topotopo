@@ -243,6 +243,13 @@ ctx.graph = {
     loadGeo(); ctx.emit('graphs');
   },
 };
+// ?graph=<name>: read once, then left out of the address so a reload shows the graph last shown
+let askedGraph = new URLSearchParams(location.search).get('graph');
+if (askedGraph !== null) {
+  const u = new URL(location.href);
+  u.searchParams.delete('graph');
+  history.replaceState(history.state, '', u.href);
+}
 const refreshGraphs = ctx.coalesce(async () => {
   const issued = performance.now(), state = ctx.packageEdits;
   const list = await api.graphs();
@@ -254,7 +261,15 @@ const refreshGraphs = ctx.coalesce(async () => {
   const sel = $('graph');
   // the options are rebuilt only when the graphs change, so an open list stays open
   if (names.join('\n') !== [...sel.options].map((o) => o.value).join('\n')) sel.replaceChildren(...names.map((n) => new Option(n, n)));
-  if (!names.includes(G.name)) { G.name = local.get('graph', null); if (!names.includes(G.name)) G.name = defaultGraph(ctx.package, names); G.node = null; }
+  if (!names.includes(G.name)) {
+    // the graph the address asks for (an asset clicked in the web app) comes first, once; then the one last shown
+    const asked = askedGraph;
+    askedGraph = null;
+    G.name = asked && names.includes(asked) ? asked : local.get('graph', null);
+    if (!names.includes(G.name)) G.name = defaultGraph(ctx.package, names);
+    if (asked && G.name === asked) local.set('graph', asked);
+    G.node = null;
+  }
   sel.value = G.name ?? '';
   const g = G.current();
   if (G.node && !g?.nodes.some((n) => n.name === G.node)) G.node = null;
@@ -292,8 +307,21 @@ function renderPackageNotice() {
   if (note.textContent !== text) note.textContent = note.title = text;
   note.hidden = !text;
 }
+/** A built-in package's try copy: a bar says nothing is kept, and Save as makes it a package of the person's own. */
+function renderTryBar(info) {
+  const bar = $('try-bar');
+  bar.hidden = !info.tried;
+  if (!info.tried) return;
+  $('try-text').textContent = `Trying TopoTopo's ${info.package?.title ?? 'built-in asset'}. Changes are not kept.`;
+  $('try-save').onclick = () => {
+    const u = new URL(info.tried.saveAs);
+    if (ctx.graph.name) u.searchParams.set('graph', ctx.graph.name);
+    location.assign(u.href);
+  };
+}
 function showPackage(info) {
   ctx.package = info;
+  renderTryBar(info);
   connectButton.hidden = !info.connect;
   if (!info.connect && connectDialog.open) connectDialog.close();
   const signature = JSON.stringify(info.connect);

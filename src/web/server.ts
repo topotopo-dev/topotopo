@@ -26,11 +26,12 @@ import { MIME, appDir, threeDir } from '../viewer/server.ts';
 import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
 import { addLibrary, addWorkspace, BUILTIN_LIBRARY, loadConfig } from '../config.ts';
 import { initWorkspace, readWorkspace, engineFile } from '../workspace.ts';
-import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath } from '../package.ts';
+import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath, writeManifest } from '../package.ts';
 import type { WorkspaceManifest } from '../workspace.ts';
 import { folderKey, forgetScans, forgetScansOf, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
-import { graphFiles, readGraphFile } from '../session.ts';
+import { MANIFEST_EXT, graphFiles, readGraphFile } from '../session.ts';
+import { packagesNamedIn } from '../graph/packages.ts';
 import type { BakeState, LibraryScan, Package, PlaceRef } from './library.ts';
 import type { LibraryRef, WebConfig } from '../config.ts';
 import { builtinLibrary, compareVersions, copyRecord, isDefaultOutput, publishedVersions, startsBigVersion, workingHash } from '../packages/registry.ts';
@@ -60,6 +61,9 @@ const cli = path.resolve(here, '..', import.meta.url.endsWith('.ts') ? 'cli.ts' 
 const RESCAN_MS = 5 * 60_000;
 const EDITOR_START_MS = 60_000;
 const DEFAULT_OUTPUT = '@default';
+/** The name a built-in package's try copy is read under (it is listed nowhere), and where the copies live. */
+const TRY_LIBRARY = 'try';
+const tryRoot = () => path.join(topotopoHome(), 'try');
 const MISSING_OUTPUT = 'This package has no published output at this address.';
 const OUTPUT_ERRORS = {
   unsupported: { status: 415, text: 'This kind of output cannot be shown in 3D.' },
@@ -623,10 +627,57 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const p = packageAt(path.dirname(parent));
     if (p && builtinAt.get(p.dir)?.versions.some((v) => v.version === path.basename(dir))) return p;
   };
-  const editPageOf = (p: Package) => {
-    const edit = urls.edit(p.lib, p.id);
-    if (!edit) throw new HttpError(400, 'TopoTopo\'s built-in packages are read-only here. TopoTopo\'s repository publishes them.');
-    return edit;
+  const editPageOf = (p: Package) => urls.edit(p.lib, p.id);
+  /**
+   * A built-in package opens in the editor as a try copy (<TOPOTOPO_HOME>/try/<id>/): its newest version's graphs under
+   * a plain manifest that publishes nothing. The copy is made again whenever no editor runs on it, so nothing tried is
+   * kept until Save as makes a package of it. It is never listed, scanned with the libraries, baked or put in Recent.
+   */
+  const tryMaking = new Map<string, Promise<Package>>();
+  const tryCopy = (p: Package): Promise<Package> => {
+    const dir = path.join(tryRoot(), p.id);
+    const making = tryMaking.get(dir);
+    if (making) return making;
+    const task = (async () => {
+      const running = editors.get(dir);
+      if (!(running && editorAlive(running.child)) || !manifestAt(dir)) {
+        const newest = builtinAt.get(p.dir)?.versions.at(-1);
+        if (!newest) throw new HttpError(404, `${p.manifest.title} has no published version to try`);
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.mkdirSync(dir, { recursive: true });
+        fs.cpSync(path.join(p.dir, 'versions', newest.version, 'graphs'), path.join(dir, 'graphs'), { recursive: true });
+        const raw = { title: p.manifest.title, graph: p.manifest.graph, created: new Date().toISOString().slice(0, 10) };
+        fs.writeFileSync(path.join(dir, `${p.id}${MANIFEST_EXT}`), JSON.stringify(raw, null, 2) + '\n');
+        // its graphs name the package's own outputs (a house built of wall segments): the copy uses the package for them
+        await usePackages(dir, packagesNamedInGraphs(dir));
+      }
+      const scan = scanSingle(TRY_LIBRARY, dir);
+      if (!scan.packages[0]) throw new HttpError(500, `Could not make a copy of ${p.manifest.title} to try: ${scan.problems.join('; ')}`);
+      return scan.packages[0];
+    })().finally(() => tryMaking.delete(dir));
+    tryMaking.set(dir, task);
+    return task;
+  };
+  /** The packages a folder's graphs name by full name (TopoTopo's own outputs, say). */
+  const packagesNamedInGraphs = (dir: string) => [...new Set([...graphFiles(dir).values()].flatMap((file) => {
+    const r = readGraphFile(file);
+    return 'graph' in r ? packagesNamedIn(r.graph) : [];
+  }))].sort();
+  /**
+   * Add packages to a package's uses as `topotopo use` does (their newest versions, copied in). One that cannot be added
+   * is left out: the graphs that name it say why, and how to add it, in the editor.
+   */
+  const usePackages = (dir: string, names: string[]) => new Promise<void>((resolve) => {
+    if (!names.length) { resolve(); return; }
+    const child = spawn(process.execPath, [cli, 'use', ...names, dir], { stdio: 'ignore', windowsHide: true });
+    child.on('error', () => resolve());
+    child.on('close', () => resolve());
+  });
+  /** The try copy that Save as reads: the built-in package's id, when its copy is there. */
+  const triedCopy = (id: unknown) => {
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/.test(id)) return null;
+    const dir = path.join(tryRoot(), id);
+    return manifestAt(dir) && isDir(path.join(dir, 'graphs')) ? dir : null;
   };
 
   /** The page of a package or workspace, or a working package's editor, listed first when it is not. */
@@ -804,7 +855,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     return urls.folder('w', name, '');
   };
 
-  const makePackage = (ask: { folder?: unknown; name?: unknown; parent?: unknown } | null) => {
+  const makePackage = async (ask: { folder?: unknown; name?: unknown; parent?: unknown; try?: unknown; graph?: unknown } | null) => {
     if (typeof ask?.folder === 'string') {
       const pending = openPages.get(ask.folder);
       if (!pending || !('dir' in pending) || !isDir(pending.dir)) throw new HttpError(404, 'Open the folder again to make it a package.');
@@ -813,6 +864,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       initPackage(dir, { empty: true });
       return openPage('package', dir, true);
     }
+    // Save as from a built-in package's try copy: its graphs go into the new package, the one shown is its default
+    const tried = ask?.try === undefined || ask.try === '' ? null : triedCopy(ask.try);
+    if (ask?.try !== undefined && ask.try !== '' && !tried) throw new HttpError(404, 'The copy you tried is gone. Open the asset again, then choose Save as.');
     const name = typeof ask?.name === 'string' ? ask.name.trim() : '';
     const id = slugify(name);
     if (!id || /[<>:"/\\|?*\x00-\x1f]|\.$/.test(name)) throw new HttpError(400, 'Enter a folder name with letters or digits and no slashes or other reserved characters.');
@@ -841,9 +895,20 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (e?.code === 'EEXIST') throw new HttpError(409, 'That name is already taken in this parent folder. Choose another name.');
       throw e;
     }
-    try { initPackage(dir, { empty: true }); }
-    catch (e) {
-      try { fs.rmdirSync(dir); } catch { /* keep anything that was written */ }
+    let shown: string | null = null;
+    try {
+      if (tried) {
+        fs.cpSync(path.join(tried, 'graphs'), path.join(dir, 'graphs'), { recursive: true });
+        const graphs = graphFiles(dir);
+        shown = typeof ask?.graph === 'string' && graphs.has(ask.graph) ? ask.graph : readManifest(tried).graph;
+        if (!graphs.has(shown)) shown = null;
+      }
+      initPackage(dir, { empty: true });
+      if (shown) { const m = readManifest(dir); if (m.graph !== shown) { m.graph = shown; writeManifest(dir, m); } }
+      // the packages its graphs name (the built-in package's own outputs, as the try copy used them)
+      if (tried) await usePackages(dir, packagesNamedInGraphs(dir));
+    } catch (e) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* keep anything that was written */ }
       throw e;
     }
     if (lib) {
@@ -853,7 +918,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     refreshPlaces();
     const url = lib ? editPageOf(find(lib.name, id)) : openPage('package', dir, true);
     rememberRecent('package', dir, true);
-    return url;
+    return shown ? `${url}${url.includes('?') ? '&' : '?'}graph=${encodeURIComponent(shown)}` : url;
   };
 
   // ---------------------------------------------------------------- editors
@@ -869,10 +934,13 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const text = (error instanceof Error ? error.message : String(error)).trim().replace(/\s*[\r\n]+\s*/g, ' ');
     return /[.!?]$/.test(text) ? text : `${text}.`;
   };
-  const editorFor = (p: Package) => {
+  /** An editor on a package's folder; `tried`: the built-in package whose try copy it is (the editor offers Save as). */
+  const editorFor = (p: Package, tried?: Package) => {
+    const reopen = tried ? urls.edit(tried.lib, tried.id) : urls.edit(p.lib, p.id);
     const child = spawn(process.execPath, [cli, 'edit', p.dir, '--json'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       detached: o.session && sessionChildDetached,
-      env: { ...process.env, TOPOTOPO_WEB_URL: base, TOPOTOPO_EDITOR_REOPEN: new URL(urls.edit(p.lib, p.id)!, base).href,
+      env: { ...process.env, TOPOTOPO_WEB_URL: base, TOPOTOPO_EDITOR_REOPEN: new URL(reopen!, base).href,
+        TOPOTOPO_EDITOR_TRY: tried ? tried.id : undefined,
         TOPOTOPO_EDITOR_SESSION: o.session ? '1' : undefined } });
     const editor = { child, package: p.manifest.title, url: null as string | null, memory: null as number | null };
     editors.set(p.dir, editor);
@@ -986,8 +1054,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     glb: (lib, id, v) => `/p/${enc(lib)}/${enc(id)}/preview.glb${v ? `?v=${enc(String(v))}` : ''}`,
     embed: (lib, id) => `/embed/${enc(lib)}/${enc(id)}`,
     file: (lib, id, rel) => `/p/${enc(lib)}/${enc(id)}/files/${relPath(rel)}`,
-    // TopoTopo's own packages are edited in TopoTopo's repository, not from here
-    edit: (lib, id) => (lib === BUILTIN_LIBRARY.name ? null : `/p/${enc(lib)}/${enc(id)}/edit`),
+    // TopoTopo's own packages open in the editor as a try copy (tryCopy)
+    edit: (lib, id) => `/p/${enc(lib)}/${enc(id)}/edit`,
     folder: (kind, name, rel) => `/${kind}/${enc(name)}/${rel ? `${relPath(rel)}/` : ''}`,
     raw: (kind, name, rel) => `/${kind}/${enc(name)}/${relPath(rel)}`,
     model: (kind, name, rel) => `/model/${kind}/${enc(name)}/${relPath(rel)}`,
@@ -997,6 +1065,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   };
   /** A package's folder page. */
   const pageOf = (p: Package) => { const r = rootOf(p); return urls.folder(r.kind, r.name, p.rel); };
+  /** A package's editor, opened on one of its graphs. */
+  const editOn = (p: Package, graph: string) => `${urls.edit(p.lib, p.id)}?graph=${enc(graph)}`;
   const outputUrl = (p: Package, output = DEFAULT_OUTPUT) =>
     `${urls.package(p.lib, p.id)}/output/${output === DEFAULT_OUTPUT ? output : enc(output)}`;
   const publishedOutput = (v: VersionInfo, output: string) =>
@@ -1076,10 +1146,11 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const isDefault = (x: { graph: string; node: string }) => isDefaultOutput(v, x);
     const row = (type: string, x: VersionInfo['default'], dflt: boolean, output?: string): OutputRow => {
       const thumb = p && output ? outputThumb(p, output) : undefined;
-      const view = p && is3DOutput(x.kind) ? outputUrl(p, output) : undefined;
+      // an asset opens in the editor on its graph (a built-in one in its try copy)
+      const open = p ? editOn(p, x.graph) : undefined;
       return {
         type, ...(dflt ? { alias: name } : {}), label: x.label ?? '', ...(x.kind ? { kind: x.kind } : {}), tags: x.tags ?? [],
-        graph: x.graph, node: x.node, params: Object.keys(x.sliders), inputs: x.inputs.map((i) => i.label || `input ${i.index}`), ...(thumb ? { thumb } : {}), ...(view ? { view } : {}),
+        graph: x.graph, node: x.node, params: Object.keys(x.sliders), inputs: x.inputs.map((i) => i.label || `input ${i.index}`), ...(thumb ? { thumb } : {}), ...(open ? { open } : {}),
       };
     };
     const rows = Object.entries(v.outputs).map(([k, x]) => row(`${name}/${k}`, x, isDefault(x), k));
@@ -1118,7 +1189,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       attachments: builtin ? [] : listFiles(path.join(p.dir, 'attachments')).map((f) => ({ ...f, url: at('attachments', f.path), ...model('attachments', f.path) })),
       exports: builtin ? [] : listFiles(path.join(p.dir, 'exports')).filter((f) => !/\.json$/i.test(f.path) || !/(^|\/)(source|landscape)\.json$|\.(source|meshes)\.json$/i.test(f.path)).map((f) => ({ ...f, url: at('exports', f.path), ...model('exports', f.path), ...(stale.get(f.path) ? { stale: stale.get(f.path) as 'graph' | 'engine' } : {}) })),
       glb: !builtin && fs.existsSync(path.join(webDir(p.dir), 'preview.glb')), thumb: !!previewOf(p), bake: s,
-      ...(latest && is3DOutput(latest.default.kind) ? { defaultOutputView: outputUrl(p) } : {}),
+      ...(latest ? { defaultOutputOpen: editOn(p, latest.default.graph) } : {}),
       share: { link: abs(urls.package(p.lib, p.id)), thumb: abs(urls.thumb(p.lib, p.id)), embed: abs(urls.embed(p.lib, p.id)) },
       package: m.name ? {
         name: m.name,
@@ -1531,6 +1602,12 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           libraries: await Promise.all(roots.filter((r) => r.kind === 'l').map(rootCard)),
           packages: all,
           recent: recentData(),
+          builtinAssets: all.filter((c) => c.lib === BUILTIN_LIBRARY.name).flatMap((c) => {
+            const p = packages.get(`${c.lib}/${c.id}`), v = p && builtinAt.get(p.dir)?.versions.at(-1);
+            if (!p?.manifest.name || !v) return [];
+            const assets = outputsOf(p.manifest.name, v, p).filter((x) => x.open).map((x) => ({ label: x.label || x.type.split('/').at(-1)!, open: x.open!, ...(x.thumb ? { thumb: x.thumb } : {}) }));
+            return assets.length ? [{ title: p.manifest.title, assets }] : [];
+          }),
           problems: libraryScans().filter((s) => s.name !== BUILTIN_LIBRARY.name && !fs.existsSync(s.root)).map((s) => `library "${s.name}": no folder ${s.root}`),
         }, urls));
       }
@@ -1543,8 +1620,17 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const use = p && parts.length ? {
           title: p.manifest.title, thumb: urls.thumb(p.lib, p.id), first: parts[0].label || parts[0].type.split('/').at(-1)!, count: parts.length,
         } : undefined;
-        return html(newPackagePage(urls, { parent: workspace?.dir ?? defaultPackageFolder, use,
-          back: workspace && urls.folder('w', workspace.name, '') }));
+        // Save as from a try copy: its built-in package, the graph shown and that graph's asset name
+        const tryId = u.searchParams.get('try'), tried = triedCopy(tryId);
+        const from = tried ? packages.get(`${BUILTIN_LIBRARY.name}/${tryId}`) : undefined;
+        const fromVersion = from?.manifest.name ? publishedVersions(from.dir, from.manifest.name).at(-1) : undefined;
+        const graph = tried ? u.searchParams.get('graph') || readManifest(tried).graph : '';
+        const asset = fromVersion ? outputsOf(fromVersion.package, fromVersion).find((x) => x.graph === graph)?.label : undefined;
+        const saveAs = tried && from ? {
+          try: tryId!, graph, title: from.manifest.title, name: asset || from.manifest.title, thumb: urls.thumb(from.lib, from.id),
+        } : undefined;
+        return html(newPackagePage(urls, { parent: workspace?.dir ?? defaultPackageFolder, use, saveAs,
+          back: workspace ? urls.folder('w', workspace.name, '') : from ? pageOf(from) : undefined }));
       }
       if (u.pathname === '/connect') {
         if (write) throw new HttpError(405, 'GET');
@@ -1676,7 +1762,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         // app's, every page says so (changedSince)
         let ask: any;
         try { ask = JSON.parse(text); } catch { throw new HttpError(400, 'A JSON request is required.'); }
-        if (packageAction) return json(200, { url: makePackage(ask) });
+        if (packageAction) return json(200, { url: await makePackage(ask) });
         if (workspaceAction) return json(200, { url: makeWorkspace(ask) });
         if (libraryAction) return json(200, { url: addLibraryFolder(ask) });
         if ((typeof ask?.version === 'string' && ask.version !== TOPOTOPO_VERSION) || (typeof ask?.engine === 'string' && ask.engine !== engine)) changedSince = true;
@@ -1687,13 +1773,18 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           if (!isDir(dir)) throw new HttpError(404, `${dir} does not exist`);
           const p = packageAt(dir);
           if (p) rememberRecent('package', p.dir);
+          if (!p && manifestAt(dir)) return json(200, { url: openPage('package', dir) });
+          if (!p && workspaceAt(dir)) return json(200, { url: openPage('workspace', dir) });
           return json(200, { url: p ? pageOf(p) : rememberOpenPage({ dir }) });
         }
         const edit = ask.kind === 'package' && ask.edit === true;
         const identify = o.session && (edit || ask.kind === 'workspace');
         const folder = o.session ? realFolder(dir) : dir;
         const url = openPage(ask.kind, folder, edit);
-        return json(200, { url, ...(identify ? { dir: folder } : {}) });
+        // a built-in package is edited on its try copy: the folder its editor reports
+        const opened = edit ? packageAt(folder) : undefined;
+        const editorDir = opened && isBuiltin(opened) ? realFolder(path.join(tryRoot(), opened.id)) : folder;
+        return json(200, { url, ...(identify ? { dir: editorDir } : {}) });
       }
       if (u.pathname === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -1779,11 +1870,16 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const rest = seg.slice(3);
         if (rest[0] === 'edit') {
           const wait = u.searchParams.get('wait') === '1';
-          let p: Package, edit: string;
+          // ?graph=<name>: the graph the editor shows first (an asset clicked on a page)
+          const graph = u.searchParams.get('graph');
+          const onGraph = (url: string) => (graph ? `${url}${url.includes('?') ? '&' : '?'}graph=${encodeURIComponent(graph)}` : url);
+          let p: Package, edit: string, tried: Package | undefined;
           try {
             p = find(decodeURIComponent(seg[1]), decodeURIComponent(seg[2]));
             edit = editPageOf(p);
             if (stopRequested) throw new HttpError(503, 'TopoTopo is stopping.');
+            // a built-in package: its try copy, made again unless an editor runs on it (the wait only reads it)
+            if (isBuiltin(p)) { tried = p; p = wait ? scanSingle(TRY_LIBRARY, path.join(tryRoot(), p.id)).packages[0] ?? p : await tryCopy(p); }
           } catch (e) {
             const code = e instanceof HttpError ? e.status : 500;
             const error = editorReason(e);
@@ -1793,24 +1889,25 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
           if (wait) {
             const error = editorErrors.get(p.dir);
             if (error !== undefined) { editorErrors.delete(p.dir); return json(500, { ok: false, error }); }
-            if (editor?.url && editorAlive(editor.child)) return json(200, { ok: true, url: editor.url, ...(o.session ? { dir: fs.realpathSync.native(p.dir) } : {}) });
+            if (editor?.url && editorAlive(editor.child)) return json(200, { ok: true, url: onGraph(editor.url), ...(o.session ? { dir: fs.realpathSync.native(p.dir) } : {}) });
             if (editor && !editor.url) return json(200, { ok: true, starting: true });
             return json(404, { ok: false, error: 'The editor is no longer starting.' });
           }
-          const back = pageOf(p);
+          const back = pageOf(tried ?? p);
+          const remember = () => { if (!tried) rememberRecent('package', p.dir, true); };
           if (editor?.url && editorAlive(editor.child)) {
-            rememberRecent('package', p.dir, true);
-            return redirect(302, editor.url);
+            remember();
+            return redirect(302, onGraph(editor.url));
           }
           if (!editor || !editorAlive(editor.child) || editorErrors.has(p.dir)) {
             editorErrors.delete(p.dir);
-            try { editorFor(p); } catch (e) {
+            try { editorFor(p, tried); } catch (e) {
               const reason = editorReason(e);
               editorErrors.set(p.dir, reason);
               return html(editorPage(p.manifest.title, edit, back, urls, reason), false, 500);
             }
           }
-          rememberRecent('package', p.dir, true);
+          remember();
           return html(editorPage(p.manifest.title, edit, back, urls));
         }
         const p = find(decodeURIComponent(seg[1]), decodeURIComponent(seg[2]));

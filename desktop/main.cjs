@@ -299,7 +299,8 @@ function runDesktop() {
       loads.set(win, { url, task });
       return task;
     }
-    async function showEditor(route, expectedDir) {
+    // graph: the graph the editor shows first (an asset clicked in the web app), also in an editor window already open
+    async function showEditor(route, expectedDir, graph = null) {
       active();
       let task = pending.get(route);
       if (!task) {
@@ -317,7 +318,9 @@ function runDesktop() {
       }
       editors.set(editor.url.origin, { entry, win, dir, route });
       const current = localUrl(win.webContents.getURL());
-      if (current?.origin !== editor.url.origin) await load(entry, editor.url.href);
+      const target = new URL(editor.url.href);
+      if (graph) target.searchParams.set('graph', graph);
+      if (current?.origin !== editor.url.origin || graph) await load(entry, target.href);
     }
     async function routeLink(value) {
       active();
@@ -325,7 +328,7 @@ function runDesktop() {
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
       const route = editRoute(url, engine.base);
       if (route) {
-        try { await showEditor(route); } catch (err) {
+        try { await showEditor(route, undefined, url.searchParams.get('graph')); } catch (err) {
           report(err, 'TopoTopo could not open the package editor. Try opening the package again.');
         }
         return;
