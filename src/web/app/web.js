@@ -622,6 +622,7 @@ const words = JSON.parse(running.dataset.words);
 const runningParts = ['running-state', 'running-editors', 'running-memory'].map((id) => document.getElementById(id));
 const runningPreviews = document.getElementById('running-previews'), pauseButton = document.getElementById('running-pause');
 let previewsPaused = false;
+const pauseTitle = pauseButton.title;
 // the previews' progress, and beside it Pause previews (Resume previews): stopping the pictures never stops TopoTopo
 function showPreviewBar(text, paused = previewsPaused) {
   if (runningPreviews.textContent !== text) runningPreviews.textContent = text;
@@ -629,6 +630,7 @@ function showPreviewBar(text, paused = previewsPaused) {
   previewsPaused = !!paused;
   pauseButton.hidden = !text;
   pauseButton.textContent = previewsPaused ? 'Resume previews' : 'Pause previews';
+  pauseButton.title = previewsPaused ? 'Starts making pictures again.' : pauseTitle;
 }
 pauseButton.addEventListener('click', async () => {
   pauseButton.disabled = true;
