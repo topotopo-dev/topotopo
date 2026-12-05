@@ -232,3 +232,14 @@ button.danger.primary { border-color: var(--err); }
 .image-error { position: absolute; left: 10px; bottom: 10px; padding: 8px; background: var(--bg); color: var(--err); }
 .image-mode > #gl, .image-mode > #views, .image-mode > #boxsel { visibility: hidden; pointer-events: none; }
 @media (max-width: 1100px) { #top .readout { display: none; } #top { gap: 4px; } #top .tb select { max-width: 120px; } }
+
+/* Assets from other files (a .topo used by path) */
+.pkg-files { display: flex; flex-direction: column; gap: 6px; margin: 6px 4px; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
+.pkg-files-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pkg-file { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; }
+.pkg-file-asset { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pkg-file-asset > span:first-child { min-width: 72px; }
+.pkg-file-pick { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.pkg-file-near { display: flex; flex-wrap: wrap; gap: 4px; }
+.pkg-file-path { display: flex; gap: 6px; }
+.pkg-file-path input { flex: 1; min-width: 0; }

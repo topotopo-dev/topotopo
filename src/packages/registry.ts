@@ -57,10 +57,10 @@ import { readMaterials } from '../core/materials.ts';
 import { lfsPointerNote } from '../io/png-decode.ts';
 import type { Geometry } from '../core/geometry.ts';
 import { imageRef, referenceableImages } from '../core/image.ts';
-import { graphFiles, registerAssets } from '../session.ts';
+import { MANIFEST_EXT, graphFiles, registerAssets } from '../session.ts';
 import type { Session, SessionPackages } from '../session.ts';
 import { BUILTIN_LIBRARY, loadConfig } from '../config.ts';
-import { BUILTIN_TEXT, VERSION_RE, WORKSPACE_PACKAGES, copiesFor, isPackageName, locate, parseUses, librariesFor, libraryEntry, manifestAt, manifestFile, oldManifestAbove, placeText, workspaceFilePath, program, packageDirOf, packageId, readManifest, readUses, renameInto, withStoreLock, within, workspaceFlag, writeAtomic, writeManifest, writeUses } from '../package.ts';
+import { BUILTIN_TEXT, FILE_OWNER, VERSION_RE, WORKSPACE_PACKAGES, copiesFor, filesAt, isPackageName, locate, parseUses, librariesFor, libraryEntry, manifestAt, manifestFile, oldManifestAbove, placeText, workspaceFilePath, program, packageDirOf, packageId, readManifest, readUses, renameInto, withStoreLock, within, workspaceFlag, writeAtomic, writeManifest, writeUses } from '../package.ts';
 import { folderKey, forgetScans, scanLibraryFolder } from '../scan.ts';
 import type { Scan } from '../scan.ts';
 import { readWorkspace, scanWorkspace } from '../workspace.ts';
@@ -427,7 +427,7 @@ function missingUses(graphs: Iterable<GraphSpec>, uses: Record<string, string>, 
       const node = prefix + name;
       if (typeof spec.type === 'string' && spec.type.includes('/')) {
         const n = parsePackageName(spec.type);
-        if (typeof n !== 'string' && n.package !== own && uses[n.package] === undefined) {
+        if (typeof n !== 'string' && n.package !== own && uses[n.package] === undefined && !n.package.startsWith(`${FILE_OWNER}/`)) {
           if (!missing.has(n.package)) missing.set(n.package, new Set());
           missing.get(n.package)!.add(node);
         }
@@ -766,6 +766,40 @@ interface Context {
   unavailable?: Map<string, string>;
   /** The package's own working graphs, which can add a package to this store. */
   ownWorking?: boolean;
+  /** the other .topo files it uses by path (PackageManifest.files), as absolute folders by alias: "file/<alias>/…" */
+  files?: Record<string, string>;
+}
+
+/**
+ * The assets of a file used by path, as node types: its named outputs, and its default output unless a named one
+ * cooks the same node (a file whose one asset is both).
+ */
+function fileAssets(r: Loaded): NodeDef[] {
+  const named = [...r.named.values()];
+  const same = (a: NodeDef, b: NodeDef) => a.package?.graph === b.package?.graph && a.package?.node === b.package?.node;
+  return [...(r.default && !named.some((d) => same(d, r.default!)) ? [r.default] : []), ...named];
+}
+
+/**
+ * A loop among the files used by path, starting from the file in `dir` (and back to the package `root` itself):
+ * "houses → roofs → houses", or null. Read from the manifests' "files", each relative to its own folder.
+ */
+function fileLoop(dir: string, root: string | null): string | null {
+  const name = (d: string) => path.basename(d);
+  const walk = (d: string, trail: string[], seen: Set<string>): string | null => {
+    let files: Record<string, string> = {};
+    try { files = filesAt(d, readManifest(d)); } catch { return null; }
+    for (const next of Object.values(files)) {
+      const k = folderKey(next);
+      if (trail.some((t) => folderKey(t) === k) || (root && folderKey(root) === k)) return [...trail, next].map(name).join(' → ');
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const found = walk(next, [...trail, next], seen);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(dir, root ? [root, dir] : [dir], new Set());
 }
 
 /** Whether a context resolves `pkg` to its working folder, when the session follows it. */
@@ -1013,6 +1047,9 @@ export class PackageUses implements SessionPackages {
   private selfPublished: Loaded | PackageIssue | null = null;
   /** why first use could not add a package, said when a graph names it */
   private unavailable = new Map<string, string>();
+  /** the folders of the files used by path that were loaded (and are watched), with the hash of their files */
+  private fileStamps = new Map<string, string>();
+  private fileLoaded = new Map<string, Loaded | PackageIssue>();
   /** pinned copies a restore could not find, not looked for again until the manifest or lock changes */
   private unrestorable = new Set<string>();
   private readonly restore: boolean;
@@ -1070,6 +1107,26 @@ export class PackageUses implements SessionPackages {
 
   /** The file whose "uses" name the versions in use, for messages: the package's manifest ("forest.topo"), or the workspace's file. */
   get usesFileName(): string { return this.store ? path.basename(this.store.usesFile) : 'the manifest'; }
+
+  /**
+   * The files the package uses by path (PackageManifest.files), each with its path as the manifest writes it, its
+   * folder and its assets as node types ("file/houses/house"), or why it cannot be read.
+   */
+  fileRows(): { alias: string; path: string; dir: string; assets: { type: string; label: string; kind?: string }[]; error?: string }[] {
+    const rel = this.manifest?.files ?? {};
+    return Object.entries(this.root.files ?? {}).map(([alias, dir]) => {
+      const r = this.packageIn(this.root, `${FILE_OWNER}/${alias}`), base = { alias, path: rel[alias] ?? dir, dir };
+      if ('error' in r) return { ...base, assets: [], error: r.error };
+      const row = (def: NodeDef) => {
+        const o = def.package!;
+        return { type: def.type, label: o.label || (o.output ?? o.graph).replace(/[_-]+/g, ' '), ...(o.kind ? { kind: o.kind } : {}) };
+      };
+      return { ...base, assets: fileAssets(r).map(row) };
+    });
+  }
+
+  /** The files the package uses by path, as its graphs name them: "file/<alias>" (PackageManifest.files). */
+  usedFiles(): string[] { return Object.keys(this.root.files ?? {}).map((alias) => `${FILE_OWNER}/${alias}`); }
 
   /** The versions the package uses (its own, or its workspace's), as last read. */
   uses(): Record<string, string> { return this.root.uses; }
@@ -1169,9 +1226,10 @@ export class PackageUses implements SessionPackages {
       if (store.workspace && Object.keys(this.manifest.uses).length)
         throw new Error(`${manifestFile(this.dir)} lists "uses" (${Object.entries(this.manifest.uses).map(([k, v]) => `${k} ${v}`).join(', ')}), but the package is in the workspace ${store.workspace}, whose ${path.basename(store.usesFile)} names the versions every package in it uses, with one copy of each: ${program()} workspace init ${store.workspace} moves them there`);
       // the package that publishes versions: its graphs name their own outputs, which cook from its graphs as they are now
-      this.root = { ...this.root, uses: readUses(store), lock: readLockAt(store.packages), self: pkg ? { package: pkg, get: () => this.loadSelf(pkg) } : undefined };
+      this.root = { ...this.root, uses: readUses(store), lock: readLockAt(store.packages), self: pkg ? { package: pkg, get: () => this.loadSelf(pkg) } : undefined, files: filesAt(this.dir, this.manifest) };
       this.error = null;
-    } catch (e: any) { this.error = e.message; this.root = { ...this.root, uses: {}, lock: { packages: {} }, self: undefined }; }
+    } catch (e: any) { this.error = e.message; this.root = { ...this.root, uses: {}, lock: { packages: {} }, self: undefined, files: {} }; }
+    this.fileLoaded.clear();
     if (restore && this.restoreMissing()) return this.reload(false);
     if (this.policy) this.applyPolicy();
   }
@@ -1295,6 +1353,7 @@ export class PackageUses implements SessionPackages {
     const pkgs = new Set(Object.keys(ctx.uses));
     for (const k of this.followed.keys()) if (followsIn(ctx, k)) pkgs.add(k);
     if (ctx.self) pkgs.add(ctx.self.package);
+    for (const alias of Object.keys(ctx.files ?? {})) pkgs.add(`${FILE_OWNER}/${alias}`);
     const out: string[] = [];
     for (const pkg of pkgs) {
       const p = this.packageIn(ctx, pkg);
@@ -1306,6 +1365,8 @@ export class PackageUses implements SessionPackages {
   }
 
   private packageIn(ctx: Context, pkg: string): Loaded | PackageIssue {
+    // a file used by path: its folder as it is now
+    if (pkg.startsWith(`${FILE_OWNER}/`)) return this.loadFile(ctx, pkg.slice(FILE_OWNER.length + 1));
     // the package's own outputs: the same version (or working folder), with no entry in its uses
     if (ctx.self?.package === pkg) return ctx.self.get();
     if (this.followed.has(pkg) && followsIn(ctx, pkg)) return this.loadFollowed(pkg);
@@ -1426,6 +1487,65 @@ export class PackageUses implements SessionPackages {
     finally { this.loading.delete(key); }
     this.followLoaded.set(pkg, r);
     return r;
+  }
+
+  /**
+   * A file the context uses by path (Context.files): its folder as it is now, like a followed working folder, under a
+   * scope keyed by the hash of its files and of the files it uses in turn (each relative to its own folder). A file that
+   * uses itself, through others or not, is refused.
+   */
+  private loadFile(ctx: Context, alias: string): Loaded | PackageIssue {
+    const pkg = `${FILE_OWNER}/${alias}`, dir = ctx.files?.[alias];
+    if (!dir) return {
+      error: `${ctx.label} uses no file called "${alias}"`,
+      hint: `add one: ${program()} use <path to its ${MANIFEST_EXT} file> (in the editor: Add asset from file…), which names its assets "${pkg}/<asset>"; the files it uses: ${Object.keys(ctx.files ?? {}).join(', ') || 'none'}`,
+    };
+    const have = this.fileLoaded.get(dir);
+    if (have) return have;
+    const key = `file ${alias} (${dir})`;
+    if (this.loading.has(key) || (this.dir && folderKey(dir) === folderKey(this.dir))) return { error: `${key} uses itself${this.loading.size ? ` (through ${[...this.loading].join(' → ')})` : ''}` };
+    this.loading.add(key);
+    let r: Loaded | PackageIssue;
+    try {
+      if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() || !manifestAt(dir))
+        throw new Error(`there is no ${MANIFEST_EXT} file there: move it back, or point "${alias}" in "files" at where it is now`);
+      const loop = fileLoop(dir, this.dir);
+      if (loop) throw new Error(`it uses itself: ${loop}; take one of those out of "files"`);
+      const m = readManifest(dir);
+      const stamp = this.fileStamp(dir), files = filesAt(dir, m);
+      // what it cooks depends on the files it uses too: their hashes go into its signature
+      const signature = sha([stamp, ...Object.values(files).sort().map((d) => `${d} ${this.fileStamp(d)}`)].join('\n'));
+      const fctx: Context = { label: key, uses: m.uses, packages: path.join(dir, 'packages'), lock: readLock(dir), follows: true, files };
+      const loaded = this.build({ pkg, version: null, dir, hash: stamp, signature, manifest: m, ctx: fctx, scope: `${pkg}@file-${sha(dir).slice(0, 12)}-${signature.slice(0, 16)}` });
+      // a file that publishes as a name of its own names its own outputs by it
+      if (m.name) fctx.self = { package: m.name, get: () => loaded };
+      r = loaded;
+    } catch (e: any) { r = { error: `${key}: ${e.message}` }; }
+    finally { this.loading.delete(key); }
+    this.fileLoaded.set(dir, r);
+    return r;
+  }
+
+  /** The hash of a used file's folder, taken once until refresh() finds it changed; its folder watched from then on. */
+  private fileStamp(dir: string): string {
+    let s = this.fileStamps.get(dir);
+    if (s !== undefined) return s;
+    try { s = workingHash(dir); } catch (e: any) { s = `unreadable: ${e.message}`; }
+    this.fileStamps.set(dir, s);
+    this.watchOne(dir);
+    return s;
+  }
+
+  /** The used files' folders hashed again: true when one changed (then every file is loaded afresh). */
+  private restampFiles(): boolean {
+    let changed = false;
+    for (const [dir, was] of this.fileStamps) {
+      let s: string;
+      try { s = workingHash(dir); } catch (e: any) { s = `unreadable: ${e.message}`; }
+      if (s !== was) { this.fileStamps.set(dir, s); changed = true; }
+    }
+    if (changed) this.fileLoaded.clear();
+    return changed;
   }
 
   /**
@@ -1559,7 +1679,7 @@ export class PackageUses implements SessionPackages {
   /** The packages a graph names that the package does not use yet (nor follows, nor is). */
   private freshIn(graph: GraphSpec): string[] {
     if (!this.dir || !this.manifest || this.error) return [];
-    return packagesNamedIn(graph).filter((pkg) => this.root.uses[pkg] === undefined && !this.followed.has(pkg) && pkg !== this.manifest!.name);
+    return packagesNamedIn(graph).filter((pkg) => this.root.uses[pkg] === undefined && !this.followed.has(pkg) && pkg !== this.manifest!.name && !pkg.startsWith(`${FILE_OWNER}/`));
   }
 
   /**
@@ -1878,6 +1998,7 @@ export class PackageUses implements SessionPackages {
     else if (this.restoreMissing()) { this.reload(false); changed = true; }
     if (this.followed.size && this.restamp()) changed = true;
     if (this.restampSelf()) changed = true;
+    if (this.fileStamps.size && this.restampFiles()) changed = true;
     return changed;
   }
 
@@ -1886,7 +2007,8 @@ export class PackageUses implements SessionPackages {
    * and the files of the followed working folders and of the package itself as refresh() last found them.
    */
   revision(): string {
-    return `${this.diskStamp()}|${this.joint}|${this.selfStamp}`;
+    const files = this.fileStamps.size ? sha([...this.fileStamps].map(([d, s]) => `${d} ${s}\n`).sort().join('')) : '';
+    return `${this.diskStamp()}|${this.joint}|${this.selfStamp}|${files}`;
   }
 
   /** Call `onChange` after a followed working folder changed on disk (and refresh() has taken it in). */
@@ -1915,18 +2037,23 @@ export class PackageUses implements SessionPackages {
     this.watchers = [];
     clearTimeout(this.watchTimer);
     if (!this.onChange) return;
-    for (const f of this.followed.values()) {
-      try {
-        const w = fs.watch(f.dir, { recursive: true }, () => {
-          clearTimeout(this.watchTimer);
-          this.watchTimer = setTimeout(() => this.poke(), 150);
-          this.watchTimer.unref?.();
-        });
-        w.on('error', () => w.close());
-        w.unref();
-        this.watchers.push(w);
-      } catch { /* not watchable: every cook reads it again (refresh) */ }
-    }
+    for (const f of this.followed.values()) this.watchOne(f.dir);
+    for (const dir of this.fileStamps.keys()) this.watchOne(dir);
+  }
+
+  /** Watch a followed folder, or a used file's, while a host watches (watch()): a change pokes after 150 ms of quiet. */
+  private watchOne(dir: string) {
+    if (!this.onChange) return;
+    try {
+      const w = fs.watch(dir, { recursive: true }, () => {
+        clearTimeout(this.watchTimer);
+        this.watchTimer = setTimeout(() => this.poke(), 150);
+        this.watchTimer.unref?.();
+      });
+      w.on('error', () => w.close());
+      w.unref();
+      this.watchers.push(w);
+    } catch { /* not watchable: every cook reads it again (refresh) */ }
   }
 
   // --------------------------------------------------------------------------------------------- the places
@@ -2085,6 +2212,53 @@ export class PackageUses implements SessionPackages {
    * else uses, with their entries in the lock. `places`: where the package's graphs still name it (file and node); while
    * one does, it is refused, listing them.
    */
+  /**
+   * Use another .topo file by path, live: its folder goes into the manifest's "files" under its id (or a free alias),
+   * relative to this package's folder, and its assets become "file/<alias>/<asset>". Nothing is copied and no version is
+   * pinned: a save in its folder reaches every cook here. `file` is its .topo file or its folder.
+   */
+  useFile(file: string): { alias: string; path: string; assets: string[]; text: string } {
+    const { dir } = this.package();
+    const abs = path.resolve(this.start, file);
+    const folder = abs.toLowerCase().endsWith(MANIFEST_EXT) ? path.dirname(abs) : abs;
+    const at = fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ? manifestAt(folder) : null;
+    if (!at) throw new Error(`${file} is no ${MANIFEST_EXT} file, nor a folder that holds one`);
+    if (folderKey(folder) === folderKey(dir)) throw new Error(`${file} is this package itself: its graphs use its own graphs with graph_ref`);
+    const rel = path.relative(dir, folder).split(path.sep).join('/');
+    if (path.isAbsolute(rel) || /^[a-z]:/i.test(rel)) throw new Error(`${file} is on another drive than this package: a file is used by a path relative to this one`);
+    const m = readManifest(dir), files = { ...(m.files ?? {}) };
+    const same = Object.entries(files).find(([, r]) => folderKey(path.resolve(dir, r)) === folderKey(folder));
+    let alias = same?.[0];
+    if (!alias) {
+      alias = at.id;
+      for (let n = 2; files[alias]; n++) alias = `${at.id}-${n}`;
+      files[alias] = rel;
+      writeManifest(dir, { ...m, files });
+      this.reload();
+    }
+    const loaded = this.packageIn(this.root, `${FILE_OWNER}/${alias}`);
+    if ('error' in loaded) throw new Error(loaded.error);
+    const assets = fileAssets(loaded).map((d) => d.type);
+    return {
+      alias, path: files[alias] ?? rel, assets,
+      text: `${same ? 'already uses' : 'now uses'} ${at.id}${MANIFEST_EXT} (${files[alias] ?? rel}) as "${alias}", live: ${assets.length ? `its assets are ${assets.join(', ')}` : 'it has no assets yet (a graph with an output, or "outputs")'}`,
+    };
+  }
+
+  /** Stop using a file by path (useFile): it goes from "files" once no graph names it (`places`: where graphs still do). */
+  removeFile(alias: string, places: string[]): { text: string } {
+    const { dir } = this.package();
+    const m = readManifest(dir), files = { ...(m.files ?? {}) };
+    if (files[alias] === undefined) throw new Error(`this package uses no file called "${alias}": its files are ${Object.keys(files).join(', ') || 'none'}`);
+    if (places.length)
+      throw new Error(`${places.length === 1 ? 'a graph of the package still names' : `${places.length} places in the graphs of the package still name`} ${FILE_OWNER}/${alias}: ${places.join(', ')}; change or remove ${places.length === 1 ? 'that node' : 'those nodes'} first`);
+    const was = files[alias];
+    delete files[alias];
+    writeManifest(dir, { ...m, files });
+    this.reload();
+    return { text: `this package no longer uses the file "${alias}" (${was})` };
+  }
+
   remove(pkg: string, places: string[]): { deleted: string[]; text: string } {
     this.package();
     if (!isPackageName(pkg)) throw new Error(`"${pkg}" is not a package name: write owner/name`);
@@ -2466,6 +2640,8 @@ export async function publishPackage(pk: PackageUses, o: PublishOptions): Promis
   // 1. what the package declares
   // TopoTopo's own packages: a folder of its built-in library, named as the package
   const inBuiltin = path.relative(pk.builtin, dir), isBuiltin = !!inBuiltin && !inBuiltin.startsWith('..') && !path.isAbsolute(inBuiltin) && !/[\\/]/.test(inBuiltin);
+  // files used by path are live, not frozen: a version could not hold them
+  if (m.files && Object.keys(m.files).length) r.blocks.push(`${file} uses other .topo files by path (${Object.entries(m.files).map(([k, v]) => `${k}: ${v}`).join(', ')}), which change whenever they are saved: a published version cannot hold them`);
   if (!m.name) r.blocks.push(`${file} has no "name": the author names the package once, "name": "<owner>/${id}" (${program()} init --name <owner>/${id}; owner and name: lower-case letters, digits, - and _)`);
   else if (o.builtin) {
     if (!isBuiltin) r.blocks.push(`only a folder of TopoTopo's built-in library (${pk.builtin}) publishes one of TopoTopo's own packages, and ${dir} is none`);

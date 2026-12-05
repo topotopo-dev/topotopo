@@ -464,6 +464,40 @@ section('topotopo view: a graph file in the package; the before/after cooks the 
   } finally { view.close(); }
 }
 
+section('Add asset from file…: the editor uses another .topo file by path, live');
+{
+  const game = path.join(tmp, 'by-path'), map = path.join(game, 'map'), houses = path.join(game, 'houses');
+  const house = (w: number): GraphSpec => ({ nodes: { b: { type: 'box', params: { size: [w, 1, 1] } } }, output: 'b', outputs: { house: { node: 'b', label: 'House' } } } as unknown as GraphSpec);
+  writePackage(houses, {}, { main: house(2) });
+  writePackage(map, {}, { main: { nodes: { b: { type: 'box' } }, output: 'b' } });
+  const m = await open(map);
+  const view = await startViewer(m.ws, 0);
+  try {
+    const at = view.url.replace(/\/$/, '');
+    const state = async () => await (await fetch(`${at}/api/packages`)).json() as any;
+    const add = async (file: string) => { const r = await fetch(`${at}/api/packages/file`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: file }) }); return { status: r.status, j: await r.json() as any }; };
+    const before = await state();
+    check(before.files?.length === 0 && before.nearby?.some((n: any) => n.path === '../houses/houses.topo' && n.title === 'houses') && !before.nearby.some((n: any) => n.path.includes('map')),
+      `the Packages tab offers the .topo files beside this one (${JSON.stringify(before.nearby)})`);
+    const added = await add('../houses/houses.topo');
+    const after = await state();
+    check(added.status === 200 && added.j.alias === 'houses' && after.files?.[0]?.path === '../houses'
+      && after.files[0].assets.map((a: any) => `${a.type}:${a.label}`).join() === 'file/houses/house:House' && !after.nearby.some((n: any) => n.path.includes('houses')),
+      `Add asset from file… uses it by path and lists its assets (${added.j.error ?? added.j.text})`);
+    const bad = await add('../nowhere/thing.topo');
+    check(bad.status === 400 && /is no \.topo file/.test(bad.j.error), `a path that is no .topo file says so (${bad.j.error})`);
+    setGraph(map, 'main', { nodes: { h: { type: 'file/houses/house' } }, output: 'h' } as unknown as GraphSpec);
+    m.ws.load();
+    const first = await m.ws.cook('main');
+    const was = m.pk.revision();
+    setGraph(houses, 'main', house(6));
+    const seen = await until(() => m.pk.revision() !== was, 5000);
+    const second = await m.ws.cook('main');
+    const w = (r: any) => (r.ok && r.geo ? +(r.geo.bbox().max[0] - r.geo.bbox().min[0]).toFixed(3) : NaN);
+    check(seen && w(first) === 2 && w(second) === 6, `a save in the used file is seen without asking, and the next cook has it (${w(first)} → ${w(second)})`);
+  } finally { view.close(); }
+}
+
 await engines[0]?.host.pool?.close();
 console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
 process.exit(failures ? 1 : 0);

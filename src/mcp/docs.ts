@@ -1157,6 +1157,13 @@ with a warning, or fail in a "strict" graph; options are checked), and its input
 version and its note, also for an output search found in a place the package looks in but does not use yet (read there,
 nothing copied); catalog {category:"package"} lists the outputs of the packages in use and TopoTopo's own.
 
+FILES USED BY PATH (the person's own files, live, no versions): workspace {action:"use", path:"../houses/houses.topo"}
+(CLI: topotopo use ../houses/houses.topo) writes "files": {"houses": "../houses"} into the manifest; the graphs name that
+file's assets "file/houses/<asset>" ("file/houses" for its default), each node a placed copy with its own params, the
+params it does not set following the other file. A save in that file reaches every cook here (the editor cooks again by
+itself). Use it for a map that places the houses and landscape the person made in other files; a package that
+publishes versions cannot use files by path. remove {package:"file/houses"} stops once no graph names it.
+
 WHAT A PACKAGE PUBLISHES: every named output ("outputs") of every graph in graphs/ but those marked "publish": false
 (viewer-only previews), and the default output: the output node ("output") of the graph the manifest shows ("graph"),
 which must be set. Output names follow the same rule as the package name and are unique in the package. A graph that
