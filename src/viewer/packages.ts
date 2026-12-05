@@ -31,7 +31,7 @@ import type { Geometry } from '../core/geometry.ts';
 import { diffOverlay } from '../explain.ts';
 import { packagesNamedIn, packagesUsed } from '../graph/packages.ts';
 import type { Scope } from '../graph/scope.ts';
-import { copiesFor, placeText, readUses } from '../package.ts';
+import { copiesFor, manifestAt, placeText, readManifest, readUses } from '../package.ts';
 import { builtinLibrary, compareVersions, isDefaultOutput, loadPackage, PackageUses, publishedVersions, publishPackage, searchPackages, startsBigVersion, workingHash } from '../packages/registry.ts';
 import { BUILTIN_LIBRARY } from '../config.ts';
 import { parsePackageName } from '../graph/scope.ts';
@@ -115,10 +115,34 @@ export interface PackagesState {
   /** the open package: its id, title, label, folder, the places it finds packages in (TopoTopo's built-in library after them) and the name it publishes under; null: the viewer's graphs are in no package (nothing to show) */
   package: { id: string; title: string; label: string; dir: string; places: string[]; name: string | null } | null;
   packages: PackageRow[];
+  /** the other .topo files the package uses by path, live (Add asset from file…), with their assets as node types */
+  files?: { alias: string; path: string; assets: { type: string; label: string; kind?: string }[]; error?: string }[];
+  /** the .topo files in the folders beside the package's, not used yet: what Add asset from file… offers first */
+  nearby?: { path: string; title: string }[];
   problems: string[];
   /** the before/after in progress, and the last one finished (GET /api/packages/compare has it in full) */
   running: CompareProgress | null;
   compare: { id: string; package: string; from: string; to: string } | null;
+}
+
+/** The .topo files in the folders beside `dir` (its parent's folders), but `dir` and those in `used`; at most 50, by name. */
+function nearbyFiles(dir: string, used: string[]): { path: string; title: string }[] {
+  const parent = path.dirname(dir), skip = new Set([dir, ...used].map((d) => path.resolve(d).toLowerCase()));
+  let names: string[] = [];
+  try { names = fs.readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort(); } catch { return []; }
+  const out: { path: string; title: string }[] = [];
+  for (const name of names) {
+    const folder = path.join(parent, name);
+    if (skip.has(folder.toLowerCase())) continue;
+    let at: { file: string; id: string } | null = null;
+    try { at = manifestAt(folder); } catch { continue; }
+    if (!at) continue;
+    let title = at.id;
+    try { title = readManifest(folder).title || at.id; } catch { /* the id names it */ }
+    out.push({ path: `../${name}/${path.basename(at.file)}`, title });
+    if (out.length >= 50) break;
+  }
+  return out;
 }
 
 /** What a version holds besides its record and its manifest (<id>.topo): a change there is a save of the working folder (and versions/ a publish). */
@@ -241,7 +265,9 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
     const m = pk.manifest;
     let places: string[] = [];
     try { const l = pk.libraries(); places = l.libs.map(placeText); problems.push(...l.problems); } catch (e: any) { problems.push(e.message); }
-    return { package: { id: pk.id ?? '', title: m.title, label: pk.label, dir: pk.dir, places, name: m.name ?? null }, packages: packages.sort(byName), problems: [...new Set(problems)], ...base };
+    const used = pk.fileRows();
+    const files = used.map(({ dir: _dir, ...f }) => f);
+    return { package: { id: pk.id ?? '', title: m.title, label: pk.label, dir: pk.dir, places, name: m.name ?? null }, packages: packages.sort(byName), files, nearby: nearbyFiles(pk.dir, used.map((f) => f.dir)), problems: [...new Set(problems)], ...base };
   }
 
   /** Tell the pages that what the tab shows changed (`force`: after something a page did), and watch its folders. */
@@ -333,7 +359,8 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
     return recooking;
   }
   // a save in a working folder this session follows: refresh() has taken it in, the graphs that use it cook again
-  if (pk) pk.watch(() => { soon(); void recook(usersOf(pk.following().map((f) => f.package))); });
+  // and a save in a file the package uses by path (or in one that file uses): the graphs that name its files
+  if (pk) pk.watch(() => { soon(); void recook(usersOf([...pk.following().map((f) => f.package), ...pk.usedFiles()])); });
 
   // ---------------------------------------------------------------- the before/after
   interface Run { id: string; signal: { aborted: boolean }; t0: number; progress: CompareProgress; done: Promise<void> }
@@ -527,7 +554,7 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
       const json = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
       try {
         const gets = ['/api/packages', '/api/packages/search', '/api/packages/thumb', '/api/packages/author', '/api/packages/compare', '/api/packages/compare/geo'];
-        const posts = ['/api/packages/compare', '/api/packages/stop', '/api/packages/update', '/api/packages/follow', '/api/packages/dismiss', '/api/packages/check'];
+        const posts = ['/api/packages/compare', '/api/packages/stop', '/api/packages/update', '/api/packages/follow', '/api/packages/dismiss', '/api/packages/check', '/api/packages/file'];
         if (!gets.includes(u.pathname) && !posts.includes(u.pathname)) err(404, `no route ${u.pathname}`);
         if (req.method === 'GET' || req.method === 'HEAD') {
           if (u.pathname === '/api/packages') { json(200, state()); return true; }
@@ -580,6 +607,15 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
         if (req.method !== 'POST' || !posts.includes(u.pathname)) err(405, 'GET required');
         const body = await readJSON(req) ?? {};
         if (u.pathname === '/api/packages/check') { json(200, await checkPublish()); return true; }
+        // Add asset from file…: another .topo file used by path, live ({path}: the file or its folder, absolute or from the package)
+        if (u.pathname === '/api/packages/file') {
+          if (typeof body.path !== 'string' || !body.path.trim()) err(400, '"path" is required: the .topo file to use, or its folder');
+          const p = need();
+          const r = asked(() => p.useFile(body.path.trim()));
+          changed(true);
+          json(200, { ok: true, ...r });
+          return true;
+        }
         if (u.pathname === '/api/packages/stop') {
           if (run) { run.signal.aborted = true; run.progress.stopping = true; send(run); }
           json(200, { ok: true, stopping: !!run });

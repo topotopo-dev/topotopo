@@ -127,7 +127,31 @@ export interface PackageManifest {
   name?: string;
   /** the packages its graphs use, with the version in use: {"owner/name": "1.3"} (written by the tools) */
   uses: Record<string, string>;
+  /**
+   * the other .topo files its graphs use by path, live (no versions, no copies): {"houses": "../houses"}, an alias to
+   * the folder of that file relative to this package's folder; its graphs name their assets "file/houses/<asset>"
+   */
+  files?: Record<string, string>;
 }
+
+/** The owner of the node types a package's graphs give the assets of the files it uses by path: "file/<alias>/<asset>". */
+export const FILE_OWNER = 'file';
+
+/** "files" checked: aliases by the ID rules, each a relative path with "/" between its parts. */
+export function parseFiles(v: unknown): Record<string, string> | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new Error('"files" must be {"alias": "relative/folder"}');
+  for (const [k, x] of Object.entries(v)) {
+    if (!ID_RE.test(k)) throw new Error(`"files": "${k}" must be lower-case letters, digits, - and _, starting with a letter or digit`);
+    if (typeof x !== 'string' || !x.trim()) throw new Error(`"files": "${k}" needs the folder of the other .topo file, relative to this one, such as "../houses"`);
+    if (path.isAbsolute(x) || path.win32.isAbsolute(x) || x.includes('\\')) throw new Error(`"files": "${k}" must be a relative path with "/" between its parts, such as "../houses", not ${JSON.stringify(x)}`);
+  }
+  return Object.fromEntries(Object.entries(v as Record<string, string>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/** A package's files used by path (PackageManifest.files) as absolute folders, by alias. */
+export const filesAt = (dir: string, m: PackageManifest): Record<string, string> =>
+  Object.fromEntries(Object.entries(m.files ?? {}).map(([alias, rel]) => [alias, path.resolve(dir, rel)]));
 
 export const slugify = (s: string) =>
   s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 64);
@@ -153,6 +177,7 @@ export function parseUses(v: unknown, where = ''): Record<string, string> {
   if (typeof v !== 'object' || Array.isArray(v)) throw new Error(`${at}"uses" must be {"owner/name": "1.3"}`);
   for (const [k, x] of Object.entries(v)) {
     if (!isPackageName(k)) throw new Error(`${at}"uses": "${k}" is not a package name (owner/name)`);
+    if (k.startsWith(`${FILE_OWNER}/`)) throw new Error(`${at}"uses": "${k}": a file used by path goes in "files", not "uses"`);
     if (typeof x !== 'string' || !VERSION_RE.test(x)) throw new Error(`${at}"uses": "${k}" needs a version such as "1.3", got ${JSON.stringify(x)}`);
   }
   return Object.fromEntries(Object.entries(v as Record<string, string>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -181,6 +206,8 @@ export function parseManifest(raw: any, id: string, dir?: string): PackageManife
   if (b.frame !== undefined) { if (!Number.isFinite(b.frame)) throw new Error('"bake.frame" must be a number'); bake.frame = b.frame; }
   const name = raw.name === undefined ? undefined : str(raw.name, 'name');
   if (name !== undefined && !isPackageName(name)) throw new Error(`"name" "${name}" must be "owner/name": each part lower-case letters, digits, - and _, starting with a letter or digit`);
+  if (name?.startsWith(`${FILE_OWNER}/`)) throw new Error(`"name" "${name}": "${FILE_OWNER}/" names the files a package uses by path; choose another owner`);
+  const files = parseFiles(raw.files);
   const uses = parseUses(raw.uses);
   // a package lists no libraries: its workspace does (an empty list is dropped)
   if (raw.libraries !== undefined && !(Array.isArray(raw.libraries) && !raw.libraries.length)) throw new Error(librariesGone(raw.libraries, dir));
@@ -193,6 +220,7 @@ export function parseManifest(raw: any, id: string, dir?: string): PackageManife
     created: str(raw.created, 'created'),
     ...(name !== undefined ? { name } : {}),
     uses,
+    ...(files ? { files } : {}),
   };
 }
 
@@ -299,6 +327,8 @@ export function writeManifest(dir: string, m: PackageManifest, id?: string) {
   const out = { ...raw, ...m };
   // "uses" appears once it holds something (or when the file had it already); an empty "libraries" goes
   if (!Object.keys(m.uses).length && !Object.hasOwn(raw, 'uses')) delete out.uses;
+  // "files" goes once it holds nothing
+  if (!m.files || !Object.keys(m.files).length) delete out.files;
   if (Array.isArray(out.libraries) && !out.libraries.length) delete out.libraries;
   writeAtomic(file, JSON.stringify(out, null, 2) + '\n');
   forgetScans();

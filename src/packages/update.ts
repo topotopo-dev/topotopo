@@ -405,6 +405,9 @@ export function applyUpdate(pk: PackageUses, pkg: string, o: { from: string; to:
  */
 export function removePackage(pk: PackageUses, pkg: string): { deleted: string[]; text: string } {
   pk.refresh();
+  // a file used by path ("file/houses", or its alias alone): out of "files" once no graph names it
+  const file = /^file\/([^/]+)$/.exec(pkg);
+  if (file) return { deleted: [], ...pk.removeFile(file[1], placesOf(packagesOf(pk), pkg, []).uses.map((u) => `${u.file} ${u.node}`)) };
   const places = typeof parsePackageName(pkg) === 'string' ? [] : placesOf(packagesOf(pk), pkg, []).uses.map((u) => `${u.file} ${u.node}`);
   return pk.remove(pkg, places);
 }

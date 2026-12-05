@@ -128,7 +128,9 @@ export const firstView = (c) => (c.views.overlay && c.diff && !c.diff.identical 
 export const usedByText = (uses, oneGraph) => uses.map((u) => (oneGraph ? u.node : `${u.graph} › ${u.node}`)).join(', ');
 
 export function createPackagesPanel(ctx, host) {
-  const P = { rows: new Map(), package: null, problems: [], running: null, result: null, ended: null, loaded: false };
+  const P = { rows: new Map(), package: null, problems: [], running: null, result: null, ended: null, loaded: false, files: [], nearby: [] };
+  /** Add asset from file…'s chooser is open */
+  let choosing = false, adding = false;
   const tab = document.getElementById('tab-packages');
   /** the view each place was last shown as (a, b, overlay), by the id it has in the view */
   const views = new Map();
@@ -289,6 +291,7 @@ export function createPackagesPanel(ctx, host) {
     const parts = [];
     if (P.problems.length) parts.push(list(P.problems, 'err'));
     if (P.package?.name) parts.push(authorBox());
+    if (P.package) parts.push(filesBox());
     if (!rows.length && P.package) {
       const e = el('div', 'pkg-empty');
       e.append(el('p', '', 'No packages in use yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads in TopoTopo or your team’s libraries.'));
@@ -304,6 +307,58 @@ export function createPackagesPanel(ctx, host) {
     cardsBox.replaceChildren(...parts);
     // the cook lines show a before/after while it runs (main.js), and this box's line
     if (ctx.renderCook) ctx.renderCook(); else P.renderLine();
+  }
+
+  /**
+   * The other .topo files this one uses by path, live: each with its assets (their names are what the graph's nodes are
+   * called); Add asset from file… offers the files beside this one, or takes a path.
+   */
+  function filesBox() {
+    const box = el('div', 'pkg-files');
+    const head = el('div', 'pkg-files-head');
+    head.append(el('strong', '', 'Assets from other files'));
+    head.append(button('Add asset from file…', choosing ? '' : 'primary', 'Use another .topo file’s assets here. Saved changes in that file show up here live.', () => { choosing = !choosing; render(); }));
+    box.append(head);
+    if (!P.files.length && !choosing) box.append(el('div', 'pkg-sub', 'Use houses, landscapes or anything else you made in another .topo file. When you save that file, this one follows.'));
+    for (const f of P.files) {
+      const row = el('div', 'pkg-file');
+      const name = el('div', 'pkg-file-name');
+      name.append(el('strong', '', f.alias), el('span', 'dim', ` · ${f.path}`));
+      row.append(name);
+      if (f.error) row.append(el('div', 'pkg-sub err', f.error));
+      for (const a of f.assets) {
+        const line = el('div', 'pkg-file-asset');
+        line.append(el('span', '', a.label), el('code', 'pkg-hittype', a.type));
+        if (a.kind) line.append(el('span', 'badge kind', a.kind));
+        line.append(button('Copy name', '', `Copy ${a.type}: a node of this type places the asset, with its own sliders`, async () => {
+          try { await navigator.clipboard.writeText(a.type); ctx.message(`Copied ${a.type}`, 'ok'); }
+          catch { ctx.message(`Could not copy. ${a.type}`); }
+        }));
+        row.append(line);
+      }
+      if (!f.error && !f.assets.length) row.append(el('div', 'pkg-sub', 'It has no assets yet: a graph with an output.'));
+      box.append(row);
+    }
+    if (choosing) {
+      const pick = el('div', 'pkg-file-pick');
+      if (P.nearby.length) {
+        pick.append(el('div', 'pkg-sub', 'Files next to this one:'));
+        const list = el('div', 'pkg-file-near');
+        for (const n of P.nearby) list.append(button(n.title, '', n.path, () => P.addFile(n.path)));
+        pick.append(list);
+      }
+      const form = el('form', 'pkg-file-path'), field = el('input');
+      field.placeholder = 'Path to a .topo file, such as ../houses/houses.topo';
+      field.setAttribute('aria-label', 'Path to a .topo file');
+      const add = el('button', 'primary', 'Add');
+      add.type = 'submit';
+      add.disabled = adding;
+      form.append(field, add);
+      form.onsubmit = (e) => { e.preventDefault(); if (field.value.trim()) P.addFile(field.value.trim()); };
+      pick.append(form);
+      box.append(pick);
+    }
+    return box;
   }
 
   function card(p) {
@@ -580,6 +635,16 @@ export function createPackagesPanel(ctx, host) {
     ctx.message('');
     await P.refresh();
   };
+  P.addFile = async (file) => {
+    adding = true;
+    render();
+    const j = await api.addFile(file);
+    adding = false;
+    if (!j.ok) { ctx.message(j.error, 'err'); render(); return; }
+    choosing = false;
+    ctx.message(j.text, 'ok');
+    await P.refresh();
+  };
   P.follow = async (pkg, on) => {
     offers.delete(pkg);
     const j = await api.followPackage(pkg, on);
@@ -610,6 +675,8 @@ export function createPackagesPanel(ctx, host) {
     P.package = s.package;
     P.problems = s.problems ?? [];
     P.rows = new Map((s.packages ?? []).map((p) => [p.package, p]));
+    P.files = s.files ?? [];
+    P.nearby = s.nearby ?? [];
     for (const p of P.rows.values()) if (p.followed) offers.delete(p.package);
     // a before/after another page started (or one running before a reload) shows its progress here too
     if (s.running && !P.running) P.running = { ...s.running, at: performance.now() };

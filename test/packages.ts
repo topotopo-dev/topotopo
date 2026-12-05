@@ -2490,6 +2490,77 @@ section('an example graph in a new package');
     `an unknown example lists the examples and leaves the folder alone (${invalid.err.split('\n')[0]})`);
 }
 
+section('a file uses other .topo files by path, live: file/<alias>/<asset>');
+{
+  const game = path.join(tmp, 'by-path'), map = path.join(game, 'map'), houses = path.join(game, 'houses'), roofs = path.join(game, 'roofs');
+  const house = (w: number): GraphSpec => ({
+    params: { width: { type: 'float', default: 2, min: 1, max: 10 } }, vars: { width: w },
+    nodes: { b: { type: 'box', params: { size: ['=width', 1, 1] } } }, output: 'b',
+    outputs: { house: { node: 'b', label: 'House' } },
+  } as unknown as GraphSpec);
+  writePackage(houses, {}, { main: house(2) });
+  writePackage(map, {}, {
+    main: { nodes: {
+      a: { type: 'file/houses/house' }, b: { type: 'file/houses/house', params: { width: 5 } },
+      bt: { type: 'transform', in: ['b'], params: { translate: [10, 0, 0] } }, m: { type: 'merge', in: ['a', 'bt'] },
+    }, output: 'm' } as unknown as GraphSpec,
+  });
+  const used = await run('use', [path.join(houses, 'houses.topo'), map]);
+  check(used.code === 0 && readManifest(map).files?.houses === '../houses' && /file\/houses\/house/.test(used.out),
+    `use <path to a .topo file> puts it in "files" by a relative path and names its assets (${used.err || used.out})`);
+  const f = await open(map);
+  const minX = (r: CookReport) => (r.ok && r.geo ? +r.geo.bbox().min[0].toFixed(4) : NaN), maxX = (r: CookReport) => (r.ok && r.geo ? +r.geo.bbox().max[0].toFixed(4) : NaN);
+  const first = await f.ws.cook('main');
+  check(minX(first) === -1 && maxX(first) === 12.5, `each placed asset has its own params, the rest follow the source file (${errorOf(first) || `${minX(first)}..${maxX(first)}`})`);
+  setGraph(houses, 'main', house(4));
+  const before = f.pk.revision();
+  const poked = f.pk.poke(), again = await f.ws.cook('main');
+  check(poked && f.pk.revision() !== before && minX(again) === -2 && maxX(again) === 12.5,
+    `a save in the used file reaches the next cook; an instance's own param stays (${errorOf(again) || `${minX(again)}..${maxX(again)}`})`);
+  check(JSON.stringify(f.pk.fileRows().map((r) => [r.alias, r.path, r.assets.map((x) => `${x.type}:${x.label}`).join()])) === JSON.stringify([['houses', '../houses', 'file/houses/house:House']]),
+    'the editor lists the files in use with their assets');
+  // nested: houses uses roofs by path, relative to its own folder
+  writePackage(roofs, {}, { main: { nodes: { r: { type: 'box', params: { size: [1, 3, 1] } } }, output: 'r' } as unknown as GraphSpec });
+  editManifest(houses, (m) => { m.files = { roofs: '../roofs' }; });
+  setGraph(houses, 'main', { ...house(4), nodes: { b: { type: 'box', params: { size: ['=width', 1, 1] } }, r: { type: 'file/roofs' }, m: { type: 'merge', in: ['b', 'r'] } }, outputs: { house: { node: 'm', label: 'House' } } } as unknown as GraphSpec);
+  f.pk.poke();
+  const nested = await f.ws.cook('main');
+  check(nested.ok && nested.geo && +nested.geo.bbox().max[1].toFixed(4) === 1.5, `a used file's own files resolve from its folder (${errorOf(nested)})`);
+  // a loop: roofs uses houses back
+  editManifest(roofs, (m) => { m.files = { houses: '../houses' }; });
+  setGraph(roofs, 'main', { nodes: { h: { type: 'file/houses/house' } }, output: 'h' } as unknown as GraphSpec);
+  f.pk.poke();
+  const loop = await f.ws.cook('main');
+  check(!loop.ok && /uses itself/.test(errorOf(loop)), `a file that uses itself through another is refused (${errorOf(loop)})`);
+  editManifest(roofs, (m) => { delete m.files; });
+  setGraph(roofs, 'main', { nodes: { r: { type: 'box', params: { size: [1, 3, 1] } } }, output: 'r' } as unknown as GraphSpec);
+  // a missing folder says what to do
+  fs.renameSync(houses, `${houses}-moved`);
+  f.pk.poke();
+  const missing = await f.ws.cook('main');
+  fs.renameSync(`${houses}-moved`, houses);
+  check(!missing.ok && /no \.topo file there: move it back, or point "houses" in "files"/.test(errorOf(missing)), `a used file that moved says so (${errorOf(missing)})`);
+  // an unknown alias
+  const unknown = await f.engine.cook({ nodes: { x: { type: 'file/landscape' } }, output: 'x' });
+  check(!unknown.ok && /uses no file called "landscape"/.test(errorOf(unknown)), `an alias not in "files" says how to add one (${errorOf(unknown)})`);
+  // "file/" is reserved, and publishing refuses files used by path
+  let reserved = '';
+  try { parseManifest({ name: 'file/houses' }, 'x'); } catch (e: any) { reserved = e.message; }
+  check(/choose another owner/.test(reserved), `no package may publish as file/… (${reserved})`);
+  editManifest(map, (m) => { m.name = 'test/map'; });
+  const pub = await publish(map, 'first');
+  check(!pub.ok && pub.blocks.some((b) => /uses other \.topo files by path/.test(b)), `publishing refuses a package that uses files by path (${pub.blocks.join('; ')})`);
+  editManifest(map, (m) => { delete m.name; });
+  // the same file again keeps its alias; removing it waits until no graph names it
+  const again2 = await run('use', [path.join(houses, 'houses.topo'), map]);
+  const busy = await run('remove', ['file/houses', map]);
+  setGraph(map, 'main', { nodes: { b: { type: 'box' } }, output: 'b' } as unknown as GraphSpec);
+  const removed = await run('remove', ['file/houses', map]);
+  check(/already uses houses\.topo/.test(again2.out) && busy.code === 1 && /still names? file\/houses/.test(busy.err)
+    && removed.code === 0 && readManifest(map).files === undefined && !('files' in readJSON(manifestFile(map))),
+    `use of the same file keeps its alias; remove waits until no graph names it, then "files" goes (${busy.err}; ${removed.err || removed.out})`);
+}
+
 await engines[0]?.host.pool?.close();
 console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
 process.exit(failures ? 1 : 0);

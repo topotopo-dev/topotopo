@@ -387,7 +387,7 @@ export async function librariesCommand(_argv: string[], prog: string, io: Io = c
 /** Add the named packages in order, from the places the package looks in. */
 export async function useCommand(argv: string[], prog: string, io: Io = consoleIo): Promise<number> {
   return (await run(io, async () => {
-    const usage = `usage: ${prog} use owner/name [owner/name ...] [folder] [--version 1.1]`;
+    const usage = `usage: ${prog} use owner/name [owner/name ...] [folder] [--version 1.1], or ${prog} use path/to/other.topo [folder]`;
     const a = args(argv, ['--version'], [], usage);
     const last = a.rest.at(-1);
     const folder = last !== undefined && isDir(path.resolve(last)) ? a.rest.pop() : undefined;
@@ -399,7 +399,8 @@ export async function useCommand(argv: string[], prog: string, io: Io = consoleI
     try {
       let code = 0;
       for (const pkg of a.rest) {
-        try { io.out(pk.use(pkg, { version: a.opt('--version') }).text); }
+        // a .topo file's path: that file, used by path and live
+        try { io.out(pkg.toLowerCase().endsWith('.topo') ? pk.useFile(path.resolve(pkg)).text : pk.use(pkg, { version: a.opt('--version') }).text); }
         catch (e: any) { io.err(String(e?.message ?? e)); code = 1; }
       }
       if (code === 0 || a.rest.length > 1) for (const p of pk.check()) io.err(`warning: ${p}`);
@@ -411,7 +412,7 @@ export async function useCommand(argv: string[], prog: string, io: Io = consoleI
 /** `remove owner/name [folder]`: remove a package no graph of the package names any more. */
 export async function removeCommand(argv: string[], prog: string, io: Io = consoleIo): Promise<number> {
   return (await run(io, async () => {
-    const usage = `usage: ${prog} remove owner/name [folder]`;
+    const usage = `usage: ${prog} remove owner/name [folder], or ${prog} remove file/<alias> [folder]`;
     const [pkg, folder] = args(argv, [], [], usage).rest;
     if (!pkg) fail(usage);
     const { removePackage } = await import('./update.ts');

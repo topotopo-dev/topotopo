@@ -95,6 +95,8 @@ export const api = {
   /** Apply an update the person looked at: {ok, text, from, to, big, mustChange} or {ok: false, error} */
   async updatePackage(pkg, from, to) { const { status, j } = await json('/api/packages/update', post({ package: pkg, from, to })); return status === 200 ? j : fail(j.error ?? `${status}`); },
   /** Follow a package's working folder for this session (on), or go back to its copy: {ok, text, followed} or {ok: false, error} */
+  /** Add asset from file…: another .topo file (or its folder) used by path, live */
+  async addFile(path) { const { status, j } = await json('/api/packages/file', post({ path })); return status === 200 ? j : fail(j.error ?? `${status}`); },
   async followPackage(pkg, on) { const { status, j } = await json('/api/packages/follow', post({ package: pkg, on })); return status === 200 ? j : fail(j.error ?? `${status}`); },
   /** Drop the list of what the graphs must change, kept after a big update */
   async dismissPackage(pkg) { const { status, j } = await json('/api/packages/dismiss', post({ package: pkg })); return status === 200 ? j : fail(j.error ?? `${status}`); },

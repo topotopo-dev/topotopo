@@ -748,6 +748,15 @@ looking at one that uses it, `--follow studio/trees` (or the MCP `workspace` too
 working folder for one session. Exports record the package versions they used. TopoTopo's built-in packages are used,
 copied and locked like any other (a newer version in a TopoTopo release shows as an update).
 
+**Files used by path.** Your own `.topo` files use each other by path, live, with no versions and no copies:
+`topotopo use ../houses/houses.topo` (in the editor: **Add asset from file…** in the Packages tab, which offers the
+files beside this one) writes `"files": {"houses": "../houses"}` into the manifest, and the graphs name that file's
+assets `file/houses/<asset>` (`file/houses` for its default). Each node is a placed copy with its own params; a param
+it does not set follows the other file, so saving that file changes every copy that left it alone, and every open
+editor that uses it cooks again. A used file's own files are read from its folder; a file that uses itself through
+others is refused. `topotopo remove file/houses` stops using one once no graph names it. A package that publishes
+versions cannot use files by path.
+
 An export target is a path inside the package's `exports/` folder (`"export": {"format": "glb", "path":
 "props/crate.glb"}`); with the workspace inside the engine project, the engine imports it from there.
 
