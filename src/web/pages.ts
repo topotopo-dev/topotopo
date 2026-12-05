@@ -141,9 +141,9 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocale
 export const STATUS: Record<CardData['status'], string> = { ok: '', failed: 'bake failed', waiting: 'waiting to bake', baking: 'baking…', new: 'not baked yet', empty: 'no default graph yet', unread: 'graph file cannot be read' };
 
 export function runningWords(memory = '{memory}', editors = '{count}', bakes?: { done: number; total: number; active: number; waiting: boolean; paused: boolean }) {
-  const previews = !bakes?.active ? '' : bakes.paused && bakes.waiting
-    ? ' · previews paused'
-    : ` · making previews: ${bakes.done} of ${bakes.total}`;
+  // paused stays on the bar (with Resume previews beside it) until resumed, also with nothing waiting
+  const previews = bakes?.paused && (bakes.waiting || !bakes.active) ? ' · previews paused'
+    : !bakes?.active ? '' : ` · making previews: ${bakes.done} of ${bakes.total}`;
   return {
     running: 'TopoTopo is running', memory: ` · ${memory}`,
     editor: ' · 1 editor open', editors: ` · ${editors} editors open`,

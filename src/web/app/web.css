@@ -108,7 +108,7 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--dim); font-weight: 500; }
 .browse::backdrop { background: rgb(0 0 0 / .55); }
 .browse-box { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; max-height: min(640px, calc(100vh - 48px)); box-sizing: border-box; }
 .browse h2 { margin: 0; font-size: 16px; }
-.browse-places { display: flex; flex-wrap: wrap; gap: 6px; }
+.browse-places { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; }
 .browse-places .browse-item { width: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: 5px; }
 .browse-path { display: flex; gap: 6px; }
 .browse-path input { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; }

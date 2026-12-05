@@ -527,6 +527,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       watchRoots(); // a folder that was gone and is back is watched again
       for (const k of staleAudits) forget(k);
       for (const k of touched) { const p = packages.get(k); if (p) bakeIfStale(p); }
+      // a package that uses other .topo files is made again when one of them changes (its key holds theirs)
+      if (touched.size) for (const p of packages.values()) if (p.manifest.files && Object.keys(p.manifest.files).length) bakeIfStale(p);
       for (const p of packages.values()) if (!readBakeState(p.dir)) bakeIfStale(p);
       broadcast({ changed: [...touched], list: before !== [...packages.keys()].join('\n'), folders: [...changedFolders] });
       rewarm();
@@ -556,7 +558,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         }
         const parts = rel.split('/');
         if (parts.some((x) => x.startsWith('.') || x === 'node_modules')) return; // .web/, .cache/, .part files
-        const p = scans.find((x) => x.root === s.root)?.packages.find((x) => rel === x.rel || rel.startsWith(x.rel + '/'));
+        // a package listed by itself (Open…, a folder's view) is the scan's root: rel ''
+        const p = scans.find((x) => x.root === s.root)?.packages.find((x) => !x.rel || rel === x.rel || rel.startsWith(x.rel + '/'));
         if (p) touched.add(keyOf(p));
         changedRoots.add(s.root);
         for (const r of roots) {
@@ -742,7 +745,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     let entries: fs.Dirent[] = [], error: string | undefined;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e: any) { error = `TopoTopo cannot read this folder (${e?.code ?? e?.message ?? e}).`; }
     const hidden = (n: string) => n.startsWith('.') || n.startsWith('$') || /^(system volume information|node_modules)$/i.test(n);
-    const folders = entries.filter((e) => (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(dir, e.name)))) && !hidden(e.name)).map((e) => e.name).sort(byName).slice(0, BROWSE_MAX)
+    // a link (on Windows also the junctions in a home folder, Application Data, My Documents …) shows only when it opens
+    const opens = (at: string) => { try { fs.opendirSync(at).closeSync(); return true; } catch { return false; } };
+    const folders = entries.filter((e) => (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(dir, e.name)) && opens(path.join(dir, e.name)))) && !hidden(e.name)).map((e) => e.name).sort(byName).slice(0, BROWSE_MAX)
       .map((name) => ({ name, path: path.join(dir, name) }));
     const topo = files ? entries.filter((e) => e.isFile() && e.name.toLowerCase().endsWith(MANIFEST_EXT)).map((e) => e.name).sort(byName)
       .map((name) => ({ name, path: path.join(dir, name) })) : [];
