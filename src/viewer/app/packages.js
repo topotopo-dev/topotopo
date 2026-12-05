@@ -128,7 +128,7 @@ export const firstView = (c) => (c.views.overlay && c.diff && !c.diff.identical 
 export const usedByText = (uses, oneGraph) => uses.map((u) => (oneGraph ? u.node : `${u.graph} › ${u.node}`)).join(', ');
 
 export function createPackagesPanel(ctx, host) {
-  const P = { rows: new Map(), package: null, problems: [], running: null, result: null, ended: null, loaded: false, files: [], nearby: [] };
+  const P = { rows: new Map(), package: null, problems: [], running: null, result: null, ended: null, loaded: false, files: [], nearby: [], advanced: false };
   /** Add asset from file…'s chooser is open */
   let choosing = false, adding = false;
   const tab = document.getElementById('tab-packages');
@@ -198,8 +198,8 @@ export function createPackagesPanel(ctx, host) {
 
   // ---------------------------------------------------------------- the tab
   const bar = el('div', 'packages-bar'), head = el('div', 'pkg-package'), search = el('input', 'pkg-search'), results = el('div', 'pkg-found');
-  search.type = 'search'; search.placeholder = 'Find packages…'; search.setAttribute('aria-label', 'Find packages');
-  search.title = 'Search available libraries and TopoTopo’s built-in packages by name, type or tag.';
+  search.type = 'search'; search.placeholder = 'Find built-in assets…'; search.setAttribute('aria-label', 'Find built-in assets');
+  search.title = 'Search TopoTopo’s built-in assets (and your libraries) by name, kind or tag. Copy a name to place it as a node.';
   let searchTimer = 0;
   search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(search.value), 200); };
   search.onkeydown = (e) => { if (e.key === 'Escape') { search.value = ''; runSearch(''); search.blur(); } };
@@ -280,21 +280,23 @@ export function createPackagesPanel(ctx, host) {
     // in every package: Find packages works without packages too
     ctx.setTabShown?.('packages', !!P.package);
     const count = tab.querySelector('.count');
-    count.textContent = rows.length ? String(rows.length) : '';
+    count.textContent = rows.length + P.files.length ? String(rows.length + P.files.length) : '';
     count.classList.toggle('late', late > 0);
     count.classList.toggle('live', live > 0 && !late);
     count.title = [late ? `${late} of the ${rows.length} packages it uses ${late === 1 ? 'has' : 'have'} an update` : `it uses ${rows.length === 1 ? '1 package' : `${rows.length} packages`}`, live ? `${live} live this session` : ''].filter(Boolean).join('; ');
     if (P.package) {
-      head.replaceChildren(el('strong', '', P.package.title || P.package.id), el('span', 'dim', ` · ${rows.length ? `${rows.length} package${rows.length === 1 ? '' : 's'} in use` : 'no packages yet'}`));
+      const used = rows.length + P.files.length;
+      head.replaceChildren(el('strong', '', P.package.title || P.package.id), el('span', 'dim', ` · ${used ? `uses ${used}` : 'uses nothing yet'}`));
       head.title = `${P.package.dir}\nSearch order for package names is ${[...(P.package.places ?? []), 'TopoTopo\'s built-in library'].join(', ')}. The first match wins. Copies are stored in packages/, or in the workspace’s topotopo-packages/ folder.`;
     }
     const parts = [];
     if (P.problems.length) parts.push(list(P.problems, 'err'));
-    if (P.package?.name) parts.push(authorBox());
+    // publishing shows with the advanced switch only (the start screen's link)
+    if (P.package?.name && P.advanced) parts.push(authorBox());
     if (P.package) parts.push(filesBox());
-    if (!rows.length && P.package) {
+    if (!rows.length && !P.files.length && P.package) {
       const e = el('div', 'pkg-empty');
-      e.append(el('p', '', 'No packages in use yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads in TopoTopo or your team’s libraries.'));
+      e.append(el('p', '', 'Nothing used yet.'), el('p', 'dim', 'Find ready-made houses, walls, trees, rocks, props and roads above, or add assets from your own files.'));
       if (ctx.package?.connect) {
         const connect = el('button', '', CONNECT_TITLE);
         connect.type = 'button';
@@ -677,6 +679,7 @@ export function createPackagesPanel(ctx, host) {
     P.rows = new Map((s.packages ?? []).map((p) => [p.package, p]));
     P.files = s.files ?? [];
     P.nearby = s.nearby ?? [];
+    P.advanced = s.advanced === true;
     for (const p of P.rows.values()) if (p.followed) offers.delete(p.package);
     // a before/after another page started (or one running before a reload) shows its progress here too
     if (s.running && !P.running) P.running = { ...s.running, at: performance.now() };

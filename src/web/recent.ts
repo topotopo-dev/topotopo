@@ -6,7 +6,8 @@ import { manifestAt, workspaceAt, writeAtomic } from '../package.ts';
 import { realFolder } from './folder-path.ts';
 
 export interface RecentOpen {
-  kind: 'package' | 'workspace';
+  /** a .topo file (its package folder), a workspace, or a folder Open folder… opened */
+  kind: 'package' | 'workspace' | 'folder';
   dir: string;
   edit: boolean;
 }
@@ -19,7 +20,7 @@ export const recentKey = (entry: RecentOpen) =>
 export function recentStore(home: string, packageManifestDir: (dir: string) => string) {
   const file = path.join(home, 'recent.json');
   const exists = (entry: RecentOpen): boolean => {
-    try { return !!(entry.kind === 'package' ? manifestAt(packageManifestDir(entry.dir)) : workspaceAt(entry.dir)); }
+    try { return entry.kind === 'folder' ? !!fs.statSync(entry.dir, { throwIfNoEntry: false })?.isDirectory() : !!(entry.kind === 'package' ? manifestAt(packageManifestDir(entry.dir)) : workspaceAt(entry.dir)); }
     catch { return false; }
   };
   const save = (items: RecentOpen[]) => {
@@ -33,7 +34,7 @@ export function recentStore(home: string, packageManifestDir: (dir: string) => s
     const items: RecentOpen[] = [], seen = new Set<string>();
     let normalized = false;
     for (const entry of rows) {
-      if ((entry?.kind !== 'package' && entry?.kind !== 'workspace') || typeof entry.edit !== 'boolean'
+      if ((entry?.kind !== 'package' && entry?.kind !== 'workspace' && entry?.kind !== 'folder') || typeof entry.edit !== 'boolean'
         || typeof entry.dir !== 'string' || !path.isAbsolute(entry.dir)) continue;
       const item: RecentOpen = { kind: entry.kind, dir: realFolder(entry.dir), edit: entry.edit };
       const key = recentKey(item);

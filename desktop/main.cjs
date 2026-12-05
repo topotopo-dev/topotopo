@@ -113,6 +113,7 @@ function runDesktop() {
   let updates;
   let restartForUpdate = false;
   ipcMain.handle('topotopo:pick-folder', (event, title) => session?.pickFolder(event, title) ?? null);
+  ipcMain.handle('topotopo:open-file', event => session?.openFile(event) ?? false);
   ipcMain.handle('topotopo:update-status', event => session?.isHome(event) ? updates?.status() ?? null : null);
   ipcMain.handle('topotopo:update-restart', event => {
     // A cached installer can disappear between the home window's click and this request.
@@ -177,6 +178,24 @@ function runDesktop() {
         properties: ['openDirectory', 'createDirectory'],
       });
       return result.canceled ? null : result.filePaths[0] ?? null;
+    }
+    // Open… on the start screen: a .topo file picked opens the way a double-click opens it
+    async function openFile(event) {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const frame = event.senderFrame;
+      if (phase !== 'running' || !win || !pickerWindows.has(win) || !frame ||
+          frame !== event.sender.mainFrame || localUrl(frame.url)?.origin !== engine.base.origin) return false;
+      const result = await dialog.showOpenDialog(win, {
+        title: 'Open a TopoTopo file',
+        defaultPath: os.homedir(),
+        properties: ['openFile'],
+        filters: [{ name: 'TopoTopo file', extensions: ['topo'] }],
+      });
+      const file = result.canceled ? null : result.filePaths[0] ?? null;
+      const target = file && await droppedFile(file);
+      if (!target || target.kind !== 'package') return false;
+      enqueue(target);
+      return true;
     }
     function homeContents() {
       const win = windows.get('home')?.win;
@@ -440,7 +459,7 @@ function runDesktop() {
       }
     };
     session = {
-      drain: () => void drain(), shutdown: () => void shutdown(), pickFolder,
+      drain: () => void drain(), shutdown: () => void shutdown(), pickFolder, openFile,
       isHome: event => event.sender === homeContents() && event.senderFrame === event.sender.mainFrame,
       updateStatus: status => homeContents()?.send('topotopo:update-status', status),
     };

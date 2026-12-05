@@ -615,12 +615,20 @@ A file or folder that cannot open shows an error page and still exits with code 
 `TOPOTOPO_HOME` names the TopoTopo folder instead of `~/.topotopo`; `TOPOTOPO_BROWSER_LOG` names a
 file the address is written to instead of opening a browser (scripts and tests).
 
-- **Start screen**: **Recent**, then **Your files** (your own packages), then TopoTopo's **Built-in assets**, each a
-  tile that opens it in the editor with its sliders. The workspaces and libraries are folded away at the end, each a
-  card with a few pictures from inside and its counts of packages, folders, files and flags. The header has the
-  search, **New**, **Open…** (in the desktop app: a folder with a `.topo` file opens its package, one with a `.topows`
-  file its workspace), **Connect** and **Previews**. The search finds every package by name, tag and the packages it
-  uses, and their assets by name, kind and tag.
+- **Start screen**: **Recent** (files and folders), then **Your files**, each a card that opens the `.topo` file in
+  the editor, then TopoTopo's **Built-in assets**, each a tile that opens it in the editor with its sliders. The header
+  has the search, **New**, **Open…** (a `.topo` file, in the editor), **Open folder…**, **Connect** and **Previews**;
+  in the desktop app Open… and Open folder… are the system's pickers, in a browser each asks for the path. The search
+  finds every file by name, tag and what it uses, and their assets by name, kind and tag.
+- **Open folder…** shows every `.topo` file in a folder and its subfolders (not in dot folders, `node_modules`,
+  `topotopo-packages`, engine build folders or another file's folder; the first 400) as cards with their pictures,
+  their paths from the folder and the files each uses; a card opens the file in the editor, **New file here** makes
+  one in the folder. The folder goes in Recent. It needs no `.topows` file.
+- **Workspaces, libraries, versions and publishing** are hidden in the app until **Show workspaces, libraries and
+  versions** at the end of the start screen turns them on (`"advanced": true` in `~/.topotopo/config.json`, or
+  `TOPOTOPO_ADVANCED=1`): then the workspaces and libraries are folded away at the end of the start screen, each a
+  card with a few pictures from inside and its counts of packages, folders, files and flags, the cards open package
+  pages, and the editor's Uses tab has Check publish. The CLI and the MCP server keep all of them either way.
 - **Try mode**: a built-in asset opens in the editor on a copy of its package's newest version
   (`~/.topotopo/try/<id>/`, made again whenever no editor runs on it). A bar says nothing is kept, and **Save as…**
   makes a package of your own from the copy, with your changes and the graph you were on as its default. A try copy is

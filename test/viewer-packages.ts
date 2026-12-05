@@ -477,6 +477,13 @@ section('Add asset from file…: the editor uses another .topo file by path, liv
     const state = async () => await (await fetch(`${at}/api/packages`)).json() as any;
     const add = async (file: string) => { const r = await fetch(`${at}/api/packages/file`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: file }) }); return { status: r.status, j: await r.json() as any }; };
     const before = await state();
+    const cfgFile = process.env.TOPOTOPO_CONFIG!, cfgText = fs.readFileSync(cfgFile, 'utf8'), advancedEnv = process.env.TOPOTOPO_ADVANCED;
+    delete process.env.TOPOTOPO_ADVANCED;
+    fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(cfgText), advanced: true }));
+    const advanced = (await state()).advanced;
+    fs.writeFileSync(cfgFile, cfgText);
+    if (advancedEnv !== undefined) process.env.TOPOTOPO_ADVANCED = advancedEnv;
+    check(before.advanced === false && advanced === true, 'the Uses tab hides publishing until the advanced switch is on, read as the config is now');
     check(before.files?.length === 0 && before.nearby?.some((n: any) => n.path === '../houses/houses.topo' && n.title === 'houses') && !before.nearby.some((n: any) => n.path.includes('map')),
       `the Packages tab offers the .topo files beside this one (${JSON.stringify(before.nearby)})`);
     const added = await add('../houses/houses.topo');

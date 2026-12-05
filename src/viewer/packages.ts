@@ -33,7 +33,7 @@ import { packagesNamedIn, packagesUsed } from '../graph/packages.ts';
 import type { Scope } from '../graph/scope.ts';
 import { copiesFor, manifestAt, placeText, readManifest, readUses } from '../package.ts';
 import { builtinLibrary, compareVersions, isDefaultOutput, loadPackage, PackageUses, publishedVersions, publishPackage, searchPackages, startsBigVersion, workingHash } from '../packages/registry.ts';
-import { BUILTIN_LIBRARY } from '../config.ts';
+import { BUILTIN_LIBRARY, advancedOn } from '../config.ts';
 import { parsePackageName } from '../graph/scope.ts';
 import type { GraphSpec } from '../graph/types.ts';
 import type { SearchLibrary, VersionInfo } from '../packages/registry.ts';
@@ -119,6 +119,8 @@ export interface PackagesState {
   files?: { alias: string; path: string; assets: { type: string; label: string; kind?: string }[]; error?: string }[];
   /** the .topo files in the folders beside the package's, not used yet: what Add asset from file… offers first */
   nearby?: { path: string; title: string }[];
+  /** the advanced switch is on (src/config.ts advancedOn): versions and publishing show */
+  advanced?: boolean;
   problems: string[];
   /** the before/after in progress, and the last one finished (GET /api/packages/compare has it in full) */
   running: CompareProgress | null;
@@ -557,7 +559,7 @@ export function createPackages(ws: Session, broadcast: (ev: object) => void) {
         const posts = ['/api/packages/compare', '/api/packages/stop', '/api/packages/update', '/api/packages/follow', '/api/packages/dismiss', '/api/packages/check', '/api/packages/file'];
         if (!gets.includes(u.pathname) && !posts.includes(u.pathname)) err(404, `no route ${u.pathname}`);
         if (req.method === 'GET' || req.method === 'HEAD') {
-          if (u.pathname === '/api/packages') { json(200, state()); return true; }
+          if (u.pathname === '/api/packages') { json(200, { ...state(), advanced: advancedOn() }); return true; }
           if (u.pathname === '/api/packages/author') { json(200, authorState()); return true; }
           if (u.pathname === '/api/packages/search') {
             // Find packages: the places the package looks in and TopoTopo's built-in packages, and whether this package can use each

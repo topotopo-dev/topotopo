@@ -47,7 +47,14 @@ export interface CardData {
   /** the packages it uses (the search finds a package by them), and those with a newer version than the one in use */
   usesPackages?: string[];
   updates?: { name: string; version: string; newest: string }[];
+  /** its folder as a file's card says where it is (~ for the home folder) */
+  where?: string;
+  /** the other .topo files it uses by path, by the names it gives them ("houses") */
+  usesFiles?: string[];
 }
+
+/** A .topo file in a folder's view: its path from the folder, and its card (or why it cannot be listed). */
+export type FolderViewFile = { rel: string; card: CardData } | { rel: string; error: string };
 
 /** A package that uses another, with the version it uses. */
 export interface UserRow { lib: string; id: string; title: string; version: string; url: string }
@@ -121,10 +128,10 @@ export interface RootCardData {
 }
 
 /** The front page's data: the workspaces, the libraries (TopoTopo's built-in one last), every package for the search. */
-export interface RecentCard { kind: 'package' | 'workspace'; title: string; url: string; thumbs: string[] }
+export interface RecentCard { kind: 'package' | 'workspace' | 'folder'; title: string; url: string; thumbs: string[] }
 /** TopoTopo's built-in assets on the start screen, by package: each opens in the editor in try mode. */
 export interface BuiltinAssets { title: string; assets: { label: string; thumb?: string; open: string }[] }
-export interface WebData { workspaces: RootCardData[]; libraries: RootCardData[]; packages: CardData[]; problems: string[]; recent?: RecentCard[]; builtinAssets?: BuiltinAssets[] }
+export interface WebData { advanced?: boolean; workspaces: RootCardData[]; libraries: RootCardData[]; packages: CardData[]; problems: string[]; recent?: RecentCard[]; builtinAssets?: BuiltinAssets[] }
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -333,6 +340,44 @@ export function card(c: CardData, u: Urls) {
 </a>`;
 }
 
+/**
+ * A .topo file's card on the start screen and in a folder's view: its picture, title and folder; a click opens it in the
+ * editor. No library, version or update marks (the advanced switch keeps card()). `where` replaces its folder (a path
+ * from the folder in view); the search finds it by the same words as card().
+ */
+export function fileCard(c: CardData, u: Urls, where = c.where ?? '') {
+  const hay = [c.title, c.id, c.description, where, ...c.tags, ...(c.usesFiles ?? []), ...(c.usesPackages ?? [])].join(' ').toLowerCase();
+  const outs = (c.outputs ?? []).map((o) => `<span class="out" hidden data-hay="${esc([o.type, o.alias ?? '', o.label, o.kind ?? '', ...o.tags].join(' ').toLowerCase())}">${esc(o.label || o.type.split('/').at(-1))}${kindTagMarks(o)}</span>`).join('');
+  return `<a class="card file" href="${esc(u.edit(c.lib, c.id))}" target="_blank" rel="noopener" data-key="${esc(`${c.lib}/${c.id}`)}" data-hay="${esc(hay)}" title="Open ${esc(c.title)} in the editor">
+  <span class="thumb"><img src="${esc(u.thumb(c.lib, c.id, c.version))}" alt="" loading="lazy" width="512" height="512"></span>
+  <span class="meta">
+    <span class="title">${esc(c.title)}</span>
+    <span class="sub" title="${esc(where)}"><bdi>${esc(where)}</bdi></span>
+    ${c.usesFiles?.length ? `<span class="uses">uses ${esc(c.usesFiles.join(', '))}</span>` : ''}
+    ${outs ? `<span class="outs">${outs}</span>` : ''}
+    <span class="status s-${esc(c.status)}">${esc(STATUS[c.status] ?? '')}</span>
+  </span>
+</a>`;
+}
+
+/** Open folder…: every .topo file in a folder and below it, each a card that opens it in the editor. */
+export function folderViewPage(v: { key: string; dir: string; title: string; files: FolderViewFile[]; cut: boolean }, u: Urls): string {
+  const ok = v.files.filter((f): f is Extract<FolderViewFile, { card: CardData }> => 'card' in f);
+  const bad = v.files.filter((f): f is Extract<FolderViewFile, { error: string }> => 'error' in f);
+  return shell(`${v.title} · TopoTopo`, u, `<header class="bar"><a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a></header>
+<main class="wrap front folder-view">
+<div class="head"><h1>${esc(v.title)}</h1><p class="hstats">${esc(v.dir)}</p>
+<p class="actions"><a class="btn primary" href="/new-package?folder=${esc(v.key)}">New file here</a> <a class="btn" href="${esc(u.home)}">Start screen</a></p></div>
+<section class="roots" id="folder-files">
+  <h2>Files <span class="count">${ok.length}</span></h2>
+  ${ok.length ? `<div class="grid">${ok.map((f) => fileCard(f.card, u, `${f.rel ? `${f.rel}/` : ''}${f.card.id}.topo`)).join('\n')}</div>`
+    : '<p class="empty">No .topo files in this folder yet. Choose New file here to make one.</p>'}
+  ${v.cut ? `<p class="dim small">Showing the first ${ok.length + bad.length} files.</p>` : ''}
+</section>
+${bad.length ? `<details class="problems"><summary>${count(bad.length, 'file')} TopoTopo cannot open</summary><ul>${bad.map((f) => `<li><code>${esc(f.rel)}</code>: ${esc(f.error)}</li>`).join('')}</ul></details>` : ''}
+</main>`, { page: 'files', data: { statusWords: STATUS } });
+}
+
 /** Up to four pictures as one tile: one fills it, two side by side, three or four in a grid. */
 export function mosaic(thumbs: string[], fallback: string) {
   const t = thumbs.slice(0, 4);
@@ -370,9 +415,9 @@ function rootCard(r: RootCardData) {
 export function recentCards(items: RecentCard[]) {
   if (!items.length) return '';
   return `<div class="recent-grid">${items.map((item) => `<a class="recent-card" href="${esc(item.url)}">
-  ${item.thumbs.length ? mosaic(item.thumbs, '') : `<span class="mosaic icon ${item.kind === 'workspace' ? 'dir' : 'cube'}"></span>`}
+  ${item.thumbs.length ? mosaic(item.thumbs, '') : `<span class="mosaic icon ${item.kind === 'package' ? 'cube' : 'dir'}"></span>`}
   <span class="recent-title">${esc(item.title)}</span>
-  <span class="recent-kind">${item.kind === 'workspace' ? 'Workspace' : 'Package'}</span>
+  <span class="recent-kind">${item.kind === 'package' ? 'File' : 'Folder'}</span>
 </a>`).join('\n')}</div>`;
 }
 
@@ -382,13 +427,18 @@ export function connectPage(u: Urls, info: ReturnType<typeof agentConnection>) {
 }
 
 /**
- * The start screen: Recent, the person's own packages ("Your files"), TopoTopo's built-in assets (each opens in the
- * editor in try mode). Workspaces and libraries are folded away at the end. The search finds every package by name, tag
- * and the packages it uses, and their outputs by name, kind and tag.
+ * The start screen: New, Open…, Open folder…, Recent, the person's own files ("Your files", each opens in the editor),
+ * TopoTopo's built-in assets (each opens in the editor in try mode). The search finds every file by name, tag and what
+ * it uses, and their assets by name, kind and tag. Workspaces, libraries and versions show only with the advanced
+ * switch (the link at the end), folded away; then the cards are the old ones, which open the package's page.
  */
 export function frontPage(d: WebData, u: Urls): string {
+  const adv = !!d.advanced;
+  const builtinWhere = (c: CardData) => (c.lib === BUILTIN_LIBRARY.name ? 'Built-in' : undefined);
+  const cardFor = (c: CardData) => (adv ? card(c, u) : fileCard(c, u, builtinWhere(c)));
   const outputs = d.packages.reduce((n, c) => n + (c.outputs?.length ?? 0), 0);
   const total = d.packages.length;
+  const things = adv ? 'package' : 'file';
   const ws = d.workspaces.length
     ? `<div class="rgrid big">${d.workspaces.map(rootCard).join('\n')}</div>`
     : '<p class="empty">No workspace registered yet.</p>';
@@ -404,16 +454,22 @@ export function frontPage(d: WebData, u: Urls): string {
   </a>`).join('\n')}</div>`).join('\n');
   return shell('TopoTopo', u, `<header class="bar front-bar">
   <a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a>
-  <input id="search" type="search" placeholder="Search ${total} package${total === 1 ? '' : 's'}${outputs ? ` and ${outputs} asset${outputs === 1 ? '' : 's'}` : ''}" autocomplete="off" aria-label="Search packages${outputs ? ' and their assets' : ''}">
+  <input id="search" type="search" placeholder="Search ${total} ${things}${total === 1 ? '' : 's'}${outputs ? ` and ${outputs} asset${outputs === 1 ? '' : 's'}` : ''}" autocomplete="off" aria-label="Search ${things}s${outputs ? ' and their assets' : ''}">
   <button id="clear" class="btn" type="button" hidden title="clear the search">Clear</button>
   <a class="btn primary" href="/new-package">New</a>
-  <button class="btn" type="button" data-open-folder hidden>Open…</button>
+  <button class="btn" type="button" data-open-file title="Open a .topo file in the editor">Open…</button>
+  <button class="btn" type="button" data-open-folder title="See every .topo file in a folder">Open folder…</button>
   <a class="btn" href="/connect">${CONNECT_TITLE}</a>
   <a href="/previews">Previews</a>
   <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
 </header>
 <main class="wrap front">
 <p class="open-error notice" role="alert" hidden></p>
+<form class="open-path" hidden>
+  <label for="open-path" data-open-label></label>
+  <span class="open-path-row"><input id="open-path" name="path" required autocomplete="off" spellcheck="false">
+  <button class="btn primary" type="submit">Open</button> <button class="btn" type="button" data-open-cancel>Cancel</button></span>
+</form>
 ${files.length ? '' : `<div class="roots"><a class="connect-card" href="/connect">
   <strong>${CONNECT_TITLE}</strong>
   <span>Connect your agent and watch it build in TopoTopo.</span>
@@ -424,7 +480,7 @@ ${files.length ? '' : `<div class="roots"><a class="connect-card" href="/connect
 </section>
 <section class="roots" id="files">
   <h2>Your files <span class="count">${files.length}</span></h2>
-  ${files.length ? `<div class="grid">${files.map((c) => card(c, u)).join('\n')}</div>` : '<p class="empty">No files yet. Choose New, or try a built-in asset below and Save as.</p>'}
+  ${files.length ? `<div class="grid">${files.map(cardFor).join('\n')}</div>` : '<p class="empty">No files yet. Choose New or Open folder…, or try a built-in asset below and Save as.</p>'}
 </section>
 ${assetCount ? `<section class="roots" id="builtin-assets">
   <h2>Built-in assets <span class="count">${assetCount}</span></h2>
@@ -432,11 +488,11 @@ ${assetCount ? `<section class="roots" id="builtin-assets">
   ${assets}
 </section>` : ''}
 <section id="results" hidden>
-  <h2>Packages <span class="count" id="found" data-total="${total}">${total}</span></h2>
-  <div class="grid">${d.packages.map((c) => card(c, u)).join('\n')}</div>
+  <h2>${adv ? 'Packages' : 'Files'} <span class="count" id="found" data-total="${total}">${total}</span></h2>
+  <div class="grid">${d.packages.map(cardFor).join('\n')}</div>
   <p class="empty" id="nomatch" hidden>Nothing matches. <button class="btn" type="button" data-clear>Clear the search</button></p>
 </section>
-<details class="roots places" id="places">
+${adv ? `<details class="roots places" id="places">
   <summary>Workspaces and libraries</summary>
   <p class="actions"><a class="btn" href="/new-workspace">New workspace…</a> <a class="btn" href="/add-library">Add a library…</a></p>
   <section id="workspaces">
@@ -449,7 +505,8 @@ ${assetCount ? `<section class="roots" id="builtin-assets">
     ${libs}
     ${u.desktop || own.length ? '' : '<p class="dim small">From a terminal: <code>topotopo library add &lt;name&gt; &lt;folder&gt;</code></p>'}
   </section>
-</details>
+</details>` : ''}
+<p class="advanced-switch"><button class="link" type="button" data-advanced="${adv ? 'off' : 'on'}" title="${adv ? 'Back to files and folders only' : 'Workspaces, libraries, versions and publishing, as TopoTopo showed them before files and folders'}">${adv ? 'Hide workspaces, libraries and versions' : 'Show workspaces, libraries and versions'}</button></p>
 ${d.problems.length ? `<details class="problems"><summary>${d.problems.length} problem${d.problems.length > 1 ? 's' : ''}</summary><ul>${d.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>` : ''}
 </main>`, { page: 'front', data: { statusWords: STATUS } });
 }

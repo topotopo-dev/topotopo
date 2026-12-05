@@ -109,30 +109,69 @@ if (page === 'front') {
   document.addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement !== search) { e.preventDefault(); search.focus(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshRecent(); });
   filter();
-  // Open…: the desktop app's folder picker, then the package, workspace or folder there
-  const open = document.querySelector('[data-open-folder]'), openError = document.querySelector('.open-error');
-  if (open && window.topotopoDesktop) {
-    open.hidden = false;
-    open.addEventListener('click', async () => {
-      open.disabled = true;
+  // Open… (a .topo file, in the editor) and Open folder… (every .topo file in a folder): the desktop app's pickers; a
+  // browser has none, so each asks for the path instead
+  const openError = document.querySelector('.open-error'), openForm = document.querySelector('.open-path');
+  const openInput = openForm.querySelector('input'), openLabel = openForm.querySelector('[data-open-label]');
+  const showError = (text) => { openError.textContent = text; openError.hidden = false; };
+  const ask = async (body) => {
+    const res = await fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify(body) });
+    const result = await res.json().catch(() => ({}));
+    if (res.ok && result.url) return result.url;
+    throw new Error(result.error || 'Could not open that. Check the path and try again.');
+  };
+  // a path typed in a browser: a .topo file opens in the editor (a new tab), a folder in this page
+  const openPath = async (value) => {
+    const file = /\.topo$/i.test(value);
+    const dir = file ? value.replace(/[\\/][^\\/]*$/, '') : value;
+    const url = await ask(file ? { kind: 'package', dir, edit: true } : { kind: 'view', dir });
+    if (file) { window.open(url, '_blank', 'noopener'); openForm.hidden = true; } else location.assign(url);
+  };
+  let openKind = 'file';
+  const askPath = (kind) => {
+    openKind = kind;
+    openLabel.textContent = kind === 'file' ? 'Full path of a .topo file' : 'Full path of a folder';
+    openInput.placeholder = kind === 'file' ? 'C:\\Games\\my-game\\houses\\houses.topo' : 'C:\\Games\\my-game';
+    openForm.hidden = false;
+    openInput.focus();
+  };
+  openForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    openError.hidden = true;
+    const value = openInput.value.trim();
+    if (openKind === 'file' && !/\.topo$/i.test(value)) { showError('Enter the path of a .topo file, or choose Open folder… for a folder.'); return; }
+    try { await openPath(value); } catch (err) { showError(err.message); }
+  });
+  openForm.querySelector('[data-open-cancel]').addEventListener('click', () => { openForm.hidden = true; openError.hidden = true; });
+  const desktop = window.topotopoDesktop;
+  const button = (selector, kind, pick) => {
+    const b = document.querySelector(selector);
+    if (!b) return;
+    b.addEventListener('click', async () => {
       openError.hidden = true;
+      if (!pick) { askPath(kind); return; }
+      b.disabled = true;
+      try { await pick(); }
+      catch (err) { showError(err?.message || 'Could not open the picker. Try again.'); }
+      finally { b.disabled = false; }
+    });
+  };
+  // the desktop app opens a picked .topo file the way a double-click does
+  button('[data-open-file]', 'file', desktop?.openFile && (async () => { await desktop.openFile(); }));
+  button('[data-open-folder]', 'folder', desktop?.pickFolder && (async () => {
+    const dir = await desktop.pickFolder('Open a folder');
+    if (dir !== null) location.assign(await ask({ kind: 'view', dir }));
+  }));
+  // the advanced switch: workspaces, libraries and versions shown or not
+  for (const b of $$('[data-advanced]')) {
+    b.addEventListener('click', async () => {
+      b.disabled = true;
       try {
-        const dir = await window.topotopoDesktop.pickFolder('Open a TopoTopo folder');
-        if (dir === null) return;
-        const res = await fetch('/api/open', {
-          method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' },
-          body: JSON.stringify({ kind: 'folder', dir }),
-        });
-        const result = await res.json();
-        if (res.ok && result.url) { location.assign(result.url); return; }
-        openError.textContent = result.error || 'Could not open that folder. Try again.';
-        openError.hidden = false;
-      } catch {
-        openError.textContent = 'Could not open the folder picker. Try again.';
-        openError.hidden = false;
-      } finally {
-        open.disabled = false;
-      }
+        const res = await fetch('/api/advanced', { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ on: b.dataset.advanced === 'on' }) });
+        if (res.ok) { location.reload(); return; }
+        showError('Could not change that. Try again.');
+      } catch { showError('Could not reach TopoTopo. Open it again, then try again.'); }
+      b.disabled = false;
     });
   }
 }
@@ -428,7 +467,7 @@ if (previews) {
 }
 
 function updateCard(card) {
-  if (page === 'front') {
+  if (page === 'front' || page === 'files') {
     // a package of the person's own has its card twice: under Your files and in the search results
     for (const el of document.querySelectorAll(`.card[data-key="${CSS.escape(card.package)}"]`)) {
       const mark = el.querySelector('.status');
@@ -477,6 +516,9 @@ const offerReload = () => {
   banner.querySelector('button').addEventListener('click', () => location.reload());
   document.body.append(banner);
 };
+let leaving = false;
+window.addEventListener('beforeunload', () => { leaving = true; });
+window.addEventListener('pageshow', () => { leaving = false; });
 // The server counts this page as open while its event stream is connected.
 const es = new EventSource('/api/events');
 let bakeRevision = 0;
@@ -501,9 +543,13 @@ es.onmessage = (m) => {
     }
     return;
   }
+  // a page on its way to another (Open folder…: the folder's view lists its files, which says so here) is not reloaded:
+  // that would stop the way there
   if (page === 'front') {
-    if (ev.list) location.reload();
+    if (ev.list && !leaving) location.reload();
     else if (ev.recent) void refreshRecent();
+  } else if (page === 'files') {
+    if (ev.list && !leaving) location.reload();
   } else if (page === 'folder') {
     if (data.package && ev.package === data.package) {
       if (playing()) offerReload(); else location.reload();

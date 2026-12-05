@@ -24,11 +24,11 @@ import { thumbOptions } from '../render/preview.ts';
 import { NAMED_VIEWS } from '../render/raster.ts';
 import { MIME, appDir, threeDir } from '../viewer/server.ts';
 import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
-import { addLibrary, addWorkspace, BUILTIN_LIBRARY, loadConfig } from '../config.ts';
+import { addLibrary, addWorkspace, advancedOn, BUILTIN_LIBRARY, loadConfig, setAdvanced } from '../config.ts';
 import { initWorkspace, readWorkspace, engineFile } from '../workspace.ts';
 import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath, writeManifest } from '../package.ts';
 import type { WorkspaceManifest } from '../workspace.ts';
-import { folderKey, forgetScans, forgetScansOf, scanSingle, scanTree, unscanned } from '../scan.ts';
+import { folderKey, forgetScans, forgetScansOf, scanLibraryFolder, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
 import { MANIFEST_EXT, graphFiles, readGraphFile } from '../session.ts';
 import { packagesNamedIn } from '../graph/packages.ts';
@@ -44,10 +44,10 @@ import { CACHE_MAX_BYTES, cacheClear, cacheRoot, cacheUsage } from '../host/cook
 import { NODE_CACHE_MAX_BYTES, clearNodeCache, nodeCacheFolder, nodeCacheUsage } from '../host/diskcache.ts';
 import { TOPOTOPO_VERSION, fetchLatestVersion, isNewerVersion } from '../host/version.ts';
 import { BakeQueue, is3DOutput, OutputPreviews } from './bake.ts';
-import { connectPage, editorPage, embedPage, esc, folderBakeWords, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
+import { connectPage, editorPage, embedPage, esc, folderBakeWords, folderViewPage, frontPage, importMap, modelPage, newPackagePage, openErrorPage, outputPage, placeFormPage, previewPlaceholder, previewsPage, previewSummary, previewView, recentCards, runningWords, shell, count, storagePage } from './pages.ts';
 import { agentConnection } from './connect.ts';
 import { realFolder, resolveFolder } from './folder-path.ts';
-import type { CardData, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, ThumbnailFrame, Urls, UserRow } from './pages.ts';
+import type { CardData, FolderViewFile, OutputRow, PackageData, PreviewItem, PreviewsData, RecentCard, RootCardData, ThumbnailFrame, Urls, UserRow } from './pages.ts';
 import { recentKey, recentStore } from './recent.ts';
 import type { RecentOpen } from './recent.ts';
 import { PICTURE_STRIP, folderPage } from './folder-page.ts';
@@ -72,6 +72,8 @@ const OUTPUT_ERRORS = {
 };
 /** a folder page shows this many notes as boxes (a README first, documents before text files); the rest are listed with its other files */
 const MAX_NOTE_BOXES = 24;
+/** The most .topo files a folder's view lists (Open folder…). */
+const FOLDER_VIEW_MAX = 400;
 /** TopoTopo's built-in library is read again for its page at most this often */
 const BUILTIN_AUDIT_MS = 60_000;
 /** a page waits this long for the audit of its tree as it is, then shows the one before (or none yet) */
@@ -680,8 +682,80 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     return manifestAt(dir) && isDir(path.join(dir, 'graphs')) ? dir : null;
   };
 
-  /** The page of a package or workspace, or a working package's editor, listed first when it is not. */
-  const openPage = (kind: 'package' | 'workspace', dir: string, edit = false): string => {
+  /**
+   * A working package listed for this run as `topotopo open` lists it, when it is not yet: made a moment ago in a listed
+   * workspace or library, it is read again; inside a workspace, the workspace is listed; else the package alone.
+   * Undefined for one the web app cannot list (another package there uses its id, or its manifest cannot be read).
+   */
+  const listPackage = (dir: string, workspace = locate(realFolder(dir)).workspace, wsName = workspace ? workspaceAt(workspace)?.name ?? (slugify(path.basename(workspace)) || 'workspace') : '') => {
+    const real = realFolder(dir), key = folderKey(real);
+    let p = byDir.get(key);
+    if (p) return p;
+    // made a moment ago, before the watch noticed: the roots around it (not all of them) are read again
+    const near = scans.filter((x) => x.name !== BUILTIN_LIBRARY.name && within(real, realFolder(x.root))).map((x) => x.root);
+    if (near.length) { rescanPackages(near); p = byDir.get(key); }
+    if (!p && workspace) {
+      // the workspace the person works in is listed, as the workspace
+      if (!games.some((g) => folderKey(realFolder(g.dir)) === folderKey(workspace))) addWorkspaceRoot(workspace, wsName);
+      p = byDir.get(key);
+    } else if (!p) {
+      const m = manifestAt(dir);
+      if (!m) throw new HttpError(400, `${dir} holds no .topo file`);
+      addSingle(real, m.id);
+      p = byDir.get(key);
+    }
+    return p;
+  };
+
+  /** The folders Open folder… opened this run, by their key (a hash of the folder): /folder/<key> is the folder's view. */
+  const openedFolders = new Map<string, string>();
+  const folderViewKey = (dir: string) => crypto.createHash('sha256').update('folder\0' + folderKey(dir)).digest('hex').slice(0, 24);
+  /** Open folder…: the folder's view, which lists every .topo file in it (Recent remembers the folder). */
+  const openFolder = (dir: string) => {
+    const real = realFolder(dir);
+    if (!isDir(real)) throw new HttpError(404, `${dir} does not exist`);
+    const key = folderViewKey(real);
+    openedFolders.set(key, real);
+    rememberRecent('folder', real);
+    return `/folder/${key}`;
+  };
+  /**
+   * The working packages in a folder and below it, by the scan's rules (copies, engine build folders and dot folders
+   * skipped; a package's folder never entered), a workspace inside it too; the first FOLDER_VIEW_MAX, by path.
+   */
+  const packagesInFolder = (dir: string) => {
+    const found: { dir: string; rel: string }[] = [], seen = new Set<string>(), queue = [dir];
+    let cut = false;
+    while (queue.length && !cut) {
+      const at = queue.shift()!;
+      forgetScansOf(at);
+      const s = scanLibraryFolder('folder', at);
+      for (const p of s.packages) {
+        const k = folderKey(p.dir);
+        if (seen.has(k)) continue;
+        if (found.length === FOLDER_VIEW_MAX) { cut = true; break; }
+        seen.add(k);
+        found.push({ dir: p.dir, rel: path.relative(dir, p.dir).split(path.sep).join('/') });
+      }
+      queue.push(...s.workspaces);
+    }
+    found.sort((a, b) => byName(a.rel, b.rel));
+    return { found, cut };
+  };
+  /** A folder's view: each .topo file in it, listed for this run as `topotopo open` lists it, so it bakes and opens. */
+  const folderViewData = (dir: string) => {
+    const { found, cut } = packagesInFolder(dir);
+    const files: FolderViewFile[] = found.map((f) => {
+      let p: Package | undefined, error = 'TopoTopo cannot list it: another file there has the same name, or it cannot be read.';
+      try { p = listPackage(f.dir); } catch (e: any) { error = e?.message ?? String(e); }
+      return p ? { rel: f.rel, card: cardOf(p) } : { rel: f.rel, error };
+    });
+    return { dir, title: path.basename(dir) || dir, files, cut };
+  };
+
+  /** The page of a package or workspace, or a working package's editor, listed first when it is not; a folder's view. */
+  const openPage = (kind: 'package' | 'workspace' | 'folder', dir: string, edit = false): string => {
+    if (kind === 'folder') return openFolder(dir);
     const real = realFolder(dir), key = folderKey(real);
     if (kind === 'workspace') {
       const file = workspaceAt(dir);
@@ -724,18 +798,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         } catch { /* the folder names still say which copy it is */ }
         throw new HttpError(409, `${dir} is a copy of ${name} ${v} that ${holder} uses, which is never changed and has no page: open the package itself`);
       }
-      // made a moment ago, before the watch noticed: the roots around it (not all of them) are read again
-      const near = scans.filter((x) => x.name !== BUILTIN_LIBRARY.name && within(real, realFolder(x.root))).map((x) => x.root);
-      if (near.length) { rescanPackages(near); p = byDir.get(key); }
-      if (!p && at.workspace) {
-        // the workspace the person works in is listed, as the workspace
-        if (!games.some((g) => folderKey(realFolder(g.dir)) === folderKey(at.workspace!))) addWorkspaceRoot(at.workspace, wsName);
-        p = byDir.get(key);
-      } else if (!p) {
-        if (!m) throw new HttpError(400, `${dir} holds no .topo file`);
-        addSingle(real, m.id);
-        p = byDir.get(key);
-      }
+      p = listPackage(dir, at.workspace, wsName);
     }
     if (!p) throw new HttpError(409, `${dir} is a package the web app cannot list (another package there uses its id, or its manifest cannot be read): see its folder page`);
     const url = edit ? editPageOf(p) : pageOf(p);
@@ -1115,6 +1178,11 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const state = queue.state(p.dir);
     return unreadDefault(p, file) ? 'unread' : isBuiltin(p) ? 'ok' : !file ? 'empty' : state === 'waiting' || state === 'baking' ? state : !s ? 'new' : s.ok ? 'ok' : 'failed';
   };
+  /** A folder as a card says where it is: under the home folder, from ~. */
+  const shortFolder = (dir: string) => {
+    const home = os.homedir(), rel = path.relative(home, dir);
+    return home && rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~${path.sep}${rel}` : dir;
+  };
   const cardOf = (p: Package): CardData => {
     const s = readBakeState(p.dir);
     const m = p.manifest;
@@ -1129,6 +1197,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const version = isBuiltin(p) ? newest?.version ?? '0' : String(s?.at ?? 0);
     return {
       lib: p.lib, id: p.id, title: m.title, collection: p.collection, tags: m.tags, description: m.description, updated: p.updated, status: status(p, s), version, url: pageOf(p),
+      where: shortFolder(path.join(p.dir, `${p.id}${MANIFEST_EXT}`)), ...(m.files && Object.keys(m.files).length ? { usesFiles: Object.keys(m.files) } : {}),
       ...(pkg ? { pkg } : {}), ...(outputs ? { outputs } : {}), ...(uses.length ? { usesPackages: uses } : {}), ...(updates.length ? { updates } : {}),
     };
   };
@@ -1504,6 +1573,12 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const recentData = () => recent.read().flatMap<RecentCard>((entry) => {
     const { kind, dir } = entry, url = recentUrl(entry);
     try {
+      if (kind === 'folder') {
+        // the pictures of the files in it that this run lists
+        const inside = [...packages.values()].filter((p) => !isBuiltin(p) && within(realFolder(p.dir), dir));
+        const thumbs = inside.map(previewOf).filter((t): t is string => !!t).slice(0, 4);
+        return [{ kind, title: path.basename(dir) || dir, url, thumbs }];
+      }
       if (kind === 'workspace') {
         const title = workspaceAt(dir)?.name;
         if (!title) return [];
@@ -1598,6 +1673,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         refreshBuiltin();
         const all = [...packages.values()].filter((p) => packages.get(keyOf(p)) === p).map(cardOf).sort((a, b) => byName(a.title, b.title));
         return html(frontPage({
+          advanced: advancedOn(),
           workspaces: await Promise.all(roots.filter((r) => r.kind === 'w').map(rootCard)),
           libraries: await Promise.all(roots.filter((r) => r.kind === 'l').map(rootCard)),
           packages: all,
@@ -1614,6 +1690,8 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       if (u.pathname === '/new-package') {
         if (write) throw new HttpError(405, 'GET');
         const workspace = games.find((g) => g.name === u.searchParams.get('workspace'));
+        // New file here, in a folder's view
+        const inFolder = openedFolders.get(u.searchParams.get('folder') ?? '');
         const p = packages.get(`${BUILTIN_LIBRARY.name}/${u.searchParams.get('use')}`);
         const latest = p?.manifest.name && publishedVersions(p.dir, p.manifest.name).at(-1);
         const parts = latest ? outputsOf(latest.package, latest) : [];
@@ -1629,8 +1707,15 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         const saveAs = tried && from ? {
           try: tryId!, graph, title: from.manifest.title, name: asset || from.manifest.title, thumb: urls.thumb(from.lib, from.id),
         } : undefined;
-        return html(newPackagePage(urls, { parent: workspace?.dir ?? defaultPackageFolder, use, saveAs,
-          back: workspace ? urls.folder('w', workspace.name, '') : from ? pageOf(from) : undefined }));
+        return html(newPackagePage(urls, { parent: inFolder ?? workspace?.dir ?? defaultPackageFolder, use, saveAs,
+          back: inFolder ? `/folder/${u.searchParams.get('folder')}` : workspace ? urls.folder('w', workspace.name, '') : from ? pageOf(from) : undefined }));
+      }
+      if (seg[0] === 'folder' && seg.length === 2) {
+        if (write) throw new HttpError(405, 'GET');
+        const dir = openedFolders.get(seg[1]);
+        if (!dir) return html(missingPage('Open this folder again: choose Open folder… on the start screen.', '/'), false, 404);
+        if (!isDir(dir)) return html(missingPage(`${dir} is not there any more.`, '/'), false, 404);
+        return html(folderViewPage({ ...folderViewData(dir), key: seg[1] }, urls));
       }
       if (u.pathname === '/connect') {
         if (write) throw new HttpError(405, 'GET');
@@ -1716,8 +1801,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       const packageAction = u.pathname === '/api/package/new';
       const workspaceAction = u.pathname === '/api/workspace/new';
       const libraryAction = u.pathname === '/api/library/add';
+      const advancedAction = u.pathname === '/api/advanced';
       if (bakeAction && !write) return json(200, bakeData());
-      if (u.pathname === '/api/open' || u.pathname === '/api/stop' || storageAction || bakeAction || packageAction || workspaceAction || libraryAction) {
+      if (u.pathname === '/api/open' || u.pathname === '/api/stop' || storageAction || bakeAction || packageAction || workspaceAction || libraryAction || advancedAction) {
         // what only the program that starts the web app (and the page's own button) asks: a POST with a header that a page
         // of another origin cannot send without a preflight, which is refused (the Host and Origin checks above apply too)
         if (req.method !== 'POST') throw new HttpError(405, 'POST');
@@ -1765,10 +1851,19 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         if (packageAction) return json(200, { url: await makePackage(ask) });
         if (workspaceAction) return json(200, { url: makeWorkspace(ask) });
         if (libraryAction) return json(200, { url: addLibraryFolder(ask) });
+        if (advancedAction) {
+          if (typeof ask?.on !== 'boolean') throw new HttpError(400, 'a JSON body {"on": true | false} is expected');
+          setAdvanced(ask.on);
+          return json(200, { ok: true, advanced: advancedOn() });
+        }
         if ((typeof ask?.version === 'string' && ask.version !== TOPOTOPO_VERSION) || (typeof ask?.engine === 'string' && ask.engine !== engine)) changedSince = true;
         if (ask?.kind === 'error' && typeof ask.error === 'string') return json(200, { url: rememberOpenPage({ error: ask.error }) });
-        if ((ask?.kind !== 'package' && ask?.kind !== 'workspace' && ask?.kind !== 'folder') || typeof ask.dir !== 'string') throw new HttpError(400, 'Choose a package, workspace or folder to open.');
+        if ((ask?.kind !== 'package' && ask?.kind !== 'workspace' && ask?.kind !== 'folder' && ask?.kind !== 'view') || typeof ask.dir !== 'string') throw new HttpError(400, 'Choose a package, workspace or folder to open.');
         const dir = path.resolve(ask.dir);
+        // Open folder… on the start screen: the folder's view, every .topo file in it
+        if (ask.kind === 'view') return json(200, { url: openFolder(dir) });
+        // `topotopo open <folder>`: a package's folder opens its package, a workspace's its workspace, another offers
+        // Make it a package
         if (ask.kind === 'folder') {
           if (!isDir(dir)) throw new HttpError(404, `${dir} does not exist`);
           const p = packageAt(dir);

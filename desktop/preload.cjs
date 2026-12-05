@@ -34,6 +34,7 @@ if (process.versions.electron) {
   if (process.isMainFrame && process.argv.includes('--topotopo-origin=' + location.origin)) {
     contextBridge.exposeInMainWorld('topotopoDesktop', {
       pickFolder: title => ipcRenderer.invoke('topotopo:pick-folder', title),
+      openFile: () => ipcRenderer.invoke('topotopo:open-file'),
     });
     if (location.pathname === '/') {
       window.addEventListener('DOMContentLoaded', () => {
