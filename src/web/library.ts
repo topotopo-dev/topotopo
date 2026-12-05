@@ -10,7 +10,7 @@ import { graphFiles, readGraphFile } from '../session.ts';
 import { loadConfig } from '../config.ts';
 import type { WebConfig, LibraryRef } from '../config.ts';
 import type { PackageLink, PackageManifest } from '../package.ts';
-import { manifestAt, parseManifest, packageRepoFiles, slugify, within, writeManifest } from '../package.ts';
+import { filesAt, manifestAt, parseManifest, packageRepoFiles, readManifest, slugify, within, writeAtomic, writeManifest } from '../package.ts';
 import { folderKey, forgetScans, scanLibraryFolder, unscanned } from '../scan.ts';
 import type { Package, Scan } from '../scan.ts';
 import { engineFile, readWorkspace, scanWorkspace } from '../workspace.ts';
@@ -19,7 +19,10 @@ import { realFolder } from './folder-path.ts';
 
 export type { Package };
 
-/** Bumped when the baked files change shape (render options, GLB options), so every package bakes again. */
+/**
+ * Bumped when the baked files change shape (render options, GLB options), so every package bakes again. A new TopoTopo
+ * version alone does not: a file's picture and preview stay with it (.web/ beside its .topo) until the file changes.
+ */
 export const BAKE_VERSION = 1;
 /** a library name or package id: lower-case letters, digits, "-" and "_", starting with a letter or digit (the package name rule) */
 export { ID_RE };
@@ -27,10 +30,6 @@ export { ID_RE };
 /** Folder names a scan never enters (src/scan.ts), which no package path may hold. */
 const SKIPPED = new Set(['node_modules', 'topotopo-packages', 'binaries', 'intermediate', 'saved', 'deriveddatacache', '__externalactors__', '__externalobjects__']);
 const jsonFiles = (dir: string) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort(); } catch { return []; } };
-const PKG_VERSION = (() => {
-  // package.json sits two levels above both src/web/library.ts and dist/web/library.js
-  try { return String(JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version); } catch { return '0'; }
-})();
 
 export interface BakeState {
   key: string;
@@ -192,22 +191,78 @@ export function readGraph(dir: string, name: string): any {
 export const webDir = (dir: string) => path.join(dir, '.web');
 
 /**
- * What a bake depends on: the bake version, the package version, the manifest's graph and bake choice, every graph
- * and asset file's content, each input file's path, size and time, and the package lock (the versions it uses).
+ * What a bake depends on: the bake version, the manifest's graph and bake choice, every graph and asset file's content,
+ * each input file's path, size and time, the package lock (the versions it uses), and the same of each .topo file it
+ * uses by path ("files"), and theirs. Not TopoTopo's version: a new TopoTopo keeps the pictures a file has.
  */
 export function bakeKey(dir: string, m: PackageManifest): string {
   const h = createHash('sha256');
-  h.update(`${BAKE_VERSION}|${PKG_VERSION}|${m.graph}|${JSON.stringify(m.bake)}\n`);
+  h.update(`${BAKE_VERSION}|${m.graph}|${JSON.stringify(m.bake)}\n`);
+  hashContent(h, dir);
+  // the files it uses by path, live: a saved houses file makes the map's picture again
+  const seen = new Set([folderKey(dir)]);
+  const used = (at: string, man: PackageManifest, depth: number) => {
+    if (depth > 24) return;
+    for (const [alias, abs] of Object.entries(filesAt(at, man))) {
+      const k = folderKey(abs);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      h.update(`file ${alias}\n`);
+      hashContent(h, abs);
+      let other: PackageManifest | null = null;
+      try { other = manifestAt(abs) ? readManifest(abs) : null; } catch { /* the cook says what is wrong with it */ }
+      if (other) used(abs, other, depth + 1);
+    }
+  };
+  used(dir, m, 0);
+  return h.digest('hex').slice(0, 32);
+}
+
+/** A package folder's graphs, assets, inputs (path, size, time) and lock, into a bake key. */
+function hashContent(h: ReturnType<typeof createHash>, dir: string) {
+  for (const c of contentChunks(dir)) h.update(c);
+}
+
+/** What hashContent hashes, in order. */
+function contentChunks(dir: string): (string | Buffer)[] {
+  const out: (string | Buffer)[] = [];
   // the graphs (graphs/ and those beside the manifest) and the assets
   const files = [...graphFiles(dir).values(), ...jsonFiles(path.join(dir, 'assets')).map((f) => path.join(dir, 'assets', f))];
   for (const f of files) {
-    h.update(`${path.relative(dir, f).split(path.sep).join('/')}\n`);
-    try { h.update(fs.readFileSync(f)); } catch { /* removed meanwhile */ }
+    out.push(`${path.relative(dir, f).split(path.sep).join('/')}\n`);
+    try { out.push(fs.readFileSync(f)); } catch { /* removed meanwhile */ }
   }
-  for (const f of listFiles(path.join(dir, 'inputs'))) h.update(`inputs/${f.path}|${f.size}|${f.mtime}\n`);
+  for (const f of listFiles(path.join(dir, 'inputs'))) out.push(`inputs/${f.path}|${f.size}|${f.mtime}\n`);
   const lock = path.join(dir, 'packages', 'lock.json');
-  if (fs.existsSync(lock)) { h.update('packages/lock.json\n'); try { h.update(fs.readFileSync(lock)); } catch { /* removed meanwhile */ } }
-  return h.digest('hex').slice(0, 32);
+  if (fs.existsSync(lock)) { out.push('packages/lock.json\n'); try { out.push(fs.readFileSync(lock)); } catch { /* removed meanwhile */ } }
+  return out;
+}
+
+/**
+ * The TopoTopo versions whose bake keys held their own version (until 0.6.2): a picture one of them made of a package
+ * as it is now is kept, not made again (bakeCurrent).
+ */
+const VERSION_KEYED = ['0.6.2', '0.6.1', '0.6.0', '0.5.3', '0.5.2', '0.5.1', '0.5.0'];
+
+/**
+ * Whether a package's bake (its picture, preview and record in .web/) is of the package as it is now. A bake an earlier
+ * TopoTopo made, whose key held that TopoTopo's version, counts when it is of the same content: its record takes the
+ * key of now, so a new TopoTopo does not make every picture again.
+ */
+export function bakeCurrent(dir: string, m: PackageManifest, s: BakeState | null = readBakeState(dir), key = bakeKey(dir, m)): boolean {
+  if (!s) return false;
+  if (s.key === key) return true;
+  if (Object.keys(m.files ?? {}).length) return false;
+  const chunks = contentChunks(dir);
+  const old = VERSION_KEYED.some((v) => {
+    const h = createHash('sha256');
+    h.update(`${BAKE_VERSION}|${v}|${m.graph}|${JSON.stringify(m.bake)}\n`);
+    for (const c of chunks) h.update(c);
+    return h.digest('hex').slice(0, 32) === s.key;
+  });
+  if (!old) return false;
+  try { writeAtomic(path.join(webDir(dir), 'bake.json'), JSON.stringify({ ...s, key }, null, 1) + '\n'); } catch { /* kept as it is: asked again next time */ }
+  return true;
 }
 
 export function readBakeState(dir: string): BakeState | null {
@@ -217,6 +272,6 @@ export function readBakeState(dir: string): BakeState | null {
 /** The package needs a bake: never baked, or something it depends on changed since. */
 export function isStale(p: Package): boolean {
   const s = readBakeState(p.dir);
-  return !s || s.key !== bakeKey(p.dir, p.manifest);
+  return !bakeCurrent(p.dir, p.manifest, s);
 }
 

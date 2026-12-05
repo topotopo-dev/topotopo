@@ -169,8 +169,8 @@ ${opts.page === 'connect' ? `<link rel="stylesheet" href="${esc(u.app('connect.c
 ${body}
 <footer class="running" id="running" data-words="${esc(JSON.stringify(runningWords()))}">
   <span role="status"><span id="running-state">TopoTopo is running</span><span id="running-editors" title="An editor stops by itself 10 minutes after its last tab is closed."></span><span id="running-memory"></span><a id="running-previews" href="/previews" hidden></a></span>
-  ${u.desktop ? '' : '<button class="btn" type="button" data-stop-topotopo title="Stops TopoTopo and its editors. Open a file to start it again." hidden>Stop TopoTopo</button>'}
-  <span class="running-version">version ${esc(TOPOTOPO_VERSION)} · ${opts.page === 'storage' ? 'Storage' : '<a href="/storage">Storage</a>'}</span>
+  <button class="btn" type="button" id="running-pause" title="Stops making pictures after the one in progress, until you resume. Nothing else stops." hidden>Pause previews</button>
+  <span class="running-version">version ${esc(TOPOTOPO_VERSION)} · ${opts.page === 'storage' ? 'Storage' : '<a href="/storage">Storage</a>'}${u.desktop ? '' : ' <button class="link" type="button" data-stop-topotopo title="Quits TopoTopo and closes its editors. Open a file to start it again." hidden>· Quit TopoTopo</button>'}</span>
 </footer>
 </body>
 </html>
@@ -465,11 +465,16 @@ export function frontPage(d: WebData, u: Urls): string {
 </header>
 <main class="wrap front">
 <p class="open-error notice" role="alert" hidden></p>
-<form class="open-path" hidden>
-  <label for="open-path" data-open-label></label>
-  <span class="open-path-row"><input id="open-path" name="path" required autocomplete="off" spellcheck="false">
-  <button class="btn primary" type="submit">Open</button> <button class="btn" type="button" data-open-cancel>Cancel</button></span>
-</form>
+<dialog class="browse" id="browse" aria-labelledby="browse-title">
+  <div class="browse-box">
+    <h2 id="browse-title">Open a folder</h2>
+    <div class="browse-places" aria-label="Places"></div>
+    <form class="browse-path"><button type="button" class="btn" data-browse-up title="Up one folder" aria-label="Up one folder">↑</button><input id="browse-path" aria-label="Folder" spellcheck="false" autocomplete="off"><button type="submit" class="btn">Go</button></form>
+    <div class="browse-list" role="list"></div>
+    <p class="browse-error" role="alert" hidden></p>
+    <div class="browse-actions"><span class="browse-hint dim small"></span><button type="button" class="btn primary" data-browse-pick>Open this folder</button><button type="button" class="btn" data-browse-cancel>Cancel</button></div>
+  </div>
+</dialog>
 ${files.length ? '' : `<div class="roots"><a class="connect-card" href="/connect">
   <strong>${CONNECT_TITLE}</strong>
   <span>Connect your agent and watch it build in TopoTopo.</span>

@@ -13,7 +13,8 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { addLibrary, addWorkspace, loadConfig, removeLibrary } from '../src/config.ts';
 import { initPackage, manifestAt, manifestFile, oldManifest, packageId, startPackage, notPackageFiles, parseManifest, packageDirOf, readManifest, slugify, writeManifest } from '../src/package.ts';
-import { bakeKey, createPackage, isStale, readBakeState, scanAll, scanLibrary } from '../src/web/library.ts';
+import { BAKE_VERSION, bakeKey, createPackage, isStale, readBakeState, scanAll, scanLibrary } from '../src/web/library.ts';
+import { createHash } from 'node:crypto';
 import { forgetScans, scanTree } from '../src/scan.ts';
 import { LIBRARY_FILE, librariesFor, libraryName, locate } from '../src/package.ts';
 import { initWorkspace, parseWorkspace, readWorkspace, workspaceText } from '../src/workspace.ts';
@@ -207,6 +208,39 @@ section('bake');
   fs.writeFileSync(path.join(p.dir, 'graphs', 'other.json'), JSON.stringify(BOX));
   const p2 = scanLibrary(lib).packages.find((x) => x.id === 'lantern')!;
   check(isStale(p2) && (await bakePackage(p2.dir)).ok, 'the manifest\'s graph choice is part of the key, and is what bakes');
+  // a new TopoTopo keeps the pictures: a bake an earlier one made (its version in the key) of the same content is current
+  {
+    const k = bakeKey(p2.dir, p2.manifest), state = readBakeState(p2.dir)!;
+    const files = [path.join(p2.dir, 'graphs', 'main.json'), path.join(p2.dir, 'graphs', 'other.json')].sort();
+    const h = createHash('sha256');
+    h.update(`${BAKE_VERSION}|0.6.1|${p2.manifest.graph}|${JSON.stringify(p2.manifest.bake)}\n`);
+    // what the key hashes, as 0.6.1 hashed it: each graph and asset (by path), each input (path, size, time), the lock
+    const { graphFiles } = await import('../src/session.ts');
+    const { listFiles } = await import('../src/web/library.ts');
+    for (const f of [...graphFiles(p2.dir).values()]) { h.update(`${path.relative(p2.dir, f).split(path.sep).join('/')}\n`); h.update(fs.readFileSync(f)); }
+    for (const f of listFiles(path.join(p2.dir, 'inputs'))) h.update(`inputs/${f.path}|${f.size}|${f.mtime}\n`);
+    const old = h.digest('hex').slice(0, 32);
+    fs.writeFileSync(path.join(p2.dir, '.web', 'bake.json'), JSON.stringify({ ...state, key: old }));
+    check(files.length === 2 && old !== k && !isStale(p2) && readBakeState(p2.dir)?.key === k && readBakeState(p2.dir)?.at === state.at,
+      'a picture TopoTopo 0.6.1 made of the package as it is stays: its record takes the key of now, nothing bakes again');
+    fs.writeFileSync(path.join(p2.dir, '.web', 'bake.json'), JSON.stringify({ ...state, key: 'f'.repeat(32) }));
+    check(isStale(p2), 'a record of other content is stale');
+    fs.writeFileSync(path.join(p2.dir, '.web', 'bake.json'), JSON.stringify(state));
+  }
+  // a file that uses another by path makes its picture again when that file is saved
+  {
+    const houses = path.join(tmp, 'by-path', 'houses'), map = path.join(tmp, 'by-path', 'map');
+    fs.mkdirSync(path.join(houses, 'graphs'), { recursive: true });
+    fs.mkdirSync(path.join(map, 'graphs'), { recursive: true });
+    fs.writeFileSync(path.join(houses, 'houses.topo'), JSON.stringify({ title: 'Houses', graph: 'main' }));
+    fs.writeFileSync(path.join(houses, 'graphs', 'main.json'), JSON.stringify(BOX));
+    fs.writeFileSync(path.join(map, 'map.topo'), JSON.stringify({ title: 'Map', graph: 'main', files: { houses: '../houses' } }));
+    fs.writeFileSync(path.join(map, 'graphs', 'main.json'), JSON.stringify(BOX));
+    const before = bakeKey(map, readManifest(map));
+    fs.writeFileSync(path.join(houses, 'graphs', 'main.json'), JSON.stringify({ ...BOX, vars: { width: 9 } }));
+    const after = bakeKey(map, readManifest(map));
+    check(before !== after && bakeKey(map, readManifest(map)) === after, 'a saved file that another uses by path changes that file\'s bake key');
+  }
   const noGraph = scanLibrary(lib).packages.find((x) => x.id === 'crate-big')!.dir;
   const none = await bakePackage(noGraph);
   check(!none.ok && /no graph "main"/.test(none.error ?? ''), 'a package without its graph says so');

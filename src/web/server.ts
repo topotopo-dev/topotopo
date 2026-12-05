@@ -23,7 +23,7 @@ import { encodePNG } from '../render/png.ts';
 import { thumbOptions } from '../render/preview.ts';
 import { NAMED_VIEWS } from '../render/raster.ts';
 import { MIME, appDir, threeDir } from '../viewer/server.ts';
-import { bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
+import { bakeCurrent, bakeKey, webDir, listFiles, placeNamed, readBakeState, scanAll, scanLibrary, workspaceRef } from './library.ts';
 import { addLibrary, addWorkspace, advancedOn, BUILTIN_LIBRARY, loadConfig, setAdvanced } from '../config.ts';
 import { initWorkspace, readWorkspace, engineFile } from '../workspace.ts';
 import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWorkspace, packageDirOf, readManifest, slugify, workspaceAt, workspaceFilePath, writeManifest } from '../package.ts';
@@ -74,6 +74,8 @@ const OUTPUT_ERRORS = {
 const MAX_NOTE_BOXES = 24;
 /** The most .topo files a folder's view lists (Open folder…). */
 const FOLDER_VIEW_MAX = 400;
+/** The most folders the Browse dialog lists in one folder. */
+const BROWSE_MAX = 2000;
 /** TopoTopo's built-in library is read again for its page at most this often */
 const BUILTIN_AUDIT_MS = 60_000;
 /** a page waits this long for the audit of its tree as it is, then shows the one before (or none yet) */
@@ -472,7 +474,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     if (!file || unreadDefault(p, file)) return;
     try {
       const key = bakeKey(p.dir, p.manifest);
-      if (!queue.wasSkipped(p.dir, key) && readBakeState(p.dir)?.key !== key) queue.add(p.dir);
+      if (!queue.wasSkipped(p.dir, key) && !bakeCurrent(p.dir, p.manifest, readBakeState(p.dir), key)) queue.add(p.dir);
     } catch { /* removed meanwhile */ }
   };
   // the audits: each tree's walk and flags, made when a page asks and made again soon after something in that tree
@@ -718,6 +720,33 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     openedFolders.set(key, real);
     rememberRecent('folder', real);
     return `/folder/${key}`;
+  };
+  /**
+   * The start screen's Browse dialog (a browser has no folder picker): a folder's subfolders and, for Open…, its .topo
+   * files, with the places to start from (home, Documents, Desktop, the drives on Windows). A folder that cannot be read
+   * says so; one that is not there falls back to home.
+   */
+  const browseFolder = (asked: unknown, files: boolean) => {
+    const home = os.homedir();
+    let dir = typeof asked === 'string' && asked.trim() && path.isAbsolute(asked.trim()) ? path.resolve(asked.trim()) : home;
+    if (!isDir(dir)) dir = home;
+    const places: { name: string; path: string }[] = [{ name: 'Home', path: home }];
+    for (const name of ['Documents', 'Desktop']) if (isDir(path.join(home, name))) places.push({ name, path: path.join(home, name) });
+    if (process.platform === 'win32') {
+      for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+        const drive = `${letter}:\\`;
+        try { if (fs.statSync(drive).isDirectory()) places.push({ name: `${letter}:`, path: drive }); } catch { /* no such drive */ }
+      }
+    } else places.push({ name: '/', path: '/' });
+    const parent = path.dirname(dir) === dir ? null : path.dirname(dir);
+    let entries: fs.Dirent[] = [], error: string | undefined;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e: any) { error = `TopoTopo cannot read this folder (${e?.code ?? e?.message ?? e}).`; }
+    const hidden = (n: string) => n.startsWith('.') || n.startsWith('$') || /^(system volume information|node_modules)$/i.test(n);
+    const folders = entries.filter((e) => (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(dir, e.name)))) && !hidden(e.name)).map((e) => e.name).sort(byName).slice(0, BROWSE_MAX)
+      .map((name) => ({ name, path: path.join(dir, name) }));
+    const topo = files ? entries.filter((e) => e.isFile() && e.name.toLowerCase().endsWith(MANIFEST_EXT)).map((e) => e.name).sort(byName)
+      .map((name) => ({ name, path: path.join(dir, name) })) : [];
+    return { dir, parent, places, folders, files: topo, ...(entries.length > BROWSE_MAX ? { cut: true } : {}), ...(error ? { error } : {}) };
   };
   /**
    * The working packages in a folder and below it, by the scan's rules (copies, engine build folders and dot folders
@@ -1802,8 +1831,9 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
       const workspaceAction = u.pathname === '/api/workspace/new';
       const libraryAction = u.pathname === '/api/library/add';
       const advancedAction = u.pathname === '/api/advanced';
+      const browseAction = u.pathname === '/api/browse';
       if (bakeAction && !write) return json(200, bakeData());
-      if (u.pathname === '/api/open' || u.pathname === '/api/stop' || storageAction || bakeAction || packageAction || workspaceAction || libraryAction || advancedAction) {
+      if (u.pathname === '/api/open' || u.pathname === '/api/stop' || storageAction || bakeAction || packageAction || workspaceAction || libraryAction || advancedAction || browseAction) {
         // what only the program that starts the web app (and the page's own button) asks: a POST with a header that a page
         // of another origin cannot send without a preflight, which is refused (the Host and Origin checks above apply too)
         if (req.method !== 'POST') throw new HttpError(405, 'POST');
@@ -1851,6 +1881,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
         if (packageAction) return json(200, { url: await makePackage(ask) });
         if (workspaceAction) return json(200, { url: makeWorkspace(ask) });
         if (libraryAction) return json(200, { url: addLibraryFolder(ask) });
+        if (browseAction) return json(200, browseFolder(ask?.dir, ask?.files === true));
         if (advancedAction) {
           if (typeof ask?.on !== 'boolean') throw new HttpError(400, 'a JSON body {"on": true | false} is expected');
           setAdvanced(ask.on);
