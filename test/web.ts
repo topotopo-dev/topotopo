@@ -50,12 +50,15 @@ process.env.TOPOTOPO_HOME = path.join(tmp, 'home');
 process.env.TOPOTOPO_PORT = '0';
 process.env.TOPOTOPO_WEB_PORT = '0';
 delete process.env.TOPOTOPO_LIBRARIES;
+// most sections here test workspaces, libraries, versions and package pages: the advanced switch is on for them
+// ("the simpler app" turns it off)
+process.env.TOPOTOPO_ADVANCED = '1';
 fs.writeFileSync(process.env.TOPOTOPO_CONFIG, JSON.stringify({ libraries: [{ name: 'game', path: path.join(tmp, 'lib') }] }));
 let failures = 0, passes = 0;
 const check = (cond: any, msg: string) => { if (cond) passes++; else failures++; console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`); };
 const section = (s: string) => console.log(`\n== ${s}`);
 // the start screen's search results (the person's own packages have their card under Your files too)
-const searchResults = (html: string) => html.slice(html.indexOf('<section id="results"'), html.indexOf('<details class="roots places"'));
+const searchResults = (html: string) => html.slice(html.indexOf('<section id="results"'), html.includes('<details class="roots places"') ? html.indexOf('<details class="roots places"') : html.indexOf('<p class="advanced-switch"'));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (pred: () => boolean | Promise<boolean>, ms: number) => { const t0 = Date.now(); while (!(await pred()) && Date.now() - t0 < ms) await sleep(100); return pred(); };
 function bakeState(dir: string): BakeState | null {
@@ -230,9 +233,9 @@ try {
       const titles = (markup: string) => [...markup.matchAll(/class="recent-title">([^<]+)</g)].map((m) => m[1]);
       check(titles(row).join('|') === 'Part 2|studio|Part 6|Part 5|Part 4|Part 3|Part 1|Stool',
         `Recent keeps eight entries in newest-first order and moves reopened entries up (${titles(row).join(', ')})`);
-      check(/class="recent-title">Part 2<\/span>\s*<span class="recent-kind">Package<\/span>/.test(row)
-        && /class="recent-title">studio<\/span>\s*<span class="recent-kind">Workspace<\/span>/.test(row),
-        'Recent identifies packages and workspaces under their names');
+      check(/class="recent-title">Part 2<\/span>\s*<span class="recent-kind">File<\/span>/.test(row)
+        && /class="recent-title">studio<\/span>\s*<span class="recent-kind">Folder<\/span>/.test(row),
+        'Recent identifies files and folders (a workspace is a folder) under their names');
       const workspaceLink = /href="([^"]+)"[^>]*>[\s\S]*?class="recent-title">studio<\//.exec(row.split('</a>')[1] ?? '')?.[1];
       web.close();
       fs.renameSync(path.join(documents, 'Part 2'), path.join(home, 'Moved away'));
@@ -543,7 +546,8 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
         'workspace and editor opens return routes with canonical folder identity, and a normal package open keeps its page');
       check(builtin.status === 200 && builtin.url === `/p/topotopo/${builtinLibrary()[0].id}/edit` && path.basename(path.dirname(builtin.dir ?? '')) === 'try'
         && path.basename(builtin.dir ?? '') === builtinLibrary()[0].id, `opening a built-in package for editing opens it to try, in its try copy's folder (${builtin.url ?? builtin.error}; ${builtin.dir})`);
-      // Open… on the start screen: a folder with a .topo file opens as a package, one with a .topows file as a workspace
+      // `topotopo open <folder>`: a folder with a .topo file opens as a package, one with a .topows file as a workspace;
+      // Open folder… on the start screen opens any folder as the view of the .topo files in it
       const loose = path.join(tmp, 'open-folder', 'Loose Crate'), yard = path.join(tmp, 'open-folder', 'Yard');
       write(path.join(loose, 'crate.topo'), { title: 'Crate', graph: 'main' });
       write(path.join(loose, 'graphs', 'main.json'), BOX);
@@ -551,7 +555,10 @@ if (path.basename(process.argv[1] ?? '') === 'bake-worker.ts' && process.argv[3]
       const looseOpen = await post(port, '/api/open', { kind: 'folder', dir: loose });
       const yardOpen = await post(port, '/api/open', { kind: 'folder', dir: yard });
       check(looseOpen.status === 200 && looseOpen.url === '/l/crate/' && yardOpen.status === 200 && yardOpen.url === '/w/yard/',
-        `Open… on a folder with a .topo file opens its package, and on one with a .topows file its workspace (${looseOpen.url ?? looseOpen.error}; ${yardOpen.url ?? yardOpen.error})`);
+        `open on a folder with a .topo file opens its package, and on one with a .topows file its workspace (${looseOpen.url ?? looseOpen.error}; ${yardOpen.url ?? yardOpen.error})`);
+      const looseView = await post(port, '/api/open', { kind: 'view', dir: loose }), yardView = await post(port, '/api/open', { kind: 'view', dir: yard });
+      check(/^\/folder\/[0-9a-f]{24}$/.test(looseView.url ?? '') && /^\/folder\/[0-9a-f]{24}$/.test(yardView.url ?? '') && looseView.url !== yardView.url,
+        `Open folder… on a package's folder or a workspace's opens the folder's view (${looseView.url ?? looseView.error}; ${yardView.url ?? yardView.error})`);
       const portOfEditor = async () => {
         const r = await reqAt(port, `${edit.url}?wait=1`);
         return JSON.parse(r.body.toString()) as { ok?: boolean; url?: string; dir?: string };
@@ -1360,14 +1367,15 @@ if (process.argv[2] === 'edit') {
   {
     check(esc(`<a href="x">'&`) === '&lt;a href=&quot;x&quot;&gt;&#39;&amp;', 'esc');
     const u = { home: '/', package: () => '/p', thumb: () => '/t', glb: () => '/g', embed: () => '/e', file: () => '/f', edit: () => '/edit', folder: () => '/w/', raw: () => '/r', model: () => '/m', asset: (n: string) => n, app: (n: string) => n, three: '/3/' };
-    const html = frontPage({ workspaces: [], libraries: [], packages: [], problems: ['<script>'] }, u);
+    const html = frontPage({ advanced: true, workspaces: [], libraries: [], packages: [], problems: ['<script>'] }, u);
     check(html.includes('&lt;script&gt;') && html.includes('library add') && html.includes('workspace init'), 'problems are escaped; an empty web app says how to add a workspace and a library');
     check(html.indexOf('<details class="problems">') > html.indexOf('id="libraries"') && html.indexOf('id="libraries"') > html.indexOf('id="workspaces"'), 'the front page: the workspaces and libraries first, problems after them');
     const card = { lib: 'game', id: 'shed', title: 'Shed', collection: '', description: '', tags: [], status: 'baked' } as any;
-    const start = frontPage({
-      workspaces: [], libraries: [], problems: [], packages: [card, { ...card, lib: BUILTIN_LIBRARY.name, id: 'architecture', title: 'Architecture' }],
+    const startData = {
+      workspaces: [], libraries: [], problems: [], packages: [{ ...card, where: '~/games/shed/shed.topo', usesFiles: ['houses'], pkg: { name: 'fax/shed', version: '1.0.0' } }, { ...card, lib: BUILTIN_LIBRARY.name, id: 'architecture', title: 'Architecture' }],
       builtinAssets: [{ title: 'Architecture', assets: [{ label: 'Arch', open: '/p/topotopo/architecture/edit?graph=arch', thumb: '/a.png' }] }],
-    }, u);
+    };
+    const start = frontPage({ ...startData, advanced: true }, u);
     const at = (s: string) => start.indexOf(s);
     check(at('id="recent"') < at('id="files"') && at('id="files"') < at('id="builtin-assets"') && at('id="builtin-assets"') < at('<details class="roots places" id="places">')
       && at('<details class="roots places" id="places">') < at('id="workspaces"') && /<a class="btn primary" href="\/new-package">New<\/a>/.test(start),
@@ -1376,6 +1384,95 @@ if (process.argv[2] === 'edit') {
     check(files.includes('data-key="game/shed"') && !files.includes('architecture'), 'Your files lists the person\'s own packages and not the built-in ones');
     check(/<a class="asset" href="\/p\/topotopo\/architecture\/edit\?graph=arch" target="_blank" rel="noopener">[\s\S]*?<img src="\/a\.png"[\s\S]*?<span class="asset-title">Arch<\/span>/.test(start),
       'a built-in asset is a tile that opens its graph in the editor');
+    // the simpler app (the advanced switch off): no workspaces or libraries, files open in the editor, Open… and Open folder…
+    const simple = frontPage(startData, u);
+    const simpleFiles = simple.slice(simple.indexOf('id="files"'), simple.indexOf('id="builtin-assets"'));
+    check(!simple.includes('id="places"') && !simple.includes('workspace init') && simple.includes('data-advanced="on"') && start.includes('data-advanced="off"')
+      && simple.includes('>Show workspaces, libraries and versions<') && start.includes('>Hide workspaces, libraries and versions<'),
+      'the start screen hides workspaces and libraries until the advanced switch at its end is on');
+    check(/<button class="btn" type="button" data-open-file[^>]*>Open…<\/button>/.test(simple) && /<button class="btn" type="button" data-open-folder[^>]*>Open folder…<\/button>/.test(simple)
+      && simple.includes('<form class="open-path" hidden>') && simple.includes('placeholder="Search 2 files'),
+      'the start screen has Open… and Open folder… (a path field where there is no picker), and searches files');
+    check(/<a class="card file" href="\/edit" target="_blank" rel="noopener" data-key="game\/shed"/.test(simpleFiles) && simpleFiles.includes('~/games/shed/shed.topo') && simpleFiles.includes('uses houses')
+      && !simpleFiles.includes('fax/shed') && !simpleFiles.includes('class="pkg"') && searchResults(simple).includes('>Built-in<') && searchResults(simple).includes('<h2>Files '),
+      'a file\'s card opens it in the editor and says where it is and what it uses, with no package name or version');
+  }
+
+  section('the simpler app: files, Open folder…, the advanced switch');
+  {
+    delete process.env.TOPOTOPO_ADVANCED;
+    const configFile = process.env.TOPOTOPO_CONFIG!;
+    const configText = fs.readFileSync(configFile, 'utf8');
+    const postOpen = async (url: string, body: object, guard = true) => {
+      const res = await fetch(new URL(url, `http://127.0.0.1:${g.port}`), {
+        method: 'POST', headers: { origin: `http://127.0.0.1:${g.port}`, 'content-type': 'application/json', ...(guard ? { 'x-topotopo-open': '1' } : {}) },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, ...await res.json().catch(() => ({})) as { url?: string; error?: string; advanced?: boolean } };
+    };
+    try {
+      const front = (await req('/')).body.toString();
+      check(!front.includes('id="places"') && front.includes('data-advanced="on"') && /<a class="card file" href="\/p\/game\/[a-z0-9_-]+\/edit" target="_blank"/.test(front),
+        'by default the start screen hides workspaces and libraries, and a file\'s card opens the editor');
+      check((await postOpen('/api/advanced', { on: true }, false)).status === 403 && (await postOpen('/api/advanced', { on: 'yes' })).status === 400,
+        'the advanced switch takes only the page\'s own guarded request, with on true or false');
+      const on = await postOpen('/api/advanced', { on: true });
+      const shown = (await req('/')).body.toString();
+      check(on.status === 200 && on.advanced === true && JSON.parse(fs.readFileSync(configFile, 'utf8')).advanced === true
+        && JSON.parse(fs.readFileSync(configFile, 'utf8')).libraries?.length === 1 && shown.includes('id="places"') && shown.includes('data-advanced="off"')
+        && /<a class="card" href="\/l\/game\//.test(shown),
+        'the advanced switch writes "advanced": true to the config (keeping the rest) and brings back workspaces, libraries and package pages');
+      const off = await postOpen('/api/advanced', { on: false });
+      check(off.status === 200 && off.advanced === false && !('advanced' in JSON.parse(fs.readFileSync(configFile, 'utf8'))) && !(await req('/')).body.toString().includes('id="places"'),
+        'turned off, the switch leaves the config without "advanced"');
+
+      // fax's example: my-game/ holds a map that uses houses beside it, a landscape, and a crate further down
+      const game = path.join(tmp, 'simpler', 'my-game');
+      write(path.join(game, 'map', 'map.topo'), { title: 'Map', graph: 'main', files: { houses: '../houses' } });
+      write(path.join(game, 'map', 'graphs', 'main.json'), BOX);
+      write(path.join(game, 'houses', 'houses.topo'), { title: 'Houses', graph: 'main' });
+      write(path.join(game, 'houses', 'graphs', 'main.json'), BOX);
+      write(path.join(game, 'landscape', 'landscape.topo'), { title: 'Landscape', graph: 'main' });
+      write(path.join(game, 'landscape', 'graphs', 'main.json'), BOX);
+      write(path.join(game, 'props', 'barrel', 'barrel.topo'), { title: 'Barrel', graph: 'main' });
+      write(path.join(game, 'props', 'barrel', 'graphs', 'main.json'), BOX);
+      // copies and hidden or build folders are no files of the game's
+      write(path.join(game, 'topotopo-packages', 'topotopo', 'walls', 'walls.topo'), { title: 'Copied walls', graph: 'main' });
+      write(path.join(game, '.cache', 'ghost', 'ghost.topo'), { title: 'Ghost', graph: 'main' });
+      write(path.join(game, 'node_modules', 'dep', 'dep.topo'), { title: 'Dependency', graph: 'main' });
+      write(path.join(game, 'Saved', 'old', 'old.topo'), { title: 'Saved copy', graph: 'main' });
+      const opened = await postOpen('/api/open', { kind: 'view', dir: game });
+      check(opened.status === 200 && /^\/folder\/[0-9a-f]{24}$/.test(opened.url ?? ''), `Open folder… gives the folder's view (${opened.url ?? opened.error})`);
+      const view = await req(opened.url!);
+      const html = view.body.toString();
+      const cards = [...html.matchAll(/<a class="card file" href="(\/p\/[^"]+\/edit)"[^>]*data-key="([^"]+)"/g)];
+      const paths = [...html.matchAll(/<span class="sub" title="([^"]+)">/g)].map((m) => m[1]);
+      check(view.status === 200 && cards.length === 4 && JSON.stringify(paths) === JSON.stringify(['houses/houses.topo', 'landscape/landscape.topo', 'map/map.topo', 'props/barrel/barrel.topo']),
+        `the folder's view lists every .topo file in it and below, by path, each opening its editor (${paths.join(', ')})`);
+      check(!/Copied walls|Ghost|Dependency|Saved copy/.test(html), 'copies, dot folders, node_modules and engine build folders are left out');
+      check(/map\/map\.topo<\/bdi><\/span>\s*<span class="uses">uses houses<\/span>/.test(html) && html.includes('<h1>my-game</h1>')
+        && html.includes(`href="/new-package?folder=${opened.url!.slice('/folder/'.length)}"`),
+        'a file\'s card says which files it uses; the view is titled by the folder and has New file here');
+      check(cards.every((c) => c[1] === `/p/${c[2]}/edit`), 'each card opens its own file\'s editor');
+      const houses = path.join(game, 'houses');
+      check(await until(() => !!bakeState(houses)?.ok, 60_000), `the files of an opened folder bake their pictures (${bakeDetails(bakeState(houses))})`);
+      const recentHtml = (await req('/api/recent')).body.toString();
+      check(/<span class="recent-title">my-game<\/span>\s*<span class="recent-kind">Folder<\/span>/.test(recentHtml), 'Recent lists the opened folder as a folder');
+      const recentUrl = /<a class="recent-card" href="(\/recent\/[0-9a-f]+)">[\s\S]*?my-game/.exec(recentHtml)?.[1] ?? '';
+      const again = await reqAt(g.port, recentUrl);
+      check(again.status === 302 && again.headers.location === opened.url, `Recent opens the folder's view again (${again.status} ${again.headers.location})`);
+      const newHere = (await req(`/new-package?folder=${opened.url!.slice('/folder/'.length)}`)).body.toString();
+      check(newHere.includes(`value="${esc(fs.realpathSync.native(game))}"`) && newHere.includes(`href="${opened.url}"`), 'New file here makes the file in the folder, and goes back to its view');
+      const lost = await req(`/folder/${'0'.repeat(24)}`);
+      const missing = await postOpen('/api/open', { kind: 'view', dir: path.join(tmp, 'simpler', 'nowhere') });
+      check(lost.status === 404 && lost.body.toString().includes('Open folder…') && missing.status === 404, 'an unknown folder view and a missing folder are 404s that say what to do');
+      write(path.join(game, 'roads', 'roads.topo'), { title: 'Roads', graph: 'main' });
+      write(path.join(game, 'roads', 'graphs', 'main.json'), BOX);
+      check((await req(opened.url!)).body.toString().includes('roads/roads.topo'), 'a file made in the folder shows in its view when the view is loaded again');
+    } finally {
+      process.env.TOPOTOPO_ADVANCED = '1';
+      fs.writeFileSync(configFile, configText);
+    }
   }
 
   // ------------------------------------------------------------------------------------------- folder pages

@@ -1,6 +1,7 @@
 // The user's config: the libraries and workspaces registered by name (one set of names for both), the web app's
 // settings, and TopoTopo's built-in library.
 //   ~/.topotopo/config.json (or $TOPOTOPO_CONFIG)   {libraries: [{name, path}], workspaces: [{name, path}], web: {port, cors: [origins]},
+//                                                    advanced: true (the app shows workspaces, libraries and versions: advancedOn()),
 //                                                    install: {node, cli} (where engine plugins find TopoTopo: topotopo godot setup)}
 //   $TOPOTOPO_LIBRARIES                              more libraries: name=path entries separated by path.delimiter
 // TopoTopo carries a library of its own, its built-in library (BUILTIN_LIBRARY), which every package looks in without
@@ -167,4 +168,22 @@ export function readInstall(): InstallRecord | null {
   if (!fs.existsSync(file)) return null;
   const i = rawConfig(file)?.install;
   return i && typeof i.node === 'string' && typeof i.cli === 'string' ? { node: i.node, cli: i.cli } : null;
+}
+
+/**
+ * Whether the app shows what the simpler app hides: workspaces, libraries, versions and publishing ("advanced": true in
+ * the config file; TOPOTOPO_ADVANCED=1 too). Read each time it is asked: the start screen's switch writes it while the
+ * web app and its editors run. The CLI and MCP keep all of it either way.
+ */
+export function advancedOn(): boolean {
+  if (process.env.TOPOTOPO_ADVANCED === '1') return true;
+  try { return rawConfig(configFile())?.advanced === true; } catch { return false; }
+}
+
+/** Turn the advanced switch on or off in the config file, keeping its other keys. */
+export function setAdvanced(on: boolean): void {
+  const file = configFile();
+  const raw = rawConfig(file);
+  if (on) raw.advanced = true; else delete raw.advanced;
+  writeConfig(file, raw);
 }

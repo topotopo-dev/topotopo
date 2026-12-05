@@ -23,11 +23,11 @@
     <button class="tbtn" id="help"></button>
   </header>
   <aside id="outliner" class="panel">
-    <div class="phead tabs" role="tablist" aria-label="Scene, outputs, inputs and packages">
+    <div class="phead tabs" role="tablist" aria-label="Scene, outputs, inputs and what this file uses">
       <button role="tab" id="tab-scene" data-tab="scene" aria-controls="tree">Scene</button>
       <button role="tab" id="tab-outputs" data-tab="outputs" aria-controls="outputs-pane">Outputs <span class="count"></span></button>
       <button role="tab" id="tab-inputs" data-tab="inputs" aria-controls="inputs-pane">Inputs <span class="count"></span></button>
-      <button role="tab" id="tab-packages" data-tab="packages" aria-controls="packages-pane" hidden>Packages <span class="count"></span></button>
+      <button role="tab" id="tab-packages" data-tab="packages" aria-controls="packages-pane" title="What this file uses: other .topo files and TopoTopo's built-in assets" hidden>Uses <span class="count"></span></button>
     </div>
     <div class="pscroll tabpane" id="tree" data-pane="scene" role="tabpanel" aria-labelledby="tab-scene"></div>
     <div class="pscroll tabpane" id="outputs-pane" data-pane="outputs" role="tabpanel" aria-labelledby="tab-outputs"><div id="outputs"></div></div>

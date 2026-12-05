@@ -183,7 +183,10 @@ embed (/embed/<library or workspace>/<id>) that the person's board pastes. It ba
 graphs, assets or inputs change, from the graph named in "graph" (or "bake": another graph, a node, a frame);
 an asset on a package's page opens its graph in the editor. TopoTopo's own packages show the thumbnails they keep of
 their outputs and open in the editor on a try copy (~/.topotopo/try/<id>/, nothing kept) whose Save as makes a package
-of your own with the graph shown as its default.`,
+of your own with the graph shown as its default. The app shows the person .topo files and folders: Open folder… lists
+every .topo file in a folder with pictures, and a file's card opens its editor. It hides workspaces, libraries,
+versions and publishing unless "advanced": true is in ~/.topotopo/config.json; the tools here keep all of them, so
+talk to the person about files and folders.`,
   graph: `GRAPH FORMAT
 {
   "nodes": {
