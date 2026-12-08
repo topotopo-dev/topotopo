@@ -333,11 +333,12 @@ const heroExamples = HERO.flatMap((name) => {
 if (!heroExamples.length) throw new Error('gen-site: none of the hero examples exists');
 const OG_IMAGE = `examples/renders/${heroExamples[0].name}.png`;
 
-/** The front page's footer: the news page and the source, nothing else. */
+/** The front page's footer: the news page, the Discord and the source, nothing else. */
 function homeFooter(): string {
   return `<footer class="site-footer home-footer"><div class="wrap">
 <div class="fgrid">
 <div><h3>Get TopoTopo news</h3><p>Releases and new packs, about once a month.</p><p><a class="button primary" href="${esc(NEWS_PAGE)}">Get TopoTopo news</a></p></div>
+<div><h3>Community</h3><p><a href="https://discord.gg/cDdEsMjEyN">Join the TopoTopo Discord</a></p><p>Questions, work in progress and feedback.</p></div>
 <div><h3>Source</h3><p><a href="${esc(REPO)}">GitHub</a></p><p>Open source, ${esc(pkg.license ?? 'Apache-2.0')}.</p></div>
 </div>
 <p>TopoTopo is made by MB Faxcorp.</p>

@@ -1007,6 +1007,7 @@ TopoTopo is free and stays free. If it saves you time, you can sponsor its maint
 obligations either way.
 
 For releases and new packs, about once a month, join the [mailing list](https://topotopo.kit.com/54b6b32c3f).
+For questions, work in progress and feedback, join the [TopoTopo Discord](https://discord.gg/cDdEsMjEyN).
 
 ## Licence
 
