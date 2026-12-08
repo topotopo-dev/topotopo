@@ -34,7 +34,8 @@ or folder; empty: found by itself), `node_path`, `live_cook` (cook when package 
 (seconds; 0: only when the editor gets focus) and `cook_timeout`.
 
 TopoTopo is found in this order: the environment variable `TOPOTOPO_CLI`, the editor setting, `node_modules/topotopo`
-in the project folder or above it, the install record `topotopo godot setup` writes, `topotopo` on `PATH`.
+in the project folder or above it, the TopoTopo Windows app (nothing else to install: its own engine is used), the
+install record `topotopo godot setup` writes, `topotopo` on `PATH`. On macOS and Linux install the npm package.
 
 ## What to commit
 

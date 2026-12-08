@@ -9,11 +9,17 @@ with every package, and the one definition of freshness both sides implement. Pr
 
 The CLI, in this order: the environment variable `TOPOTOPO_CLI`; the editor setting
 `filesystem/import/topotopo/topotopo_path`; `node_modules/topotopo/dist/cli.js` in the project folder or a folder above
-it; `"install".cli` in the user's config (`~/.topotopo/config.json`, or the file `TOPOTOPO_CONFIG` names), which
-`topotopo godot setup` writes; `topotopo.cmd` / `topotopo` on `PATH`. A folder means its `src/cli.ts` when that exists
-(a checkout), else its `dist/cli.js`.
+it; the Windows app (below); `"install".cli` in the user's config (`~/.topotopo/config.json`, or the file
+`TOPOTOPO_CONFIG` names), which `topotopo godot setup` writes; `topotopo.cmd` / `topotopo` on `PATH`. A folder means its
+`src/cli.ts` when that exists (a checkout), else its `dist/cli.js`.
 
-Node, in this order: `TOPOTOPO_NODE`; the editor setting `filesystem/import/topotopo/node_path`; `"install".node` in the
+The Windows app, on Windows only: its installer writes the registry key `HKCU\Software\TopoTopo` (string values `Node`
+and `Cli`), which the addon reads with `reg.exe query` (System32, no shell). Without a usable pair there, the default
+folder `%LOCALAPPDATA%\Programs\TopoTopo` is tried (`resources\engine\node.exe`, `resources\engine\dist\cli.js`). A pair
+counts only when both files exist. Its `node.exe` is also the node of the lookup below.
+
+Node, in this order: `TOPOTOPO_NODE`; the editor setting `filesystem/import/topotopo/node_path`; the Windows app's
+`node.exe`; `"install".node` in the
 user's config; `node` found on `PATH`; then `C:/Program Files/nodejs`, `/usr/local/bin`, `/opt/homebrew/bin` and
 `/usr/bin`. Node 22.18 or newer runs TopoTopo.
 
@@ -292,7 +298,7 @@ longer matches the record. Every other output is carried over unchanged. A resul
 
 `topotopo godot setup <project>` copies the addon into `addons/topotopo/`, writes the install record, writes an empty
 `.gdignore` into the `graphs/`, `assets/`, `inputs/`, `exports/`, `versions/` and `packages/` folders of every package
-Godot sees (and into a workspace's `topotopo-packages/`), enables `res://addons/topotopo/plugin.cfg` in
+Godot sees (and into a `topotopo-packages/` folder left by an older workspace), enables `res://addons/topotopo/plugin.cfg` in
 `project.godot` `[editor_plugins]` (unless `--no-enable`), adds the cook's lines to `.gitignore`, adds `addons/topotopo/*`
 to the `exclude_filter` of every preset in `export_presets.cfg`, and warns about output folders no LFS pattern covers.
 A package at the project's root is not supported.

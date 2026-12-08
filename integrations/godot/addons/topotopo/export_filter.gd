@@ -36,9 +36,9 @@ func _export_file(path: String, _type: String, _features: PackedStringArray) -> 
 		skip()
 
 
-## Whether an exported file is one of TopoTopo's: a .topo (its status resource), the addon, the workspace manifest and
-## its shared copies, and inside a package folder (a folder holding a .topo) its top-level .json/.md/.txt files and
-## everything under its TopoTopo folders.
+## Whether an exported file is one of TopoTopo's: a .topo (its status resource), the addon, a .topows file or
+## topotopo-packages/ folder an older project may still hold (a .topo is the unit now), and inside a package folder
+## (a folder holding a .topo) its top-level .json/.md/.txt files and everything under its TopoTopo folders.
 func skipped(path: String) -> bool:
 	if path.get_extension() == "topo" or path.get_extension() == "topows":
 		return true
