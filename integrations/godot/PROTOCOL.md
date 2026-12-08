@@ -178,7 +178,7 @@ unchanged file keeps its time and Godot does not reimport it. A file at an outpu
 record lists it (as an output file or an orphan), when it was cooked for this package (its source block or `tEXt`
 chunk names it), or with `--adopt`. A failed output keeps its last good files. A cook holds
 `<package>/.topotopo/cook.lock` (the holder's pid); a lock whose process has ended is taken over. `godot setup` adds
-`*.topotopo-part` and `**/.topotopo/cook.lock` to the project's `.gitignore`.
+`*.topotopo-part`, `**/.topotopo/cook.lock` and `**/.topotopo/*.engine` to the project's `.gitignore`.
 
 When the published output list cannot be read (for example, malformed graph JSON or a missing default graph), the
 cook fails with a package-level error and keeps the previous files and record. It cannot treat unreadable outputs

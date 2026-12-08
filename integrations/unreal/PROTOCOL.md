@@ -118,7 +118,7 @@ make the asset /Game/p/outputs/crate`).
 `unreal setup` copies the plugin to `Plugins/TopoTopo/`, replacing what an earlier setup copied and leaving what the build
 wrote beside it (`Binaries/`, `Intermediate/`). It writes the install record, enables the plugin in the `.uproject`, adds the
 exclusions to the `/Game/` entry of Auto Reimport in `Config/DefaultEditorPerProjectUserSettings.ini`, and adds `*.topotopo-part`,
-`**/.topotopo/cook.lock` and `Saved/TopoTopo/` to `.gitignore`. Setup removes earlier TopoTopo plugin folders and their
+`**/.topotopo/cook.lock`, `**/.topotopo/*.engine` and `Saved/TopoTopo/` to `.gitignore`. Setup removes earlier TopoTopo plugin folders and their
 `.uproject` entries when their descriptors identify TopoTopo as the creator. It warns about other folders with those names.
 `--no-enable` skips enabling the new plugin. The exclusions are `*/graphs/*`, `*/assets/*`, `*/inputs/*`, `*/exports/*`, `*/versions/*`,
 `*/packages/*`, `*/attachments/*`, `*/.topotopo/*`, `*/topotopo-packages/*`, `topotopo-packages/*`, `*topotopo-workspace.json`;
