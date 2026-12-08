@@ -16,6 +16,11 @@ var settings := {"topotopo_path": "", "node_path": "", "cook_timeout": 600.0}
 ## The Godot project folder (absolute, no trailing slash).
 var project := ""
 
+## The registry key the Windows app's installer writes (string values App, Node, Cli, Version). Tests point it elsewhere.
+var desktop_key := "HKCU\\Software\\TopoTopo"
+## The Windows app's default install folder ("" = %LOCALAPPDATA%/Programs/TopoTopo). Tests point it elsewhere.
+var desktop_dir := ""
+
 var cli := ""
 var cli_from := ""
 var node := ""
@@ -26,6 +31,8 @@ var node_version := ""
 ## Why TopoTopo cannot run, "" when it can.
 var problem := ""
 var _looked := false
+## The Windows app's engine, [node, cli, where from]; null until looked for in this find().
+var _desktop: Variant = null
 var _seq := 0
 var runs: Array = []
 
@@ -46,6 +53,7 @@ func found() -> bool:
 ## Look for node and the CLI again (the settings changed).
 func reset() -> void:
 	_looked = false
+	_desktop = null
 	cli = ""
 	cli_from = ""
 	node = ""
@@ -72,6 +80,7 @@ func describe() -> String:
 ## Find the CLI and node in the protocol's order, then check node's version and TopoTopo's.
 func find() -> void:
 	_looked = true
+	_desktop = null
 	problem = ""
 	var c := _find_cli()
 	cli = c[0]
@@ -160,6 +169,47 @@ static func _path_dirs() -> PackedStringArray:
 	return out
 
 
+## The string values `reg query` prints for a key ("    Name    REG_SZ    value" lines): {name: value}.
+static func parse_reg_query(text: String) -> Dictionary:
+	var out := {}
+	var re := RegEx.new()
+	re.compile("^\\s+(\\S+)\\s+REG_SZ\\s+(.*?)\\s*$")
+	for line in text.split("\n"):
+		var m := re.search(line.trim_suffix("\r"))
+		if m != null:
+			out[m.get_string(1)] = m.get_string(2)
+	return out
+
+
+## The Windows app's engine as [node, cli, where from], or ["", "", ""]. The app's installer writes the registry key
+## HKCU\Software\TopoTopo (Node, Cli); without a usable pair there, the app's default folder is tried. Only a pair whose
+## two files exist counts. Godot has no registry API: reg.exe (System32, no shell) prints the key.
+func _desktop_engine() -> Array:
+	if _desktop != null:
+		return _desktop
+	_desktop = ["", "", ""]
+	if OS.get_name() != "Windows":
+		return _desktop
+	var root := OS.get_environment("SystemRoot")
+	var reg := (root if root != "" else "C:/Windows").replace("\\", "/").path_join("System32/reg.exe")
+	var r := run_quiet(reg, PackedStringArray(["query", desktop_key]), 10000)
+	if r.code == 0:
+		var v := parse_reg_query(String(r.out))
+		var n := String(v.get("Node", "")).replace("\\", "/")
+		var c := String(v.get("Cli", "")).replace("\\", "/")
+		if n.is_absolute_path() and c.is_absolute_path() and FileAccess.file_exists(n) and FileAccess.file_exists(c):
+			_desktop = [n, c, "the TopoTopo app (registry)"]
+			return _desktop
+	var dir := desktop_dir.replace("\\", "/")
+	if dir == "":
+		dir = OS.get_environment("LOCALAPPDATA").replace("\\", "/").path_join("Programs/TopoTopo")
+	var n2 := dir.path_join("resources/engine/node.exe")
+	var c2 := dir.path_join("resources/engine/dist/cli.js")
+	if dir.is_absolute_path() and FileAccess.file_exists(n2) and FileAccess.file_exists(c2):
+		_desktop = [n2, c2, "the TopoTopo app (default folder)"]
+	return _desktop
+
+
 ## [cli, where from, why not found]
 func _find_cli() -> Array:
 	var env := OS.get_environment("TOPOTOPO_CLI")
@@ -180,6 +230,9 @@ func _find_cli() -> Array:
 		if up == d:
 			break
 		d = up
+	var app := _desktop_engine()
+	if app[1] != "":
+		return [app[1], app[2], ""]
 	var rec := _install_record()
 	if typeof(rec.get("cli")) == TYPE_STRING and rec.cli != "":
 		var c := resolve_cli(rec.cli)
@@ -192,7 +245,7 @@ func _find_cli() -> Array:
 					var c := dir.path_join(rel).simplify_path()
 					if FileAccess.file_exists(c):
 						return [c, "PATH", ""]
-	return ["", "", "no TopoTopo CLI: set Editor Settings > FileSystem > Import > TopoTopo > Topotopo Path, or run topotopo godot setup <project>"]
+	return ["", "", "no TopoTopo CLI: install the TopoTopo app (Windows), or set Editor Settings > FileSystem > Import > TopoTopo > Topotopo Path, or run topotopo godot setup <project>"]
 
 
 ## [node, where from, why not found]
@@ -206,6 +259,9 @@ func _find_node() -> Array:
 	if setting != "":
 		var p := setting.replace("\\", "/")
 		return [p, "Editor Settings", ""] if FileAccess.file_exists(p) else ["", "", "Editor Settings > FileSystem > Import > TopoTopo > Node Path names %s, which does not exist" % setting]
+	var app := _desktop_engine()
+	if app[0] != "":
+		return [app[0], app[2], ""]
 	var rec := _install_record()
 	if typeof(rec.get("node")) == TYPE_STRING and FileAccess.file_exists(String(rec.node)):
 		return [String(rec.node).replace("\\", "/"), "the install record in " + config_path(), ""]

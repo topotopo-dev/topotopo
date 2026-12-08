@@ -38,6 +38,7 @@ func _init() -> void:
 	_golden(unit)
 	_options(unit)
 	_runner(unit)
+	_desktop_app(unit)
 	print("unit: %d passed, %d failed" % [passes, failures])
 	quit(1 if failures else 0)
 
@@ -122,3 +123,78 @@ func _runner(unit: Dictionary) -> void:
 	var cli := String(unit.cli)
 	check(Runner.resolve_cli(cli.get_base_dir().get_base_dir()) == cli, "a TopoTopo folder means its src/cli.ts")
 	check(Runner.resolve_cli(String(unit.scratch).path_join("nothing")) == "", "a folder without a CLI means none")
+
+
+## The TopoTopo Windows app as the source of node and the CLI: the registry key's values, then the default folder.
+func _desktop_app(unit: Dictionary) -> void:
+	var sample := "\r\nHKEY_CURRENT_USER\\Software\\TopoTopo\r\n    App    REG_SZ    C:\\Users\\Ana Ž\\AppData\\Local\\Programs\\TopoTopo\\TopoTopo.exe\r\n    Node    REG_SZ    C:\\Users\\a b\\resources\\engine\\node.exe\r\n    Count    REG_DWORD    0x1\r\n    Version    REG_SZ    0.6.3\r\n\r\n"
+	var vals := Runner.parse_reg_query(sample)
+	check(vals.get("Node") == "C:\\Users\\a b\\resources\\engine\\node.exe" and vals.get("Version") == "0.6.3" and vals.get("App", "").ends_with("TopoTopo.exe") and not vals.has("Count") and vals.size() == 3, "reg query output: string values by name, spaces kept, other types and headers ignored: %s" % JSON.stringify(vals))
+	check(Runner.parse_reg_query("ERROR: The system was unable to find the specified registry key or value.\r\n").is_empty(), "reg query output of a missing key has no values")
+	if OS.get_name() != "Windows":
+		var other := Runner.new(String(unit.project), {})
+		check(other._desktop_engine() == ["", "", ""], "the Windows app is looked for on Windows only")
+		return
+	var scratch := String(unit.scratch).path_join("desktop-app")
+	var engine := scratch.path_join("Programs/TopoTopo/resources/engine")
+	DirAccess.make_dir_recursive_absolute(engine.path_join("dist"))
+	for f in [engine.path_join("node.exe"), engine.path_join("dist/cli.js")]:
+		var w := FileAccess.open(f, FileAccess.WRITE)
+		w.store_string("x")
+		w.close()
+	var key := "HKCU\\Software\\TopoTopo_GodotTest_%d" % OS.get_process_id()
+	var missing := "HKCU\\Software\\TopoTopo_GodotTest_none_%d" % OS.get_process_id()
+	var reg := OS.get_environment("SystemRoot").replace("\\", "/").path_join("System32/reg.exe")
+	var node := String(unit.node).replace("\\", "/")
+	var cli := String(unit.cli)
+	var saved := {}
+	for k in ["TOPOTOPO_CLI", "TOPOTOPO_NODE"]:
+		saved[k] = OS.get_environment(k)
+		OS.unset_environment(k)
+	# no key, no default folder: nothing
+	var r := Runner.new(String(unit.project), {})
+	r.desktop_key = missing
+	r.desktop_dir = scratch.path_join("nowhere")
+	check(r._desktop_engine() == ["", "", ""], "no registry key and no default folder: the app is not found")
+	# the default folder, when the key is missing; both files must exist
+	r = Runner.new(String(unit.project), {})
+	r.desktop_key = missing
+	r.desktop_dir = scratch.path_join("Programs/TopoTopo")
+	var d := r._desktop_engine()
+	check(d[0] == engine.path_join("node.exe") and d[1] == engine.path_join("dist/cli.js") and d[2] == "the TopoTopo app (default folder)", "no key: the default folder's engine is found: %s" % JSON.stringify(d))
+	DirAccess.remove_absolute(engine.path_join("node.exe"))
+	r = Runner.new(String(unit.project), {})
+	r.desktop_key = missing
+	r.desktop_dir = scratch.path_join("Programs/TopoTopo")
+	check(r._desktop_engine() == ["", "", ""], "the default folder without node.exe: the app is not found")
+	# the registry key: the pair it names, when both files exist
+	var added := Runner.run_quiet(reg, PackedStringArray(["add", key, "/v", "Node", "/t", "REG_SZ", "/d", node.replace("/", "\\"), "/f"]), 10000)
+	added = Runner.run_quiet(reg, PackedStringArray(["add", key, "/v", "Cli", "/t", "REG_SZ", "/d", cli.replace("/", "\\"), "/f"]), 10000) if added.code == 0 else added
+	check(added.code == 0, "the test key %s is written (the real HKCU\\Software\\TopoTopo is never touched)" % key)
+	r = Runner.new(String(unit.project), {})
+	r.desktop_key = key
+	r.desktop_dir = scratch.path_join("nowhere")
+	d = r._desktop_engine()
+	check(d.size() == 3 and d[0] == node and d[1] == cli and d[2] == "the TopoTopo app (registry)", "the key's Node and Cli are found: %s" % JSON.stringify(d))
+	# the whole lookup through it: both found, node's version and TopoTopo's checked
+	check(r.found() and r.cli == cli and r.node == node and r.cli_from == "the TopoTopo app (registry)" and r.node_from == "the TopoTopo app (registry)", "the lookup uses the app's engine: %s" % r.describe())
+	check(r.version == String(unit.version) and r.node_version.begins_with("v"), "its versions are checked: TopoTopo %s, node %s" % [r.version, r.node_version])
+	# a key naming a file that does not exist falls back to the default folder, then to nothing
+	Runner.run_quiet(reg, PackedStringArray(["add", key, "/v", "Cli", "/t", "REG_SZ", "/d", "C:\\no\\such\\cli.js", "/f"]), 10000)
+	r = Runner.new(String(unit.project), {})
+	r.desktop_key = key
+	r.desktop_dir = scratch.path_join("nowhere")
+	check(r._desktop_engine() == ["", "", ""], "a key naming a missing file is not used")
+	# environment variables come first
+	Runner.run_quiet(reg, PackedStringArray(["add", key, "/v", "Cli", "/t", "REG_SZ", "/d", cli.replace("/", "\\"), "/f"]), 10000)
+	OS.set_environment("TOPOTOPO_CLI", engine.path_join("dist/cli.js"))
+	r = Runner.new(String(unit.project), {})
+	r.desktop_key = key
+	var c := r._find_cli()
+	check(c[1] == "TOPOTOPO_CLI" and c[0] == engine.path_join("dist/cli.js") and r._desktop_engine()[2] == "the TopoTopo app (registry)", "TOPOTOPO_CLI beats a valid app key: %s" % c[1])
+	OS.unset_environment("TOPOTOPO_CLI")
+	Runner.run_quiet(reg, PackedStringArray(["delete", key, "/f"]), 10000)
+	check(Runner.run_quiet(reg, PackedStringArray(["query", key]), 10000).code != 0, "the test key is removed again")
+	for k in saved:
+		if saved[k] != "":
+			OS.set_environment(k, saved[k])
