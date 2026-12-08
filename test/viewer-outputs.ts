@@ -187,6 +187,10 @@ try {
   const nestedDir = path.join(ws.exportDir, 'nested'), deepFile = path.join(nestedDir, 'deep', 'a.bin'), topFile = path.join(nestedDir, 'top.txt');
   fs.mkdirSync(path.dirname(deepFile), { recursive: true }); fs.writeFileSync(deepFile, 'a'); fs.writeFileSync(topFile, 'b');
   const nested = new ArtifactStore(ws.exportDir).record([deepFile, topFile], { label: 'nested' });
+  const twice = new ArtifactStore(ws.exportDir);
+  twice.record([path.join(nestedDir, 'a.txt')], { label: 'twice-a' }); twice.record([path.join(nestedDir, 'b.txt')], { label: 'twice-b' });
+  check(!fs.readdirSync(ws.exportDir).some((f) => f.endsWith('.part')) && ['twice-a', 'twice-b'].every((l) => twice.records().some((a) => a.label === l)),
+    'two receipts recorded in a row are both kept and leave no .part file behind');
   const nestedZip = unzipSync(new Uint8Array(await (await fetch(viewer.url + `api/output/zip?id=file-${nested.id}`)).arrayBuffer()));
   check(Object.keys(nestedZip).sort().join() === 'deep/a.bin,top.txt', 'ZIP names are relative to the folder all files share (no ../)');
   const tools = makeTools(ws), render = tools.find((t) => t.name === 'render')!, exportTool = tools.find((t) => t.name === 'export')!;

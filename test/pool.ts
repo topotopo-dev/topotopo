@@ -592,5 +592,6 @@ if (process.argv.includes('--golden')) {
 
 await on.host.pool?.close();
 await onDefault.host.pool?.close();
-console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
+console.log(`\n${passes} passed, ${failures} failed${failures ? ` — temp ${tmp}` : ''}`);
+if (!failures) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e: any) { if (e?.code !== 'EPERM' && e?.code !== 'EBUSY') throw e; }
 process.exit(failures ? 1 : 0);

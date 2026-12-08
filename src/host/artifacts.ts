@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { sidecarFile } from './sidecars.ts';
 import { isEngineFile } from '../engines.ts';
+import { writeAtomic } from '../package.ts';
 
 
 export interface Artifact {
@@ -50,9 +51,7 @@ export class ArtifactStore {
     const all = this.records().filter((x) => x.id !== a.id);
     all.push(a);
     fs.mkdirSync(this.dir, { recursive: true });
-    const temp = this.manifest + '.part';
-    fs.writeFileSync(temp, JSON.stringify(all.map((x) => ({ ...x, files: x.files.map((p) => this.stored(p)) })), null, 2) + '\n');
-    fs.renameSync(temp, this.manifest);
+    writeAtomic(this.manifest, JSON.stringify(all.map((x) => ({ ...x, files: x.files.map((p) => this.stored(p)) })), null, 2) + '\n');
     return a;
   }
   /**

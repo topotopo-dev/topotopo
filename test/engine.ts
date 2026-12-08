@@ -1517,5 +1517,6 @@ section('refresh: a regenerated graph keeps what a person tuned on it');
   check(notGraph.status === 1 && /is not a graph/.test(notGraph.stderr) && JSON.parse(fs.readFileSync(gfile, 'utf8')).vars.style === 'gable', 'CLI refresh refuses input that is not a graph and leaves the file');
 }
 
-console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
+console.log(`\n${passes} passed, ${failures} failed${failures ? ` — temp ${tmp}` : ''}`);
+if (!failures) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e: any) { if (e?.code !== 'EPERM' && e?.code !== 'EBUSY') throw e; }
 process.exit(failures ? 1 : 0);

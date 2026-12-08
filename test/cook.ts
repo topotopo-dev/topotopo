@@ -288,6 +288,16 @@ section('the cache is keyed by the engine code: an engine edit under the same ve
   check(same.code === 0 && outs.every((k) => states(same.rep)[k] === 'cached'), `the same engine code elsewhere takes every output from the cache (${stateText(same.rep)}${same.err})`);
   check(edited.code === 0 && outs.every((k) => states(edited.rep)[k] === 'written'), `an engine file edited under the same version: every output cooked, none from the cache (${stateText(edited.rep)}${edited.err})`);
   check(again.code === 0 && outs.every((k) => states(again.rep)[k] === 'cached'), `and the edited engine's results are cached in turn (${stateText(again.rep)}${again.err})`);
+  // one project cooked again after the engine changed: its record says every output is current, but the engine is not the one that cooked it
+  const kept = path.join(project('e4'), 'props');
+  const first = copyCook(kept);
+  fs.appendFileSync(path.join(copy, 'src', 'nodes', 'generate.ts'), '\n// a second engine edit that keeps the version\n');
+  const recooked = copyCook(kept);
+  const settled = copyCook(kept);
+  const cookedOf = (r: { rep: PackageReport | null }, k: string) => r.rep?.outputs.find((o) => o.id === k)?.cooked === true;
+  check(first.code === 0 && outs.every((k) => cookedOf(first, k) && states(first.rep)[k] === 'cached'), `a project's first cook with this engine: every output from the cache (${stateText(first.rep)}${first.err})`);
+  check(recooked.code === 0 && outs.every((k) => cookedOf(recooked, k) && states(recooked.rep)[k] === (k === 'panels' ? 'unchanged' : 'written')), `the same project cooked again after an engine edit: every output is cooked again; the GLBs, which carry the engine's hash, are written, the PNG that comes out the same is left as it is (${stateText(recooked.rep)}${recooked.err})`);
+  check(settled.code === 0 && cookedIds(settled.rep) === '' && outs.every((k) => states(settled.rep)[k] === 'unchanged') && settled.rep?.record === 'unchanged', `cooked once more with the same engine: nothing cooks, every output and the record are unchanged (${stateText(settled.rep)} record ${settled.rep?.record}${settled.err})`);
   // the links first (unlinking leaves the checkout's folders alone), then the copy
   for (const d of linked) fs.unlinkSync(path.join(copy, d));
   fs.rmSync(copy, { recursive: true, force: true });

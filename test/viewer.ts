@@ -1249,5 +1249,6 @@ section('viewer setSession');
   } finally { ac.abort(); v.close(); }
 }
 
-console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
+console.log(`\n${passes} passed, ${failures} failed${failures ? ` — temp ${tmp}` : ''}`);
+if (!failures) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e: any) { if (e?.code !== 'EPERM' && e?.code !== 'EBUSY') throw e; }
 process.exit(failures ? 1 : 0);

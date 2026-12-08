@@ -267,5 +267,6 @@ section('the root scope is unaffected');
     'and as an engine without scopes cooks it');
 }
 
-console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
+console.log(`\n${passes} passed, ${failures} failed${failures ? ` — temp ${tmp}` : ''}`);
+if (!failures) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e: any) { if (e?.code !== 'EPERM' && e?.code !== 'EBUSY') throw e; }
 process.exit(failures ? 1 : 0);

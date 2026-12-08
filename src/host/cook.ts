@@ -599,9 +599,13 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
     const listings = new Map<string, string[]>();
     const listingOf = (folder: string) => { let l = listings.get(folder); if (!l) { l = listing(abs(folder)); listings.set(folder, l); } return l; };
 
-    // what makes every output cook again: --force, no record, other options, a newer TopoTopo, another graphs/ listing
+    // the engine code that last cooked this package, kept on this machine only (a source checkout keeps its version through edits)
+    const engineFile = path.join(job.dir, RECORD_DIR, `${flavour.for}.engine`);
+    let engineBefore = '';
+    try { engineBefore = fs.readFileSync(engineFile, 'utf8').trim(); } catch { /* none yet: cooked once more */ }
+    // what makes every output cook again: --force, no record, other options, a newer TopoTopo, another engine code, another graphs/ listing
     const installedNewer = !!old && compareVersions(TOPOTOPO_VERSION, old.topotopo) > 0;
-    const all = !!flags.force || !old || !sameOptions(old.options, options) || installedNewer || !sameList(old.folders?.graphs, listingOf('graphs'));
+    const all = !!flags.force || !old || !sameOptions(old.options, options) || installedNewer || engineBefore !== engineSha256() || !sameList(old.folders?.graphs, listingOf('graphs'));
     const depsChanged = (deps: string[]) => deps.some((d) => old!.sources?.[d] === undefined || shas.of(abs(d)) !== old!.sources[d]);
     const foldersChanged = (folders: string[]) => folders.some((f) => !sameList(old!.folders?.[f], listingOf(f)));
     const filesChanged = (files: Record<string, string>) => Object.entries(files).some(([f, s]) => rawSha(flavour.absolutePath(f)) !== s);
@@ -829,6 +833,7 @@ export async function cookPackage(job: CookJob, flavour: Flavour, flags: CookFla
     try { have = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
     if (have !== text) { fs.mkdirSync(path.dirname(file), { recursive: true }); writeAtomic(file, text); rep.record = 'written'; }
     else rep.record = 'unchanged';
+    if (!timedOut && engineBefore !== engineSha256()) { fs.mkdirSync(path.dirname(engineFile), { recursive: true }); writeAtomic(engineFile, engineSha256() + '\n'); }
     rep.warnings.push(...notes);
     if (old && compareVersions(TOPOTOPO_VERSION, old.topotopo) < 0 && !cookedAny) rep.warnings.push(`cooked elsewhere with TopoTopo ${old.topotopo}, newer than this one (${TOPOTOPO_VERSION}): update TopoTopo`);
   } catch (e: any) {
