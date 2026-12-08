@@ -194,13 +194,14 @@ defineNode({
   type: 'curve',
   category: 'curve',
   summary: 'Curve through explicit points; optional Catmull-Rom smoothing or rounded corners; open or closed.',
-  description: 'corner_radius rounds the corners with arcs tangent to both edges: one number for every corner, or a list with one radius per point (0 keeps that corner sharp; the ends of an open curve are never rounded). Radii that do not fit between neighbouring corners shrink. A point that is not three numbers (NaN, null, a missing coordinate) is an error that names it.',
+  description: 'corner_radius rounds the corners with arcs tangent to both edges: one number for every corner, or a list with one radius per point (0 keeps that corner sharp; the ends of an open curve are never rounded). Radii that do not fit between neighbouring corners shrink. A point that is not three numbers (NaN, null, a missing coordinate) is an error that names it. lines makes many polylines in one node (one prim each, with per-prim attributes such as width or shoulder for heightfield_path or radius for heightfield_project) and replaces points; smooth and corner_radius do not apply to it.',
   aliases: ['polyline', 'path', 'spline'],
   inputs: [],
   params: {
     points: { type: 'json', default: [[0, 0, 0], [1, 0.5, 0], [2, 0, 0]], desc: 'list of [x,y,z] (2-number entries → [x, 0, z] on the ground)', aliases: ['positions', 'pts'] },
+    lines: { type: 'json', default: [], desc: 'many polylines in one node (replaces points when not empty): a list whose entries are a list of [x,y,z] / [x,z] points, or an object {points, closed, plus any number or string keys}; one prim per entry, closed defaults to the closed parameter, every other key becomes a prim attribute (a number: float, a string: string; one type per key, 0 or "" where an entry lacks it)', aliases: ['polylines'] },
     closed: { type: 'bool', default: false, desc: 'close the curve (makes a polygon)' },
-    smooth: { type: 'bool', default: false, desc: 'Catmull-Rom interpolate through the points (not with corner_radius)' },
+    smooth: { type: 'bool', default: false, desc: 'Catmull-Rom interpolate through the points (not with corner_radius); not used with lines' },
     subdivisions: { type: 'int', default: 8, min: 1, max: 10000, desc: 'smooth: samples per segment' },
     corner_radius: { type: 'json', default: 0, desc: 'round the corners: a radius for every corner, or a list with one per point (0 = sharp)', aliases: ['fillet', 'radius', 'radii', 'corner_radii'] },
     corner_segments: { type: 'int', default: 6, min: 1, max: 10000, desc: 'segments per rounded corner' },
@@ -208,13 +209,44 @@ defineNode({
   outputs: 'point group fillet (the points of rounded corners)',
   example: { type: 'curve', params: { points: [[0, 0, 0], [2, 0, 1], [4, 0, -1], [6, 0, 0]], smooth: true, subdivisions: 12 } },
   cook: ({ p, warn }) => {
-    if (!Array.isArray(p.points) || p.points.length < 2) throw new NodeError('points must be a list of at least 2 [x,y,z]');
-    const pts: number[][] = p.points.map((q: any, i: number) => {
-      const ok = Array.isArray(q) && (q.length === 2 || q.length === 3) && q.every((x: unknown) => typeof x === 'number' && Number.isFinite(x));
-      const v = ok ? (q.length === 2 ? [q[0], 0, q[1]] : [q[0], q[1], q[2]]) : [];
-      if (!ok) throw new NodeError(`point ${i} is not three numbers: ${JSON.stringify(q)}`, 'every entry of points is [x, y, z] (or [x, z] on the ground); an expression that divides by zero gives NaN');
-      return v;
-    });
+    const toPoints = (list: any, label: string): number[][] => {
+      if (!Array.isArray(list) || list.length < 2) throw new NodeError(`${label} must be a list of at least 2 [x,y,z]`);
+      return list.map((q: any, i: number) => {
+        const ok = Array.isArray(q) && (q.length === 2 || q.length === 3) && q.every((x: unknown) => typeof x === 'number' && Number.isFinite(x));
+        const v = ok ? (q.length === 2 ? [q[0], 0, q[1]] : [q[0], q[1], q[2]]) : [];
+        if (!ok) throw new NodeError(`${label === 'points' ? '' : label + ' '}point ${i} is not three numbers: ${JSON.stringify(q)}`, 'every entry of points is [x, y, z] (or [x, z] on the ground); an expression that divides by zero gives NaN');
+        return v;
+      });
+    };
+    if (Array.isArray(p.lines) && p.lines.length) {
+      if (p.smooth || (Array.isArray(p.corner_radius) ? p.corner_radius.some((r: unknown) => r) : p.corner_radius)) warn('smooth and corner_radius are ignored: lines are used as given');
+      const positions: number[] = [], prims: number[][] = [], closed: boolean[] = [];
+      const attribs = new Map<string, { type: 'float' | 'string'; values: (number | string | undefined)[] }>();
+      p.lines.forEach((entry: any, li: number) => {
+        const obj = Array.isArray(entry) ? { points: entry } : entry;
+        if (!obj || typeof obj !== 'object') throw new NodeError(`lines[${li}] must be a list of points or an object {points, closed, ...}, got ${JSON.stringify(entry)}`);
+        const pts = toPoints(obj.points, `lines[${li}]`);
+        prims.push(pts.map((_, i) => positions.length / 3 + i));
+        for (const q of pts) positions.push(...q);
+        closed.push(typeof obj.closed === 'boolean' ? obj.closed : p.closed);
+        for (const [key, v] of Object.entries(obj)) {
+          if (key === 'points' || key === 'closed') continue;
+          const type = typeof v === 'number' ? 'float' : typeof v === 'string' ? 'string' : null;
+          if (!type) throw new NodeError(`lines[${li}]: attribute "${key}" must be a number or a string, got ${JSON.stringify(v)}`);
+          let a = attribs.get(key);
+          if (!a) attribs.set(key, a = { type, values: [] });
+          if (a.type !== type) throw new NodeError(`lines[${li}]: attribute "${key}" is a ${type} here but a ${a.type} in an earlier entry`, 'give every entry the same kind of value (all numbers or all strings) for one key');
+          a.values[li] = v as number | string;
+        }
+      });
+      const g = new Geometry({ positions, prims, closed });
+      for (const [key, a] of attribs) {
+        const attr = g.prims.add(key, a.type);
+        for (let i = 0; i < prims.length; i++) if (a.values[i] !== undefined) attr.set(i, a.values[i] as any);
+      }
+      return g;
+    }
+    const pts = toPoints(p.points, 'points');
     const radii = p.corner_radius;
     const perPoint = Array.isArray(radii);
     if (perPoint && radii.length !== pts.length) throw new NodeError(`corner_radius has ${radii.length} entries for ${pts.length} points`, 'give one radius per point (0 keeps a corner sharp), or one number for every corner');
