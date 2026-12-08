@@ -55,8 +55,8 @@ export const GODOT_HIDDEN = GODOT_PLUGIN_IGNORED;
 /** The addon's folder in a project, and its plugin.cfg as project.godot names it. */
 export const ADDON_DIR = 'addons/topotopo';
 export const PLUGIN_CFG = `res://${ADDON_DIR}/plugin.cfg`;
-/** What a project's .gitignore gets: a cook's files being written, and its lock. */
-export const GITIGNORE_LINES = ['*.topotopo-part', '**/.topotopo/cook.lock'];
+/** What a project's .gitignore gets: a cook's files being written, its lock and the per-machine engine marker. */
+export const GITIGNORE_LINES = ['*.topotopo-part', '**/.topotopo/cook.lock', '**/.topotopo/*.engine'];
 /** What every export preset's exclude_filter gets: Godot's GDScript exporter ships the addon's scripts otherwise. */
 export const PRESET_EXCLUDE = `${ADDON_DIR}/*`;
 /** The import options' defaults (the plugin's package_importer.gd). */

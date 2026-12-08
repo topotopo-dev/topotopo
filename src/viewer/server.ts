@@ -408,6 +408,10 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
       watcher = w;
     } catch { /* no watch: uploads through the viewer still notify */ }
   };
+  // The editor makes the package's own inputs/ when it opens (people open that folder to drop reference files in); a
+  // folder given to the session (`topotopo view`) is made by the first file written into it.
+  const openInputs = () => { if (path.dirname(ws.inputDir) === ws.dir) ws.makeFolder(ws.inputDir); };
+  openInputs();
   watchInputs();
 
   /** `path` query of /api/input*: a file below inputs/ (posix, relative). */
@@ -888,6 +892,7 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
       ws.activityListeners.add(onActivity);
       outputs = makeOutputs();
       packages = makePackages();
+      openInputs();
       watchInputs();
       // the pages reconnect (EventSource retries) and reload graphs, layers and guides from the new package
       for (const c of clients) c.end();

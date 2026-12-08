@@ -1048,8 +1048,9 @@ section('two packages on one folder (Session.watch)');
     check(heard.length === before, 'reading it back does not echo (equal content is no change)');
     await b.edit('main', [{ op: 'set', node: 'box', params: { size: [2, 2, 2] } }]);
     check(await until(() => JSON.stringify(a.graphs.get('main')?.nodes.box.params) === JSON.stringify({ size: [2, 2, 2] }), 5000), 'and the other way round');
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'assets', 'peg.json'), JSON.stringify({ nodes: { c: { type: 'tube' } }, output: 'c' }));
-    check(await until(() => b.engine.root.assets.has('peg'), 5000), 'an asset written by another process is registered');
+    check(await until(() => b.engine.root.assets.has('peg'), 5000), 'an asset written by another process, which makes assets/ for it, is registered');
     fs.rmSync(path.join(dir, 'graphs', 'main.json'));
     check(await until(() => !b.graphs.has('main'), 5000), 'a removed graph file removes the graph');
   } catch (e: any) {
@@ -1211,6 +1212,42 @@ section('the editor on a package with an unreadable graph file');
   } catch (e: any) {
     check(false, stopped(e));
   } finally { v.close(); session.unwatch(); }
+}
+
+section('opening a package leaves its folder as it was; the package editor makes inputs/');
+{
+  const manifest = (dir: string) => fs.writeFileSync(path.join(dir, path.basename(dir) + '.topo'), JSON.stringify({ title: 'Quiet', graph: 'main' }));
+  const listing = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).map(String).sort().join(', ');
+  const engineOn = async (dir: string) => { const e = new Engine(createNodeHost({ baseDir: dir })); await e.init(); return e; };
+  const spec = { nodes: { b: { type: 'box' } }, output: 'b' };
+  // a package that holds only its manifest and graphs/main.json, as one in a downloads folder does
+  const quiet = path.join(tmp, 'quiet');
+  fs.mkdirSync(path.join(quiet, 'graphs'), { recursive: true });
+  manifest(quiet);
+  fs.writeFileSync(path.join(quiet, 'graphs', 'main.json'), JSON.stringify(spec));
+  const before = listing(quiet);
+  const plain = openPackage(await engineOn(quiet), quiet);
+  check(plain.loaded.graphs === 1 && listing(quiet) === before, `openPackage reads the package and makes no folder (${listing(quiet)})`);
+  const watched = openPackage(await engineOn(quiet), quiet, { watch: true });
+  check(listing(quiet) === before, `nor does opening it with a watch (${listing(quiet)})`);
+  watched.session.unwatch();
+  // a package with nothing but its manifest: the first graph made makes graphs/, and a session that watches hears it
+  const bare = path.join(tmp, 'bare');
+  fs.mkdirSync(bare, { recursive: true });
+  manifest(bare);
+  const writer = openPackage(await engineOn(bare), bare);
+  const listener = openPackage(await engineOn(bare), bare, { watch: true });
+  check(listing(bare) === 'bare.topo', `a package of its manifest only stays so (${listing(bare)})`);
+  writer.session.setGraph('main', spec);
+  check(listing(bare) === ['bare.topo', 'graphs', path.join('graphs', 'main.json')].join(', '), `the first graph saved makes graphs/ and nothing else (${listing(bare)})`);
+  check(await until(() => listener.session.graphs.has('main'), 5000), 'a session watching from before graphs/ was there hears the graph');
+  listener.session.unwatch();
+  // the editor makes the package's inputs/: people open that folder to drop reference files in
+  const v = await startViewer(plain.session, 0);
+  try {
+    check(fs.statSync(path.join(quiet, 'inputs'), { throwIfNoEntry: false })?.isDirectory() && !fs.existsSync(path.join(quiet, 'assets')) && !fs.existsSync(path.join(quiet, 'exports')),
+      `the editor makes inputs/ when it opens the package, and no other folder (${listing(quiet)})`);
+  } finally { v.close(); }
 }
 
 section('viewer setSession');

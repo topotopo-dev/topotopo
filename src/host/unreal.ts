@@ -85,7 +85,7 @@ export const REIMPORT_INI = 'Config/DefaultEditorPerProjectUserSettings.ini';
 const REIMPORT_SECTION = '[/Script/UnrealEd.EditorLoadingSavingSettings]';
 const DEFAULT_WILDCARD = 'Localization/*';
 /** What a project's .gitignore gets: cook intermediates and the exports derived from packages. */
-export const GITIGNORE_LINES = ['*.topotopo-part', '**/.topotopo/cook.lock', `${COOKED_DIR}/`, '/Content/**/exports/'];
+export const GITIGNORE_LINES = ['*.topotopo-part', '**/.topotopo/cook.lock', '**/.topotopo/*.engine', `${COOKED_DIR}/`, '/Content/**/exports/'];
 
 const posix = (p: string) => p.split(path.sep).join('/');
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

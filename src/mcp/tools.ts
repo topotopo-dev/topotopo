@@ -624,6 +624,7 @@ export function makeTools(ws: Session, opts: { onPreview?: () => Promise<string>
             validAsset(to, g);
             const added = ws.packages?.addFor(g) ?? [];
             const def = engine.registerAsset(to, g);
+            ws.makeFolder(ws.assetDir);
             fs.writeFileSync(path.join(ws.assetDir, to + '.json'), JSON.stringify(g, null, 2));
             return text(`forked ${name} (${packageAt(o)}) into asset "${to}" of the package (assets/${to}.json; use {"type": "${to}"}): its vars are the params, its "input" nodes the inputs. ` +
               `assets {action:"get", name:"${to}"} shows its graph; change it and write it back with assets {action:"save", name:"${to}", graph}. Relative paths in it now read the package's files.` +
@@ -637,6 +638,7 @@ export function makeTools(ws: Session, opts: { onPreview?: () => Promise<string>
             validAsset(String(a.name), g);
             const added = ws.packages?.addFor(g) ?? [];
             const def = engine.registerAsset(a.name, g);
+            ws.makeFolder(ws.assetDir);
             fs.writeFileSync(path.join(ws.assetDir, a.name + '.json'), JSON.stringify(g, null, 2));
             return text(`saved asset "${a.name}" (use {"type": "${a.name}"})${added.map((n) => `\nnote: ${n}`).join('')}\n\n${nodeDoc(def)}`);
           }

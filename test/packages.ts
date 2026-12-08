@@ -1879,19 +1879,21 @@ section('Godot: a .gdignore in the working folders of the packages inside a Godo
   b.pk.use('nordic/rocks');
   check(exists(BARREL, 'packages', '.gdignore') && exists(BARREL, 'packages', 'nordic', 'rocks'), 'use puts a .gdignore in packages/ before the copy lands');
   const yard = path.join(GD, 'levels', 'yard');
-  writePackage(yard, {}, {});
+  writePackage(yard, {}, {}, { 'inputs/note.txt': 'x' });
   (await open(yard)).pk.use('nordic/rocks');
   check(exists(GD, 'topotopo-packages', '.gdignore') && exists(yard, 'inputs', '.gdignore'), 'the workspace\'s shared copies too, and the working folders of the package that uses them');
-  // a package made by init and opened (the viewer, the MCP server, edit): the inputs/ its session makes gets one at once
+  // a package made by init and opened: opening makes no inputs/; the one that makes it (the editor, for people to drop files in) gives it a .gdignore at once
   const { initPackage } = await import('../src/package.ts');
   const fresh = path.join(GD, 'levels', 'fresh'), elsewhere = path.join(tmp, 'plain-session');
   initPackage(fresh);
   initPackage(elsewhere);
-  const hadInputs = exists(fresh, 'inputs');
-  await open(fresh);
-  await open(elsewhere);
-  check(!hadInputs && exists(fresh, 'inputs', '.gdignore') && exists(elsewhere, 'inputs') && !exists(elsewhere, 'inputs', '.gdignore'),
-    'a session that makes the package\'s inputs/ inside a Godot project puts a .gdignore in it at once; outside one, none');
+  const hadInputs = exists(fresh, 'inputs') || exists(elsewhere, 'inputs');
+  const [inGodot, outside] = [await open(fresh), await open(elsewhere)];
+  const madeByOpen = exists(fresh, 'inputs') || exists(elsewhere, 'inputs');
+  inGodot.ws.makeFolder(inGodot.ws.inputDir);
+  outside.ws.makeFolder(outside.ws.inputDir);
+  check(!hadInputs && !madeByOpen && exists(fresh, 'inputs', '.gdignore') && exists(elsewhere, 'inputs') && !exists(elsewhere, 'inputs', '.gdignore'),
+    'opening makes no inputs/; one made inside a Godot project gets a .gdignore at once, outside one none');
   // check reports and adds one that is missing
   fs.rmSync(path.join(BARREL, 'inputs', '.gdignore'));
   const ck = await checkAll(BARREL);
