@@ -507,5 +507,18 @@ const primPos = (g: Geometry, p: number) => {
     `extrude centered, twisted pyramid keeps its ring and apex weights (${mid === undefined ? 'no ring point' : twisted.points.get('w')?.get(mid)}, ${tip === undefined ? 'no apex' : twisted.points.get('w')?.get(tip)})`);
 }
 
+// many polylines in one curve node: closed flag and scalar attributes per entry
+{
+  const lines = [[[0, 0, 0], [1, 0, 0]], { points: [[0, 0, 0], [0, 0, 1], [1, 0, 1]], closed: true, class: 'road', width: 4 }];
+  const g = await cook({ c: { type: 'curve', params: { lines } } }, 'c');
+  const cls = g.prims.get('class'), wd = g.prims.get('width');
+  check(g.numPrims === 2 && g.primClosed[0] === 0 && g.primClosed[1] === 1 && g.numPoints === 5 && cls?.get(0) === '' && cls?.get(1) === 'road' && wd?.get(0) === 0 && wd?.get(1) === 4,
+    `curve lines: two prims, the second closed, with per-prim class and width (${g.numPrims} prims, ${cls?.get(1)}, ${wd?.get(1)})`);
+  const road = await cook({ hf: { type: 'heightfield', params: { size: [6, 6], resolution: 0.5 } }, c: { type: 'curve', params: { lines } }, r: { type: 'heightfield_path', in: ['hf', 'c'], params: { width: 1 } } }, 'r');
+  check(road.volumes.length === 1, 'heightfield_path runs over a curve with lines');
+  const mism = await engine.cook({ nodes: { c: { type: 'curve', params: { lines: [{ points: [[0, 0, 0], [1, 0, 0]], width: 1 }, { points: [[0, 0, 0], [1, 0, 0]], width: 'wide' }] } } }, output: 'c' });
+  check(!mism.ok && mism.errors.some((x) => /width/.test(x.message)), 'curve lines: an attribute with two types is an error naming the key');
+}
+
 console.log(`\nsplines: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

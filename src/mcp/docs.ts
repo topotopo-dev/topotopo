@@ -1917,7 +1917,7 @@ PACKED INSTANCES (help topic "instancing"): glb/gltf write EXT_mesh_gpu_instanci
 SPLINES (Bezier/NURBS prims, help topic "curves"): every format but json writes the evaluated polylines (closed curves as
   polygons), with a note; json keeps the spline prims. convert_curve first to choose the resolution.
 Heightfields: png16 (.png) / r16 (.r16, .raw) heightmaps with a .json sidecar (range + Unreal Landscape scale/location),
-mask_png (8-bit weight layers; layers: [...]); height_min/height_max fix the range. See help topic "heightfield".
+mask_png (8-bit weight layers; layers: [...]; with two or more layers one file each, named <name>_<layer>.png); height_min/height_max fix the range. See help topic "heightfield".
 IMPORT (file node): obj, stl, ply, glb/gltf (meshopt; Draco with draco3dgltf; external .bin; node transforms;
   EXT_mesh_gpu_instancing as packed prims with their _NAME instance attributes on the anchors, instancing:"expand" for
   geometry; names → "name", materials → "material" + table with texture paths), geo and uncompressed bgeo
