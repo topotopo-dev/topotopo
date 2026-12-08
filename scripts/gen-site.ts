@@ -2,16 +2,17 @@
 //   npm run site          node scripts/gen-site.ts
 //   npm run site:check    broken internal links, missing images, unused files, size budget (scripts/check-site.ts)
 // Every page is built from files in the repository at build time, so the site cannot drift from them:
-//   index.html           README.md (positioning paragraph, capability list, install, graph and MCP snippets, the MCP
-//                        tool names), counts from the node registry, TopoTopo's own packages and examples/, renders
-//                        from examples/renders
+//   index.html           the front page: what TopoTopo is (README.md's positioning paragraph is its description), the
+//                        download button, how it works (the screenshots in scripts/site/img), six examples that link to
+//                        their pages in examples/, and the bench comparison when docs/bench/results.json exists
 //   nodes/               one page per category from the registered NodeDefs and the outputs of TopoTopo's own packages
 //                        (the data of docs/nodes.md)
 //   packages/            TopoTopo's own packages: the built-in packages of library/, their outputs with the thumbnails in
 //                        library/<name>/thumbs
 //   examples/            every examples/*.json with its render, its description and the graph JSON itself
 //   releases/            docs/release/v*-release-notes.md converted from Markdown
-//   404.html, subscribed.html, CNAME, .nojekyll, robots.txt, sitemap.xml, style.css (scripts/site/style.css), favicon.svg (docs/brand/mark.svg)
+//   404.html, subscribed.html, CNAME, .nojekyll, robots.txt, sitemap.xml, style.css (scripts/site/style.css), favicon.svg (docs/brand/mark.svg),
+//   img/ (the front page's pictures from scripts/site/img)
 // Links are relative, so the site works at the domain root, under a sub-path and from the file system; only 404.html,
 // which GitHub Pages serves for a missing path at any depth, uses root-absolute links. Only files a page uses are
 // copied. .github/workflows/pages.yml builds, checks and deploys the site on every push to main.
@@ -29,8 +30,8 @@ import { ROOT, SITE_DIR, SIZE_LIMIT, listFiles } from './check-site.ts';
 import { readExamples } from '../src/mcp/examples.ts';
 import type { Card } from '../src/mcp/examples.ts';
 
-/** The examples whose renders are on the home page, in order (the first is also the social preview image); each is
- * titled and captioned by its card. */
+/** The examples whose renders are tried for the social preview image, in order (the first that has a render and a card wins,
+ * and it names the example in the examples page's sample command); each is titled and captioned by its card. */
 const HERO = ['market_street', 'unreal_landscape', 'eroded_valley', 'town_from_lots', 'fracture_settle', 'sparks', 'material_set', 'asset_cleanup'];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -50,6 +51,9 @@ const CF_BEACON_TOKEN = 'e166f98611114840beed8a8e61ea96bd';
 // The mailing list (Kit, double opt-in): a plain form posting to the list's subscribe endpoint, no third-party script.
 const NEWS_FORM = 'https://app.kit.com/forms/10119525/subscriptions';
 const YOUTUBE = 'https://www.youtube.com/@topotopodev';
+/** The mailing list's own page (the front page's footer links to it; the other pages carry the NEWS_FORM). */
+const NEWS_PAGE = 'https://topotopo.kit.com/54b6b32c3f';
+const DOWNLOAD = `${REPO}/releases/latest`;
 // TopoTopo's own accounts, in the footer's Follow line (personal accounts stay off the site)
 const SOCIAL = [
   { label: 'GitHub', href: REPO },
@@ -134,17 +138,30 @@ function useFile(repoRel: string, siteRel = repoRel): string {
   return siteRel;
 }
 
-function pngSize(repoRel: string): [number, number] | null {
+/** Width and height of a PNG or JPEG in the repository (null when it is neither). */
+function imageSize(repoRel: string): [number, number] | null {
   const b = fs.readFileSync(path.join(ROOT, repoRel));
-  if (b.length < 24 || b.toString('latin1', 12, 16) !== 'IHDR') return null;
-  return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  if (b.length >= 24 && b.toString('latin1', 12, 16) === 'IHDR') return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+      const marker = b[i + 1];
+      // SOF0..SOF15 hold the size, except DHT (c4), JPG (c8) and DAC (cc)
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return null;
 }
 
-function img(repoRel: string, alt: string, o: { lazy?: boolean; cls?: string } = {}): string {
-  const size = pngSize(repoRel);
-  return `<img src="${u(useFile(repoRel))}" alt="${esc(alt)}"${size ? ` width="${size[0]}" height="${size[1]}"` : ''}` +
+/** An <img> of a repository file; `siteRel` is where it is served (the repository path when omitted). */
+function img(repoRel: string, alt: string, o: { lazy?: boolean; cls?: string; siteRel?: string } = {}): string {
+  const size = imageSize(repoRel);
+  return `<img src="${u(useFile(repoRel, o.siteRel))}" alt="${esc(alt)}"${size ? ` width="${size[0]}" height="${size[1]}"` : ''}` +
     `${o.lazy === false ? '' : ' loading="lazy"'} decoding="async"${o.cls ? ` class="${o.cls}"` : ''}>`;
 }
+
+/** A picture of the front page: scripts/site/img/<file>, served as img/<file>. */
+const homeImg = (file: string, alt: string, o: { lazy?: boolean; cls?: string } = {}) => img(`scripts/site/img/${file}`, alt, { ...o, siteRel: `img/${file}` });
 
 /** Site page of a docs/nodes.md anchor: a category ("generate-nodes") or a node type. */
 function nodeTarget(frag: string): string {
@@ -316,6 +333,17 @@ const heroExamples = HERO.flatMap((name) => {
 if (!heroExamples.length) throw new Error('gen-site: none of the hero examples exists');
 const OG_IMAGE = `examples/renders/${heroExamples[0].name}.png`;
 
+/** The front page's footer: the news page and the source, nothing else. */
+function homeFooter(): string {
+  return `<footer class="site-footer home-footer"><div class="wrap">
+<div class="fgrid">
+<div><h3>Get TopoTopo news</h3><p>Releases and new packs, about once a month.</p><p><a class="button primary" href="${esc(NEWS_PAGE)}">Get TopoTopo news</a></p></div>
+<div><h3>Source</h3><p><a href="${esc(REPO)}">GitHub</a></p><p>Open source, ${esc(pkg.license ?? 'Apache-2.0')}.</p></div>
+</div>
+<p>TopoTopo is made by MB Faxcorp.</p>
+</div></footer>`;
+}
+
 function layout(p: Page, body: string): string {
   const title = p.out === 'index.html' ? p.title : `${p.title} · TopoTopo`;
   const canonical = `${SITE_URL}/${p.out.replace(/(^|\/)index\.html$/, '$1')}`;
@@ -351,7 +379,7 @@ ${CF_BEACON_TOKEN ? `<script type="module" src="https://static.cloudflareinsight
 <main id="main" class="wrap">
 ${body.trim()}
 </main>
-<footer class="site-footer"><div class="wrap">
+${p.out === 'index.html' ? homeFooter() : `<footer class="site-footer"><div class="wrap">
 <form class="news" action="${NEWS_FORM}" method="post">
 <label for="news-email">TopoTopo news: releases and new packs, about once a month.</label>
 <span><input id="news-email" name="email_address" type="email" required placeholder="you@example.com" autocomplete="email"><button class="button primary" type="submit">Subscribe</button></span>
@@ -359,7 +387,7 @@ ${body.trim()}
 <p class="follow">Follow TopoTopo: ${SOCIAL.map((s) => `<a href="${esc(s.href)}">${s.label}</a>`).join(' · ')}</p>
 <p>TopoTopo is open source under the ${esc(pkg.license ?? 'Apache-2.0')} licence. <a href="${esc(REPO)}">Source on GitHub</a> · <a href="https://github.com/sponsors/faxlab">Sponsor</a>${CONTACT ? ` · <a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>` : ''}</p>
 <p>Generated from ${sha} by <code>scripts/gen-site.ts</code>: every page is built from the files in the repository.</p>
-</div></footer>
+</div></footer>`}
 </body>
 </html>
 `;
@@ -386,89 +414,134 @@ function section(tokens: Token[], title: string | RegExp): Token[] {
   while (j < tokens.length && !(isHeading(tokens[j]) && (tokens[j] as Tokens.Heading).depth <= depth)) j++;
   return tokens.slice(i + 1, j);
 }
-function need<T>(v: T | undefined, what: string): T {
-  if (v === undefined) throw new Error(`gen-site: README.md has no ${what} (the home page is built from it)`);
-  return v;
-}
 const findCode = (tokens: Token[], test: RegExp, lang?: string) =>
   tokens.find((t) => t.type === 'code' && (!lang || (t as Tokens.Code).lang === lang) && test.test((t as Tokens.Code).text)) as Tokens.Code | undefined;
-const findPara = (tokens: Token[], test: RegExp) => tokens.find((t) => t.type === 'paragraph' && test.test((t as Tokens.Paragraph).text)) as Tokens.Paragraph | undefined;
 
-const firstH2 = readme.findIndex((t) => isHeading(t) && (t as Tokens.Heading).depth === 2);
-const intro = readme.slice(0, firstH2 < 0 ? readme.length : firstH2);
-// the positioning paragraph starts with text (the rename note above it is all emphasis, the city render an image)
-const positioning = need(intro.find((t) => t.type === 'paragraph' && (t as Tokens.Paragraph).tokens[0]?.type === 'text') as Tokens.Paragraph | undefined,
-  'positioning paragraph before the first ## heading');
-const capabilities = need(intro.find((t) => t.type === 'list') as Tokens.List | undefined, 'capability list before the first ## heading');
-const setup = section(readme, 'Setup');
-const nodeReq = findPara(setup, /^Requires Node/);
-const npxBlock = need(findCode(setup, /npx /), 'npx code block under "## Setup"');
-const notOnNpm = findPara(setup, /not on npm yet/i);
-const graphFormat = section(readme, 'Graph format');
-const graphJson = need(findCode(graphFormat, /"nodes"/, 'json'), 'json graph under "## Graph format"');
-const conventions = findPara(graphFormat, /conventions/i);
-const claudeCode = need(findCode(section(readme, 'Connect to Claude Code'), /claude mcp add/), '"claude mcp add" block under "### Connect to Claude Code"');
-const mcpJson = need(findCode(section(readme, /^Other MCP clients/), /mcpServers/, 'json'), 'json config under "### Other MCP clients"');
-const toolTable = section(readme, 'MCP tools').find((t) => t.type === 'table') as Tokens.Table | undefined;
-const mcpTools = (toolTable?.rows ?? []).map((r) => r[0].text.replace(/`/g, '').trim()).filter(Boolean);
 const builtinJson = findCode(section(readme, "TopoTopo's own packages"), /"type"/, 'json');
 
-const counts = `<strong>${nodeDefs.length}</strong> node types · <strong>${builtinOutputs.length}</strong> ready-made outputs in ${builtin.length} packages · ` +
-  `<strong>${examples.length}</strong> example graphs · ${esc(pkg.license ?? 'Apache-2.0')}`;
+// ---------------------------------------------------------------------------------------------------------------------
+// the front page
+
+const HOME_DESCRIPTION = 'TopoTopo is a procedural 3D engine for game developers. Describe a model, a scene or a terrain in plain words and it appears live in the app, with sliders to change it. Free for Windows.';
+
+/** The trailer. Until there is one the front page shows a still. To add it, put the video in scripts/site/img (for example
+ * trailer.mp4) and set `video` to that file name: the page then plays it inline, with the still as its poster. */
+const TRAILER = {
+  video: null as string | null,
+  still: 'town_from_lots.jpg',
+  alt: 'A town quarter built by TopoTopo: irregular lots along streets, a house on every lot.',
+  label: 'The trailer',
+};
+
+/** How it works: one screenshot of the app per step, taken from the app itself (scripts/site/img). */
+const STEPS = [
+  { file: 'how-1-start.jpg', alt: 'The start screen of the TopoTopo app, with its built-in assets.', title: 'Install the app',
+    text: 'One download for Windows. It opens straight away and keeps itself up to date.' },
+  { file: 'how-2-connect.jpg', alt: 'The Build with an AI agent panel in the app, with the Add to Claude Code button.', title: 'Connect your agent',
+    text: 'Click <strong>Build with an AI agent</strong>, then <strong>Add to Claude Code</strong>. One click, done once.' },
+  { file: 'how-3-editor.jpg', alt: 'A stone arch in the app\'s 3D view, with width, height and thickness sliders beside it.', title: 'Ask, and watch it appear',
+    quote: 'Put a stone arch from topotopo/architecture at the center.', text: 'The arch shows up in the app. Change it with the sliders, or ask for more.' },
+];
+
+/** The examples on the front page: each links to its page in examples/. The first picture of a pair is the one shown. */
+const FRONT_EXAMPLES = [
+  { name: 'town_from_lots', file: 'town_from_lots.jpg', text: 'Architecture. Houses that follow their plots.', alt: 'A town quarter: irregular lots along streets, a house on every lot.' },
+  { name: 'forest_on_terrain', file: 'forest_on_terrain.jpg', text: 'Nature. Thousands of trees, placed by rules.', alt: 'A forest of pines and broadleaf trees scattered over a hilly terrain.' },
+  { name: 'eroded_valley', file: 'eroded_valley.jpg', text: 'Terrain. Ridges, gullies and a river.', alt: 'A mountain valley worn by rain, with a river on the valley floor.' },
+  { name: 'rusty_drum', file: 'rusty_drum.jpg', text: 'Prop. Chipped paint and rust.', alt: 'A blue oil drum with chipped paint and rust.' },
+  { name: 'weathered_cabinet', file: 'weathered_cabinet.jpg', text: 'Prop. Grime, stains and worn edges.', alt: 'A grey utility cabinet with vents, stained and worn.' },
+  { name: 'scifi_panel', file: 'scifi_panel.jpg', text: 'Architecture kit. Modular wall piece.', alt: 'A dark sci-fi wall panel with doors, trim and inset lights.' },
+].map((e) => {
+  const ex = examples.find((x) => x.name === e.name);
+  if (!ex) throw new Error(`gen-site: the front page shows the example ${e.name}, which is not in examples/`);
+  return { ...e, title: ex.card?.title ?? humanize(e.name) };
+});
+
+/** The bench: the same request given to several agents, their results side by side. It is on the front page only when
+ * docs/bench/results.json exists:
+ *   { "request": "...", "agents": ["Claude Code", "Codex"], "efforts": ["low effort", "high effort"], "link": "https://...",
+ *     "results": [{ "agent": "Claude Code", "effort": "low effort", "references": true, "image": "docs/bench/<file>.jpg", "alt": "..." }, ...] }
+ * `references` says whether the agent had reference images; when both kinds exist a switch picks one. `link` (optional)
+ * is the full comparison. */
+interface BenchResult { agent: string; effort: string; references: boolean; image: string; alt: string }
+interface BenchData { request: string; agents: string[]; efforts: string[]; link?: string; results: BenchResult[] }
+const BENCH_FILE = 'docs/bench/results.json';
+const bench: BenchData | null = exists(BENCH_FILE) ? JSON.parse(read(BENCH_FILE)) : null;
+
+function benchSection(b: BenchData): string {
+  const modes = [true, false].filter((m) => b.results.some((r) => r.references === m));
+  const grid = (m: boolean) => `<div class="bgrid" data-references="${m}"${m === modes[0] ? '' : ' hidden'} style="--agents:${b.agents.length}">
+<div></div>${b.agents.map((a) => `<div class="head">${esc(a)}</div>`).join('')}
+${b.efforts.map((e) => `<div class="rowlabel">${esc(e)}</div>${b.agents.map((a) => {
+  const r = b.results.find((x) => x.agent === a && x.effort === e && x.references === m);
+  return r ? `<div class="tile">${img(r.image, r.alt)}</div>` : '<div class="tile"></div>';
+}).join('')}`).join('\n')}
+</div>`;
+  const toggle = modes.length > 1 ? `<div class="toggle" role="group" aria-label="Reference images">
+<button type="button" aria-pressed="true" data-references="true">with reference images</button><button type="button" aria-pressed="false" data-references="false">without</button>
+</div>` : '';
+  return `<section id="bench">
+<p class="eyebrow">Bench</p>
+<h2>Same request, different agents</h2>
+<p class="section-sub">We give each agent the same task and show what comes back, side by side.</p>
+<div class="bench">
+<div class="bench-top"><strong>Request: <span>${esc(b.request)}</span></strong>${toggle}</div>
+${modes.map(grid).join('\n')}
+${b.link ? `<p class="more"><a href="${esc(b.link)}">See the full comparison</a></p>` : ''}
+</div>
+${modes.length > 1 ? `<script>
+document.querySelectorAll('.bench .toggle button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('.bench .toggle button').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+  document.querySelectorAll('.bench .bgrid').forEach((g) => { g.hidden = g.dataset.references !== b.dataset.references; });
+}));
+</script>` : ''}
+</section>`;
+}
 
 page({
   out: 'index.html',
-  title: 'TopoTopo · procedural geometry engine',
+  title: 'TopoTopo · ask for a 3D world, watch it get built',
   nav: 'home',
-  description: clip(plain(positioning.text), 200),
+  description: HOME_DESCRIPTION,
 }, () => {
-  const rmd = (t: Token) => renderTokens([t], newCtx('README.md', false));
-  const hero = heroExamples.map((h, i) => `<figure class="card render">
-<a href="${u(`examples/index.html#${h.name}`)}">${img(`examples/renders/${h.name}.png`, h.caption, { lazy: i > 1 })}</a>
-<figcaption><strong>${esc(h.title)}</strong>${esc(h.caption)}</figcaption>
+  const trailer = TRAILER.video
+    ? `<video class="stage" controls preload="metadata" poster="${u(useFile(`scripts/site/img/${TRAILER.still}`, `img/${TRAILER.still}`))}" src="${u(useFile(`scripts/site/img/${TRAILER.video}`, `img/${TRAILER.video}`))}" aria-label="${esc(TRAILER.label)}"></video>`
+    : `<div class="stage">${homeImg(TRAILER.still, TRAILER.alt, { lazy: false })}</div>`;
+  const steps = STEPS.map((st, i) => `<article class="step">
+<div class="pic">${homeImg(st.file, st.alt, { lazy: i > 0 })}</div>
+<div class="body"><span class="num">${i + 1}</span><h3>${esc(st.title)}</h3>${st.quote ? `<p class="q">&ldquo;${esc(st.quote)}&rdquo;</p>` : ''}<p>${st.text}</p></div>
+</article>`).join('\n');
+  const cards = FRONT_EXAMPLES.map((e, i) => `<figure class="card">
+<a class="thumb" href="${u(`examples/index.html#${e.name}`)}">${homeImg(e.file, e.alt, { lazy: i > 2 })}</a>
+<figcaption><strong><a href="${u(`examples/index.html#${e.name}`)}">${esc(e.title)}</a></strong><span>${esc(e.text)}</span></figcaption>
 </figure>`).join('\n');
-  const links = [
-    ['nodes/index.html', 'Node reference', `${nodeDefs.length} node types in ${nodeCategories.length} categories: params, inputs, examples`],
-    ['packages/index.html', 'TopoTopo\'s own packages', `${builtin.length} packages, ${builtinOutputs.length} ready-made outputs used like nodes`],
-    ['examples/index.html', 'Examples', `${examples.length} example graphs with their renders`],
-    ...(releases.length ? [[releases[0].out, 'Release notes', `what is in ${releases[0].version}, known limits`]] : []),
-    [REPO, 'Source on GitHub', 'issues, contributing, licence'],
-  ];
-  return `<section class="hero">
-<h1>TopoTopo</h1>
-<div class="lede">${rmd(positioning)}</div>
-<p class="stats">${counts}</p>
-<p class="cta"><a class="button primary" href="#install">Install</a><a class="button" href="${u('nodes/index.html')}">Node reference</a><a class="button" href="${u('examples/index.html')}">Examples</a><a class="button" href="${esc(REPO)}">GitHub</a></p>
+  return `<div class="hero">
+<div>
+<h1>Ask for a 3D world. Watch it get built.</h1>
+<p class="sub">TopoTopo is a procedural 3D engine for game developers. Describe a model, a scene or a terrain in plain words. It appears live in the app, with sliders to change it.</p>
+<a class="button primary big" href="${esc(DOWNLOAD)}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4.5 10.5 3.4v7.1H3zM11.5 3.3 21 2v8.5h-9.5zM3 11.5h7.5v7.1L3 17.5zM11.5 11.5H21V20l-9.5-1.3z"/></svg>Download for Windows</a>
+<p class="fine">Free · signed by MB Faxcorp · updates itself</p>
+<p class="fine">Windows only for now. Exports to Unreal, Godot and Blender.</p>
+</div>
+${trailer}
+</div>
+<section id="how">
+<p class="eyebrow">How it works</p>
+<h2>Three steps, no node graph to learn</h2>
+<p class="section-sub">Your AI agent does the building. TopoTopo cooks it and shows it to you.</p>
+<div class="steps">
+${steps}
+</div>
 </section>
+<section id="examples">
+<p class="eyebrow">Examples</p>
+<h2>Made with TopoTopo</h2>
+<p class="section-sub">Every picture is a real render from TopoTopo. <a href="${u('examples/index.html')}">See all ${examples.length} examples</a>, each with the graph that built it.</p>
 <div class="grid">
-${hero}
+${cards}
 </div>
-<h2 id="features">What it does</h2>
-<div class="features">${rmd(capabilities)}</div>
-<div class="two-col">
-<section>
-<h2 id="install">Install</h2>
-${nodeReq ? rmd(nodeReq) : `<p>Requires Node ${esc(pkg.engines?.node ?? '')}.</p>`}
-${codeBlock(npxBlock.text, npxBlock.lang)}
-${notOnNpm ? rmd(notOnNpm) : ''}
-<p>From a clone (Node runs the TypeScript sources directly, there is no build step):</p>
-${codeBlock(`git clone ${REPO}\ncd ${path.posix.basename(REPO)}\nnpm install\nnpm test`, 'bash')}
 </section>
-<section>
-<h2 id="mcp">Connect an agent (MCP)</h2>
-<p>TopoTopo ships an MCP server: an agent builds a graph in one call, looks at a render, edits it incrementally and checks its work. With Claude Code:</p>
-${codeBlock(claudeCode.text, claudeCode.lang)}
-<p>Other MCP clients (Claude Desktop, …):</p>
-${codeBlock(mcpJson.text, mcpJson.lang)}
-${mcpTools.length ? `<p>Tools:</p><ul class="chips">${mcpTools.map((t) => `<li><span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
-</section>
-</div>
-<h2 id="first-graph">A first graph</h2>
-<p>A graph is JSON: named nodes, their inputs and params. Save this as <code>graph.json</code> and cook it with <code>npx topotopo graph.json --render out.png --export out.glb</code>.</p>
-${codeBlock(graphJson.text, graphJson.lang)}
-${conventions ? rmd(conventions) : ''}
-<h2 id="docs">Documentation</h2>
-<ul class="links">${links.map(([to, title, text]) => `<li><a href="${u(to)}"><strong>${esc(title)}</strong><span>${esc(text)}</span></a></li>`).join('')}</ul>`;
+${bench ? benchSection(bench) : ''}`;
 });
 
 function humanize(name: string): string {
@@ -747,7 +820,7 @@ const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 const total = files.reduce((s, f) => s + size(f), 0);
 const pageBytes = pages.reduce((s, p) => s + size(p.out), 0);
 for (const p of pages) console.log(`  ${p.out.padEnd(28)} ${kb(size(p.out)).padStart(10)}`);
-const imgs = files.filter((f) => /\.(png|svg)$/.test(f));
+const imgs = files.filter((f) => /\.(png|jpe?g|svg)$/.test(f));
 console.log(`site/: ${pages.length} pages (${kb(pageBytes)}), ${imgs.length} images (${(imgs.reduce((s, f) => s + size(f), 0) / 1048576).toFixed(2)} MB), ` +
   `${files.length} files, ${(total / 1048576).toFixed(2)} MB total; ${nodeDefs.length} node types, ${builtinOutputs.length} outputs of TopoTopo's own packages, ${examples.length} examples`);
 if (total > SIZE_LIMIT) { console.log(`FAIL the site is over the ${SIZE_LIMIT / 1048576} MB budget`); process.exit(1); }
