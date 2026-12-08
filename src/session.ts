@@ -326,12 +326,20 @@ export class Session {
    */
   get inputDir() { return this.inputsAt ?? path.join(this.dir, 'inputs'); }
 
+  /**
+   * Make a working folder of the package (graphs/, assets/, inputs/ …) when something is about to be written into it, and
+   * inside a Godot project with the addon hide it from Godot's importer as setup does. Loading a package makes none.
+   */
+  makeFolder(dir: string) {
+    if (fs.mkdirSync(dir, { recursive: true }) !== undefined) godotIgnore(this.dir);
+  }
+
   load() {
-    // the package's own inputs/ is made at once (people open it to drop files in); a folder given to the constructor
-    // is made by the first file written into it
-    for (const d of [this.dir, this.graphDir, this.assetDir, this.exportDir, ...(this.inputsAt ? [] : [this.inputDir])]) fs.mkdirSync(d, { recursive: true });
-    // Hide package working folders from Godot, including folders first created after addon setup.
-    godotIgnore(this.dir, this.inputsAt ? [] : ['inputs']);
+    // opening a package makes no working folder: whoever first writes into graphs/, assets/ or exports/ makes it, and
+    // the package editor makes inputs/ (people open it to drop files in)
+    fs.mkdirSync(this.dir, { recursive: true });
+    // Hide the working folders the package has from Godot, including folders first created after addon setup.
+    godotIgnore(this.dir);
     // as a package version reads them (registerAssets): an asset that uses one registered later is tried again
     const assetErrors: string[] = [], unread = new Map<string, string>();
     registerAssets(this.engine, this.engine.root, this.dir, assetErrors);
@@ -358,7 +366,7 @@ export class Session {
   private persist(name: string, g?: GraphSpec) {
     const file = this.graphFile(name);
     if (!g) { if (fs.existsSync(file)) fs.unlinkSync(file); return; }
-    try { writeAtomic(file, JSON.stringify(g, null, 2)); }
+    try { this.makeFolder(path.dirname(file)); writeAtomic(file, JSON.stringify(g, null, 2)); }
     catch (e: any) {
       // the person reads this: the graph file by its path in the package, not the temporary file beside it
       const shown = path.relative(this.dir, file).split(path.sep).join('/');

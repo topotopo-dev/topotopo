@@ -672,5 +672,6 @@ section('the engine project: at or above the workspace first, then below; what U
     'Unreal: inside Content/ is seen; outside it init says Unreal will not see the workspace');
 }
 
-console.log(`\n${passes} passed, ${failures} failed — temp ${tmp}`);
+console.log(`\n${passes} passed, ${failures} failed${failures ? ` — temp ${tmp}` : ''}`);
+if (!failures) try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e: any) { if (e?.code !== 'EPERM' && e?.code !== 'EBUSY') throw e; }
 process.exit(failures ? 1 : 0);

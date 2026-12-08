@@ -1,5 +1,5 @@
 // Writing exports for the CLI, the MCP server and the viewer: serialize with the export tool's options, then write
-// each file through a .part beside it, renamed into place. Published targets (io/targets.ts) write inside exports/
+// each file through a unique .part beside it, renamed into place. Published targets (io/targets.ts) write inside exports/
 // only, and every target is serialized before any file is written, so a failed cook or format changes nothing.
 // exports/ is the package's (exportsFolderFor): the folder of the nearest .topo file above the graph, so a graph in
 // <package>/graphs/ exports into <package>/exports/, from the CLI, the MCP server and the viewer alike; a graph file in
@@ -19,6 +19,7 @@ import { prefixGone, resolvedExportOptions } from '../io/targets.ts';
 import type { ExportSource, SourceInput } from '../io/source.ts';
 import type { PublishedOutput, ResolvedTarget } from '../io/targets.ts';
 import { packageFilesHash } from '../packages/registry.ts';
+import { writeAtomic } from '../package.ts';
 import { graphFiles, readGraphFile, topoFiles } from '../session.ts';
 import { ArtifactStore } from './artifacts.ts';
 import type { Host } from './types.ts';
@@ -153,7 +154,7 @@ export function checkExportFiles(exports: RecordedExport[], { overwrite, package
   if (conflicts.size) throw new ExportConflict(conflicts, hint);
 }
 
-/** Write through .part files. A shared map already there with its size is left as it is. */
+/** Write through a unique .part file beside each target, renamed into place (writeAtomic). A shared map already there with its size is left as it is. */
 function writeFiles(files: ExportFile[], root?: string): number {
   let written = 0;
   try {
@@ -161,8 +162,7 @@ function writeFiles(files: ExportFile[], root?: string): number {
       const abs = root ? insideRoot(root, f.path) : path.resolve(f.path);
       if (f.shared && fs.statSync(abs, { throwIfNoEntry: false })?.size === f.bytes.byteLength) { written++; continue; }
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs + '.part', f.bytes);
-      fs.renameSync(abs + '.part', abs);
+      writeAtomic(abs, f.bytes);
       written++;
     }
   } catch (e) { throw new Error(`export stopped after writing ${written} of ${files.length} files: ${(e as Error).message}`); }

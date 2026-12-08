@@ -288,6 +288,16 @@ section('the cache is keyed by the engine code: an engine edit under the same ve
   check(same.code === 0 && outs.every((k) => states(same.rep)[k] === 'cached'), `the same engine code elsewhere takes every output from the cache (${stateText(same.rep)}${same.err})`);
   check(edited.code === 0 && outs.every((k) => states(edited.rep)[k] === 'written'), `an engine file edited under the same version: every output cooked, none from the cache (${stateText(edited.rep)}${edited.err})`);
   check(again.code === 0 && outs.every((k) => states(again.rep)[k] === 'cached'), `and the edited engine's results are cached in turn (${stateText(again.rep)}${again.err})`);
+  // one project cooked again after the engine changed: its record says every output is current, but the engine is not the one that cooked it
+  const kept = path.join(project('e4'), 'props');
+  const first = copyCook(kept);
+  fs.appendFileSync(path.join(copy, 'src', 'nodes', 'generate.ts'), '\n// a second engine edit that keeps the version\n');
+  const recooked = copyCook(kept);
+  const settled = copyCook(kept);
+  const cookedOf = (r: { rep: PackageReport | null }, k: string) => r.rep?.outputs.find((o) => o.id === k)?.cooked === true;
+  check(first.code === 0 && outs.every((k) => cookedOf(first, k) && states(first.rep)[k] === 'cached'), `a project's first cook with this engine: every output from the cache (${stateText(first.rep)}${first.err})`);
+  check(recooked.code === 0 && outs.every((k) => cookedOf(recooked, k) && states(recooked.rep)[k] === (k === 'panels' ? 'unchanged' : 'written')), `the same project cooked again after an engine edit: every output is cooked again; the GLBs, which carry the engine's hash, are written, the PNG that comes out the same is left as it is (${stateText(recooked.rep)}${recooked.err})`);
+  check(settled.code === 0 && cookedIds(settled.rep) === '' && outs.every((k) => states(settled.rep)[k] === 'unchanged') && settled.rep?.record === 'unchanged', `cooked once more with the same engine: nothing cooks, every output and the record are unchanged (${stateText(settled.rep)} record ${settled.rep?.record}${settled.err})`);
   // the links first (unlinking leaves the checkout's folders alone), then the copy
   for (const d of linked) fs.unlinkSync(path.join(copy, d));
   fs.rmSync(copy, { recursive: true, force: true });
@@ -587,7 +597,7 @@ section('godot setup: the addon, the install record, .gdignore, the plugin, .git
   check(['graphs', 'inputs', 'exports'].every((d) => fs.existsSync(path.join(PS, d, '.gdignore'))) && !fs.existsSync(path.join(PS, 'assets')), 'a .gdignore in each TopoTopo folder the package has');
   const pg = fs.readFileSync(path.join(S, 'project.godot'), 'utf8');
   check(/\[editor_plugins\]\n\nenabled=PackedStringArray\("res:\/\/addons\/topotopo\/plugin\.cfg"\)/.test(pg), 'the plugin is enabled in project.godot');
-  check(fs.readFileSync(path.join(S, '.gitignore'), 'utf8') === '.godot/\n*.topotopo-part\n**/.topotopo/cook.lock\n', 'the cook\'s files are in .gitignore');
+  check(fs.readFileSync(path.join(S, '.gitignore'), 'utf8') === '.godot/\n*.topotopo-part\n**/.topotopo/cook.lock\n**/.topotopo/*.engine\n', 'the cook\'s files are in .gitignore');
   const presets = fs.readFileSync(path.join(S, 'export_presets.cfg'), 'utf8');
   check(/exclude_filter="addons\/topotopo\/\*"/.test(presets) && /exclude_filter="\*\/graphs\/\*, addons\/topotopo\/\*"/.test(presets), 'every export preset excludes addons/topotopo/*');
   check(said.length >= 6 && said.some((l) => /enabled the plugin/.test(l)) && said.some((l) => /export preset/.test(l)), `setup says each step (${said.length} lines)`);
@@ -604,24 +614,31 @@ section('godot setup: the addon, the install record, .gdignore, the plugin, .git
   const st = godotStatus(R);
   check(!st.ok && st.root.length === 1, 'status lists it as unsupported');
 
-  // Opening the viewer makes working folders that did not exist when setup ran.
-  new Session(PS, new Engine(createNodeHost({ baseDir: PS }))).load();
+  // Opening a package makes no folder; whoever first writes into a working folder makes it, and hides it.
+  const opened = new Session(PS, new Engine(createNodeHost({ baseDir: PS })));
+  opened.load();
+  check(!fs.existsSync(path.join(PS, 'assets')), 'opening the package after setup makes no working folder');
+  for (const d of [opened.graphDir, opened.assetDir, opened.inputDir, opened.exportDir]) opened.makeFolder(d);
   check(['graphs', 'assets', 'inputs', 'exports'].every((d) => fs.existsSync(path.join(PS, d, '.gdignore'))),
-    'opening the viewer after setup hides its newly created working folders');
+    'a working folder made after setup is hidden from Godot as it is made');
   const missing = path.join(PS, 'assets', '.gdignore');
   if (fs.existsSync(missing)) fs.unlinkSync(missing);
   check(godotIgnoreMissing(PS).includes(missing) && godotIgnore(PS).includes(missing),
     'the shared ignore check detects and repairs an exposed addon working folder');
   const custom = path.join(S, 'assets', 'custom'), externalInputs = path.join(tmp, 'external-inputs');
   copyDir(FIXTURE, custom);
-  new Session(custom, new Engine(createNodeHost({ baseDir: custom })), { inputs: externalInputs }).load();
+  const outside = new Session(custom, new Engine(createNodeHost({ baseDir: custom })), { inputs: externalInputs });
+  outside.load();
+  for (const d of [outside.graphDir, outside.assetDir, outside.exportDir]) outside.makeFolder(d);
   check(['graphs', 'assets', 'exports'].every((d) => fs.existsSync(path.join(custom, d, '.gdignore'))) && !fs.existsSync(externalInputs),
-    'a viewer with external inputs still hides its own working folders without creating the external folder');
+    'a session with external inputs still hides its own working folders without creating the external folder');
   godotIgnore(S);
   check(!fs.existsSync(path.join(S, 'assets', '.gdignore')), 'the addon never hides the Godot project root assets folder');
   const plain = project('viewer-without-addon');
   const plainPackage = path.join(plain, 'props');
-  new Session(plainPackage, new Engine(createNodeHost({ baseDir: plainPackage }))).load();
+  const plainSession = new Session(plainPackage, new Engine(createNodeHost({ baseDir: plainPackage })));
+  plainSession.load();
+  for (const d of [plainSession.graphDir, plainSession.assetDir, plainSession.inputDir, plainSession.exportDir]) plainSession.makeFolder(d);
   check(['graphs', 'assets', 'exports'].every((d) => !fs.existsSync(path.join(plainPackage, d, '.gdignore'))) && fs.existsSync(path.join(plainPackage, 'inputs', '.gdignore')),
     'without the addon, the ordinary Godot export workflow keeps graphs, assets and exports visible');
 }

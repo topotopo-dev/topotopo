@@ -360,7 +360,7 @@ export const MCP_CONFIG = '.mcp.json';
  * What a package's .gitignore holds: files derived from it (previews, caches, the hashes of its copies' files) and the
  * lock its package commands hold while they write, along with this machine's Claude Code setup.
  */
-const IGNORED = ['.web/', '.cache/', 'packages/.cache.json', 'packages/.lock', MCP_CONFIG];
+const IGNORED = ['.web/', '.cache/', '.topotopo/*.engine', 'packages/.cache.json', 'packages/.lock', MCP_CONFIG];
 /**
  * What a package's .gitattributes holds: its published versions and its package copies are kept byte for byte, their
  * line ends never changed by a checkout (their hashes read text with LF line ends anyway, src/packages/registry.ts).
