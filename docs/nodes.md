@@ -969,7 +969,7 @@ category: `curve` · aliases: `polyline`, `path`, `spline`
 
 Curve through explicit points; optional Catmull-Rom smoothing or rounded corners; open or closed.
 
-corner_radius rounds the corners with arcs tangent to both edges: one number for every corner, or a list with one radius per point (0 keeps that corner sharp; the ends of an open curve are never rounded). Radii that do not fit between neighbouring corners shrink. A point that is not three numbers (NaN, null, a missing coordinate) is an error that names it.
+corner_radius rounds the corners with arcs tangent to both edges: one number for every corner, or a list with one radius per point (0 keeps that corner sharp; the ends of an open curve are never rounded). Radii that do not fit between neighbouring corners shrink. A point that is not three numbers (NaN, null, a missing coordinate) is an error that names it. lines makes many polylines in one node (one prim each, with per-prim attributes such as width or shoulder for heightfield_path or radius for heightfield_project) and replaces points; smooth and corner_radius do not apply to it.
 
 **Inputs**
 
@@ -980,8 +980,9 @@ None (generator).
 | name | type | default | min..max | options | aliases | description |
 |---|---|---|---|---|---|---|
 | `points` | json | `[[0,0,0],[1,0.5,0],[2,0,0]]` |  |  | `positions`, `pts` | list of [x,y,z] (2-number entries → [x, 0, z] on the ground) |
+| `lines` | json | `[]` |  |  | `polylines` | many polylines in one node (replaces points when not empty): a list whose entries are a list of [x,y,z] / [x,z] points, or an object {points, closed, plus any number or string keys}; one prim per entry, closed defaults to the closed parameter, every other key becomes a prim attribute (a number: float, a string: string; one type per key, 0 or "" where an entry lacks it) |
 | `closed` | bool | `false` |  |  |  | close the curve (makes a polygon) |
-| `smooth` | bool | `false` |  |  |  | Catmull-Rom interpolate through the points (not with corner_radius) |
+| `smooth` | bool | `false` |  |  |  | Catmull-Rom interpolate through the points (not with corner_radius); not used with lines |
 | `subdivisions` | int | `8` | 1..10000 |  |  | smooth: samples per segment |
 | `corner_radius` | json | `0` |  |  | `fillet`, `radius`, `radii`, `corner_radii` | round the corners: a radius for every corner, or a list with one per point (0 = sharp) |
 | `corner_segments` | int | `6` | 1..10000 |  |  | segments per rounded corner |
@@ -7846,7 +7847,7 @@ category: `heightfield` · aliases: `heightfield_create`, `hf`, `height_field`
 
 Create a flat heightfield: a terrain grid in XZ (Y up) with height and mask layers. Start of every terrain workflow.
 
-Houdini: HeightField. A heightfield is a volume carried in the geometry (like an SDF), not polygons: a regular grid of samples with named float layers (height = world Y, mask 0..1, plus flow, sediment, debris, water and any user layer). Samples sit on the grid nodes, so size 20 at resolution 0.1 gives 201 × 201 samples, the way Unreal counts landscape vertices. render draws it as a shaded grid (mask in red, color_by any layer); heightfield_to_mesh makes polygons; export png16/r16 writes an Unreal Landscape heightmap.
+Houdini: HeightField. A heightfield is a volume carried in the geometry (like an SDF), not polygons: a regular grid of samples with named float layers (height = world Y, mask 0..1, plus flow, sediment, debris, water and any user layer). Samples sit on the grid nodes, so size 20 at resolution 0.1 gives 201 × 201 samples, the way Unreal counts landscape vertices. render draws it as a shaded grid (mask in red, color_by any layer); heightfield_to_mesh makes polygons; export png16/r16 writes an Unreal Landscape heightmap. In an exported heightmap image column = X and row 0 is min Z, so for a north-up map put north at min Z.
 
 **Inputs**
 
@@ -8685,7 +8686,7 @@ category: `heightfield` · aliases: `heightfield_maskbyobject`, `hf_mask_by_obje
 
 Mask terrain by geometry: under a mesh's footprint, or within a distance of curves or points (roads, rivers, building plots).
 
-Houdini: HeightField Mask by Object. footprint: samples under the polygons (projected along Y), grown by distance; distance: samples within distance of the curves/points (XZ). Both fade to 0 over falloff metres. Exact: polygons are rasterised onto the grid and curve segments measured per sample.
+Houdini: HeightField Mask by Object. footprint: samples under the polygons (projected along Y), grown by distance; distance: samples within distance of the curves/points (XZ). Both are 1 up to distance and fade to 0 over falloff metres: with d the distance from the object, falloff_shape smooth gives 1 - smoothstep(distance, distance + falloff, d) and linear gives 1 - (d - distance) / falloff. For a distance in metres from a curve: distance 0, falloff R, linear gives mask = 1 - d / R inside R, so d = R * (1 - mask) in a heightfield_layer expression. Exact: polygons are rasterised onto the grid and curve segments measured per sample.
 
 **Inputs**
 
@@ -8701,6 +8702,7 @@ Houdini: HeightField Mask by Object. footprint: samples under the polygons (proj
 | `by` | enum | `"auto"` |  | `auto`, `footprint`, `distance` | `method`, `source` | auto = footprint for polygons, distance for curves and points |
 | `distance` | float | `1` | 0.. |  | `radius`, `width` | full-mask distance from the curves/points, or growth of the footprint (metres) |
 | `falloff` | float | `1` | 0.. |  |  | soft edge beyond distance (metres) |
+| `falloff_shape` | enum | `"smooth"` |  | `smooth`, `linear` | `falloff_curve` | shape of the soft edge: smooth = 1 - smoothstep(distance, distance + falloff, d), linear = 1 - (d - distance) / falloff |
 | `layer` | string | `"mask"` |  |  |  | mask layer to write |
 | `mode` | enum | `"replace"` |  | `replace`, `add`, `subtract`, `multiply`, `max`, `min` | `combine`, `operation` | combine with the existing mask |
 | `invert` | bool | `false` |  |  |  | invert the object mask |
@@ -8953,7 +8955,7 @@ category: `heightfield` · aliases: `hf_path`, `heightfield_road`, `road_cut`
 
 Cut a road or path along curves: flatten the terrain to a smooth profile across `width`, blend shoulders, bank in bends; writes a path mask.
 
-Houdini: HeightField Project of a road profile / Path tools. The road height follows the terrain under the curve smoothed over `smooth` metres (height_mode terrain), or the curve's own Y (curve). Across the road the surface is flat (tilted by up to `bank` degrees in tight bends, outer edge up); beyond width/2 it blends back to the terrain over `shoulder` metres, cutting through hills and filling dips. mask_layer (default "path") marks the road surface for texturing, scattering exclusion or freezing erosion.
+Houdini: HeightField Project of a road profile / Path tools. The road height follows the terrain under the curve smoothed over `smooth` metres (height_mode terrain), or the curve's own Y (curve). Across the road the surface is flat (tilted by up to `bank` degrees in tight bends, outer edge up); beyond width/2 it blends back to the terrain over `shoulder` metres, cutting through hills and filling dips. A curve prim attribute `width` or `shoulder` (float) overrides the parameter of the same name for that curve (absent or NaN: the parameter). Where curves of one node overlap, the curve whose road edge is nearest wins at each sample (compared as distance minus half its width), so a wide road keeps its surface across a narrow one; a later node still blends over an earlier one. mask_layer (default "path") marks the road surface for texturing, scattering exclusion or freezing erosion.
 
 **Inputs**
 
@@ -8966,8 +8968,8 @@ Houdini: HeightField Project of a road profile / Path tools. The road height fol
 
 | name | type | default | min..max | options | aliases | description |
 |---|---|---|---|---|---|---|
-| `width` | float | `4` | 0.. |  |  | flat road width (metres) |
-| `shoulder` | float | `2` | 0.. |  | `falloff`, `blend`, `embankment` | blend distance from the road edge back to the terrain (metres) |
+| `width` | float | `4` | 0.. |  |  | flat road width (metres); overridden per curve by a prim attribute of the same name |
+| `shoulder` | float | `2` | 0.. |  | `falloff`, `blend`, `embankment` | blend distance from the road edge back to the terrain (metres); overridden per curve by a prim attribute of the same name |
 | `bank` | float | `0` | 0..45 |  | `banking`, `superelevation` | maximum bank angle in tight bends (degrees; full bank at a radius of 5 × width) |
 | `height_mode` | enum | `"terrain"` |  | `terrain`, `curve` |  | terrain: follow the ground under the curve (smoothed); curve: use the curve's Y |
 | `smooth` | float | `5` | 0.. |  | `smoothing`, `smooth_distance` | smoothing of the road profile along the curve (metres) |
@@ -9044,7 +9046,7 @@ category: `heightfield` · aliases: `hf_project`, `heightfield_stamp`
 
 Stamp meshes or curves onto a heightfield: replace, raise (max), lower (min), add or subtract, blended over a radius.
 
-Houdini: HeightField Project. Polygons stamp the Y of their surface straight above/below each sample. Outside a polygon the effect fades over radius metres from its outline, using the height at the nearest point on that outline. Open curves stamp their own height within width/2 of the curve, and the falloff uses the nearest stamped sample. level mean sets each connected polygon piece to the average terrain height under it instead of its own Y: building pads, plazas and car parks sit where cut and fill balance, so slopes get the smallest embankments. mask_layer stores the blend weight (e.g. to freeze it during erosion or to texture it).
+Houdini: HeightField Project. Polygons stamp the Y of their surface straight above/below each sample. Outside a polygon the effect fades over radius metres from its outline, using the height at the nearest point on that outline. A polygon prim attribute `radius` (float) replaces the radius parameter for that polygon. Open curves stamp their own height within width/2 of the curve, and the falloff uses the nearest stamped sample. level mean sets each connected polygon piece to the average terrain height under it instead of its own Y: building pads, plazas and car parks sit where cut and fill balance, so slopes get the smallest embankments. mask_layer stores the blend weight (e.g. to freeze it during erosion or to texture it).
 
 **Inputs**
 
@@ -9059,7 +9061,7 @@ Houdini: HeightField Project. Polygons stamp the Y of their surface straight abo
 |---|---|---|---|---|---|---|
 | `mode` | enum | `"replace"` |  | `replace`, `max`, `min`, `add`, `subtract` | `combine`, `operation`, `method` | replace = set to the stamp, max = only raise, min = only lower, add/subtract = add/remove the stamp height |
 | `layer` | string | `"height"` |  |  |  | layer to modify |
-| `radius` | float | `1` | 0.. |  | `blend`, `falloff` | blend distance outside the stamp (metres) |
+| `radius` | float | `1` | 0.. |  | `blend`, `falloff` | blend distance outside the stamp (metres); polygons with a prim attribute radius use that instead, curves always use this |
 | `offset` | float | `0` |  |  |  | added to the stamped height (metres) |
 | `width` | float | `1` | 0.. |  |  | curves: stamp width (metres) |
 | `direction` | enum | `"down"` |  | `down`, `up` |  | polygons: stamp the highest (down) or lowest (up) surface |

@@ -419,6 +419,10 @@ section('masks');
   check(okO, 'mask_by_object distance: 1 within 0.5 m of a line');
   const fp = await field({ hf: HF, b: { type: 'box', params: { size: [1, 1, 1] } }, m: { type: 'heightfield_mask_by_object', in: ['hf', 'b'], params: { distance: 0, falloff: 0 } } }, 'm');
   check(sum(fp.layer('mask')!) === 121, `mask_by_object footprint of a 1 m box: 11 × 11 samples (${sum(fp.layer('mask')!)})`);
+  const lin = await field({ hf: HF, c: { type: 'curve', params: { points: [[-2, 0, 0], [2, 0, 0]] } }, m: { type: 'heightfield_mask_by_object', in: ['hf', 'c'], params: { distance: 0, falloff: 2, falloff_shape: 'linear' } } }, 'm');
+  const sm = await field({ hf: HF, c: { type: 'curve', params: { points: [[-2, 0, 0], [2, 0, 0]] } }, m: { type: 'heightfield_mask_by_object', in: ['hf', 'c'], params: { distance: 0, falloff: 2 } } }, 'm');
+  const jz = Math.round((0.5 - lin.origin[1]) / lin.cellSize), kz = jz * lin.width + Math.round((0 - lin.origin[0]) / lin.cellSize);
+  check(Math.abs(lin.layer('mask')![kz] - 0.75) < 1e-6 && Math.abs(sm.layer('mask')![kz] - 0.84375) < 1e-6, `mask_by_object falloff_shape: linear gives 0.75 and smooth 0.84375 at 0.5 m of a 2 m falloff (${lin.layer('mask')![kz]}, ${sm.layer('mask')![kz]})`);
   const exp = await field({ hf: HF, one: { type: 'heightfield_layer', in: ['hf'], params: { layer: 'mask', expression: 'i == 20 && j == 20 ? 1 : 0' } }, e: { type: 'heightfield_mask_expand', in: ['one'], params: { distance: 0.5, falloff: 0 } } }, 'e');
   const disc = sum(exp.layer('mask')!);
   check(disc >= 69 && disc <= 89, `mask_expand grows a point into a 0.5 m disc (${disc} samples, π·5² ≈ 79)`);
@@ -635,6 +639,16 @@ section('project, path, scatter, resample, transform, to_sdf');
   check(same(lo.layer('height')!, n.layer('height')!), 'project max never lowers');
   const ridge = await field({ ...nodes, c: { type: 'curve', params: { points: [[-1, 1, 0], [1, 1, 0]] } }, p: { type: 'heightfield_project', in: ['n', 'c'], params: { width: 0.4, radius: 0 } } }, 'p');
   check(Math.abs(ridge.layer('height')![k0] - 1) < 1e-6, 'project stamps curves at their own height');
+  {
+    const flatHF: Record<string, NodeSpec> = { hf: { type: 'heightfield', params: { size: [20, 20], resolution: 0.5 } } };
+    const boxAt = (x: number, r: number): Record<string, NodeSpec> => ({
+      [`b${x}`]: { type: 'box', params: { size: [2, 1, 2], center: [x, 1.5, 0] } },
+      [`r${x}`]: { type: 'wrangle', in: [`b${x}`], params: { run_over: 'prims', code: `f@radius = ${r};` } },
+    });
+    const two = await field({ ...flatHF, ...boxAt(-6, 0.5), ...boxAt(6, 3), m: { type: 'merge', in: ['r-6', 'r6'] }, p: { type: 'heightfield_project', in: ['hf', 'm'], params: { radius: 1 } } }, 'p');
+    const at = (x: number, z: number) => two.layer('height')![Math.round((z - two.origin[1]) / two.cellSize) * two.width + Math.round((x - two.origin[0]) / two.cellSize)];
+    check(at(-3, 0) === 0 && at(3, 0) > 0.05, `project radius attribute: 2 m outside the radius 0.5 box is untouched (${at(-3, 0)}), outside the radius 3 box it is stamped (${at(3, 0).toFixed(3)})`);
+  }
 
   const tip = 4 - Math.SQRT2;
   const stamp = (slope: number) => field({
@@ -691,6 +705,25 @@ section('project, path, scatter, resample, transform, to_sdf');
   check(outer - inner > 0.03, `bank raises the outer edge of a bend (inner ${inner.toFixed(3)}, outer ${outer.toFixed(3)})`);
   const bankRev = await field({ ...nodes, c: { type: 'circle', params: { radius: 1.2, segments: 64, open: true } }, rv: { type: 'reverse', in: ['c'] }, r: { type: 'heightfield_path', in: ['n', 'rv'], params: { width: 0.6, shoulder: 0.2, height_mode: 'curve', bank: 10, smooth: 0 } } }, 'r');
   check(bankRev.sample(0, 1.4) - bankRev.sample(0, 1.0) > 0.03, 'bank raises the outer edge whichever way the curve runs');
+
+  // per-curve width and shoulder (prim attributes), crossing rule: the nearest road edge wins
+  {
+    const big: Record<string, NodeSpec> = { hf: { type: 'heightfield', params: { size: [16, 16], resolution: 0.5 } }, n: NOISE(6, { element_size: 3 }) };
+    const wideCurve: NodeSpec = { type: 'curve', params: { points: [[-7, 2, 0], [7, 2, 0]] } };
+    const narrowCurve: NodeSpec = { type: 'curve', params: { points: [[0, 0, -7], [0, 0, 7]] } };
+    const crossing = (wideW: number | null, narrowW: number | null): Record<string, NodeSpec> => ({
+      ...big, wide: wideCurve, narrow: narrowCurve,
+      ...(wideW === null ? {} : { ww: { type: 'wrangle', in: ['wide'], params: { run_over: 'prims', code: `f@width = ${wideW};` } }, nw: { type: 'wrangle', in: ['narrow'], params: { run_over: 'prims', code: `f@width = ${narrowW};` } } }),
+      both: { type: 'merge', in: wideW === null ? ['wide', 'narrow'] : ['ww', 'nw'] },
+      r: { type: 'heightfield_path', in: ['n', 'both'], params: { height_mode: 'curve', width: 1, shoulder: 0.5, smooth: 0 } },
+    });
+    const noAttr = await field(crossing(null, null), 'r'), withAttr = await field(crossing(6, 1), 'r'), ones = await field(crossing(1, 1), 'r');
+    const terrain = await field(big, 'n');
+    const kk = (hf: Heightfield, x: number, z: number) => Math.round((z - hf.origin[1]) / hf.cellSize) * hf.width + Math.round((x - hf.origin[0]) / hf.cellSize);
+    const k2 = kk(withAttr, 4, 2);
+    check(Math.abs(withAttr.layer('height')![k2] - 2) < 1e-5, `path width attribute: the 6 m wide curve is flat at its own height 2 m from its centre line (${withAttr.layer('height')![k2].toFixed(4)})`);
+    check(same(noAttr.layer('height')!, ones.layer('height')!) && noAttr.layer('height')![k2] === terrain.layer('height')![k2], 'path without a width attribute keeps the node-wide width (1 m: 2 m from the line is untouched)');
+  }
 
   const half: Record<string, NodeSpec> = { ...nodes, m: { type: 'heightfield_layer', in: ['n'], params: { layer: 'mask', expression: 'x < 0 ? 1 : 0' } }, s: { type: 'heightfield_scatter', in: ['m'], params: { density: 6, seed: 3 } } };
   const pts = await geo(half, 's');

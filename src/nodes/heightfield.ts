@@ -126,7 +126,7 @@ defineNode({
   type: 'heightfield',
   category: 'heightfield',
   summary: 'Create a flat heightfield: a terrain grid in XZ (Y up) with height and mask layers. Start of every terrain workflow.',
-  description: 'Houdini: HeightField. A heightfield is a volume carried in the geometry (like an SDF), not polygons: a regular grid of samples with named float layers (height = world Y, mask 0..1, plus flow, sediment, debris, water and any user layer). Samples sit on the grid nodes, so size 20 at resolution 0.1 gives 201 × 201 samples, the way Unreal counts landscape vertices. render draws it as a shaded grid (mask in red, color_by any layer); heightfield_to_mesh makes polygons; export png16/r16 writes an Unreal Landscape heightmap.',
+  description: 'Houdini: HeightField. A heightfield is a volume carried in the geometry (like an SDF), not polygons: a regular grid of samples with named float layers (height = world Y, mask 0..1, plus flow, sediment, debris, water and any user layer). Samples sit on the grid nodes, so size 20 at resolution 0.1 gives 201 × 201 samples, the way Unreal counts landscape vertices. render draws it as a shaded grid (mask in red, color_by any layer); heightfield_to_mesh makes polygons; export png16/r16 writes an Unreal Landscape heightmap. In an exported heightmap image column = X and row 0 is min Z, so for a north-up map put north at min Z.',
   aliases: ['heightfield_create', 'hf', 'height_field'],
   inputs: [],
   params: {
@@ -976,13 +976,14 @@ defineNode({
   type: 'heightfield_mask_by_object',
   category: 'heightfield',
   summary: 'Mask terrain by geometry: under a mesh\'s footprint, or within a distance of curves or points (roads, rivers, building plots).',
-  description: 'Houdini: HeightField Mask by Object. footprint: samples under the polygons (projected along Y), grown by distance; distance: samples within distance of the curves/points (XZ). Both fade to 0 over falloff metres. Exact: polygons are rasterised onto the grid and curve segments measured per sample.',
+  description: 'Houdini: HeightField Mask by Object. footprint: samples under the polygons (projected along Y), grown by distance; distance: samples within distance of the curves/points (XZ). Both are 1 up to distance and fade to 0 over falloff metres: with d the distance from the object, falloff_shape smooth gives 1 - smoothstep(distance, distance + falloff, d) and linear gives 1 - (d - distance) / falloff. For a distance in metres from a curve: distance 0, falloff R, linear gives mask = 1 - d / R inside R, so d = R * (1 - mask) in a heightfield_layer expression. Exact: polygons are rasterised onto the grid and curve segments measured per sample.',
   aliases: ['heightfield_maskbyobject', 'hf_mask_by_object'],
   inputs: [{ name: 'heightfield', desc: 'geometry with a heightfield' }, { name: 'object', desc: 'polygons, curves or points' }],
   params: {
     by: { type: 'enum', options: ['auto', 'footprint', 'distance'], default: 'auto', desc: 'auto = footprint for polygons, distance for curves and points', aliases: ['method', 'source'] },
     distance: { type: 'float', default: 1, min: 0, desc: 'full-mask distance from the curves/points, or growth of the footprint (metres)', aliases: ['radius', 'width'] },
     falloff: { type: 'float', default: 1, min: 0, desc: 'soft edge beyond distance (metres)' },
+    falloff_shape: { type: 'enum', options: ['smooth', 'linear'], default: 'smooth', desc: 'shape of the soft edge: smooth = 1 - smoothstep(distance, distance + falloff, d), linear = 1 - (d - distance) / falloff', aliases: ['falloff_curve'] },
     layer: layerParam('mask', 'mask layer to write'),
     mode: { type: 'enum', options: COMBINE, default: 'replace', desc: 'combine with the existing mask', aliases: ['combine', 'operation'] },
     invert: { type: 'bool', default: false, desc: 'invert the object mask' },
@@ -999,16 +1000,16 @@ defineNode({
     if (by === 'footprint' && !closed) throw new NodeError(`${ctx.type}: footprint needs polygons; the object input has none`, 'use by: "distance" for curves and points');
     if (!obj.numPoints) throw new NodeError(`${ctx.type}: the object input is empty`);
     return eachField(ctx, (hf) => {
-      const m = objectMask(hf, obj, by, p.distance, p.falloff);
+      const m = objectMask(hf, obj, by, p.distance, p.falloff, p.falloff_shape === 'linear');
       writeLayer(hf, p.layer, null, (k, old) => clamp01(combine(p.mode, old, p.invert ? 1 - m[k] : m[k])));
     });
   },
 });
 
 /** 0..1 mask: footprint of polygons (grown by `dist`) or proximity to curves/points, fading over `fall` metres. */
-function objectMask(hf: Heightfield, obj: Geometry, mode: string, dist: number, fall: number): Float32Array {
+function objectMask(hf: Heightfield, obj: Geometry, mode: string, dist: number, fall: number, linear = false): Float32Array {
   const n = hf.count, m = new Float32Array(n);
-  const weight = (d: number) => (d <= dist ? 1 : fall > 0 ? 1 - smoothstep(dist, dist + fall, d) : 0);
+  const weight = (d: number) => (d <= dist ? 1 : fall > 0 ? (linear ? Math.max(0, 1 - (d - dist) / fall) : 1 - smoothstep(dist, dist + fall, d)) : 0);
   if (mode === 'footprint') {
     const sites = new Uint8Array(n);
     rasterizeMesh(hf, obj, (k) => { sites[k] = 1; });
@@ -1291,13 +1292,13 @@ defineNode({
   type: 'heightfield_project',
   category: 'heightfield',
   summary: 'Stamp meshes or curves onto a heightfield: replace, raise (max), lower (min), add or subtract, blended over a radius.',
-  description: 'Houdini: HeightField Project. Polygons stamp the Y of their surface straight above/below each sample. Outside a polygon the effect fades over radius metres from its outline, using the height at the nearest point on that outline. Open curves stamp their own height within width/2 of the curve, and the falloff uses the nearest stamped sample. level mean sets each connected polygon piece to the average terrain height under it instead of its own Y: building pads, plazas and car parks sit where cut and fill balance, so slopes get the smallest embankments. mask_layer stores the blend weight (e.g. to freeze it during erosion or to texture it).',
+  description: 'Houdini: HeightField Project. Polygons stamp the Y of their surface straight above/below each sample. Outside a polygon the effect fades over radius metres from its outline, using the height at the nearest point on that outline. A polygon prim attribute `radius` (float) replaces the radius parameter for that polygon. Open curves stamp their own height within width/2 of the curve, and the falloff uses the nearest stamped sample. level mean sets each connected polygon piece to the average terrain height under it instead of its own Y: building pads, plazas and car parks sit where cut and fill balance, so slopes get the smallest embankments. mask_layer stores the blend weight (e.g. to freeze it during erosion or to texture it).',
   aliases: ['hf_project', 'heightfield_stamp'],
   inputs: [{ name: 'heightfield', desc: 'geometry with a heightfield' }, { name: 'stamp', desc: 'polygons (plateaus, platforms, rocks) and/or curves (ridges, dykes)' }],
   params: {
     mode: { type: 'enum', options: ['replace', 'max', 'min', 'add', 'subtract'], default: 'replace', desc: 'replace = set to the stamp, max = only raise, min = only lower, add/subtract = add/remove the stamp height', aliases: ['combine', 'operation', 'method'] },
     layer: layerParam(),
-    radius: { type: 'float', default: 1, min: 0, desc: 'blend distance outside the stamp (metres)', aliases: ['blend', 'falloff'] },
+    radius: { type: 'float', default: 1, min: 0, desc: 'blend distance outside the stamp (metres); polygons with a prim attribute radius use that instead, curves always use this', aliases: ['blend', 'falloff'] },
     offset: { type: 'float', default: 0, desc: 'added to the stamped height (metres)' },
     width: { type: 'float', default: 1, min: 0, desc: 'curves: stamp width (metres)' },
     direction: { type: 'enum', options: ['down', 'up'], default: 'down', desc: 'polygons: stamp the highest (down) or lowest (up) surface' },
@@ -1313,7 +1314,16 @@ defineNode({
     let closed = 0;
     for (let k = 0; k < st.numPrims; k++) closed += st.primClosed[k];
     if (!st.numPrims) throw new NodeError(`${ctx.type}: the stamp input has no polygons or curves`);
-    const outline = closed && p.radius > 0 ? triangulate(st) : null;
+    // blend radius per polygon: the prim attribute radius (absent or NaN: the parameter); curves use the parameter
+    const radiusAttr = st.prims.get('radius');
+    const primRadius = new Float64Array(st.numPrims);
+    let polyRadius = false;
+    for (let k = 0; k < st.numPrims; k++) {
+      const v = radiusAttr && radiusAttr.type !== 'string' && radiusAttr.size === 1 ? Number(radiusAttr.get(k)) : NaN;
+      primRadius[k] = Number.isFinite(v) ? Math.max(0, v) : p.radius;
+      if (st.primClosed[k] && primRadius[k] > 0) polyRadius = true;
+    }
+    const outline = polyRadius ? triangulate(st) : null;
     return eachField(ctx, (hf) => {
       const n = hf.count, up = p.direction === 'up';
       const SH = new Float64Array(n).fill(NaN), sites = new Uint8Array(n);
@@ -1331,7 +1341,7 @@ defineNode({
         for (const [c, sum] of means) means.set(c, sum / counts.get(c)!);
         for (let k = 0; k < n; k++) { const c = pieceOf[k]; if (c >= 0) SH[k] = means.get(c)!; }
       }
-      const best = new Float64Array(n).fill(Infinity);
+      const best = new Float64Array(n).fill(Infinity), bestR = new Float64Array(n);
       let hasCurves = false;
       for (const c of curvesOf(st)) {
         if (c.closed) continue;
@@ -1355,12 +1365,14 @@ defineNode({
           if (Math.abs(area) < 1e-12 * hf.cellSize ** 2) continue;
           const mean = primPiece ? means.get(primPiece[triPrim[t]]) : undefined;
           if (levelMean && mean === undefined) continue;
+          const radius = primRadius[triPrim[t]];
+          if (!(radius > 0)) continue;
           for (let e = 0; e < 3; e++) {
             const a = points[e], b = points[(e + 1) % 3];
-            splatSegment(hf, P[a], P[a + 2], P[b], P[b + 2], p.radius, (k, d, u) => {
+            splatSegment(hf, P[a], P[a + 2], P[b], P[b + 2], radius, (k, d, u) => {
               if (sites[k] || d > best[k] + epsilon) return;
               const y = mean ?? P[a + 1] + (P[b + 1] - P[a + 1]) * u;
-              if (d < best[k] - epsilon || (up ? y < SH[k] : y > SH[k])) SH[k] = y;
+              if (d < best[k] - epsilon || (up ? y < SH[k] : y > SH[k])) { SH[k] = y; bestR[k] = radius; }
               best[k] = Math.min(best[k], d);
             });
           }
@@ -1373,7 +1385,8 @@ defineNode({
         const nearest = curves?.nearest[k] ?? -1;
         const useCurve = nearest >= 0 && sites[nearest] === 2 && curves!.dist[k] <= best[k];
         const d = sites[k] ? 0 : useCurve ? curves!.dist[k] : best[k];
-        W[k] = d === 0 ? 1 : p.radius > 0 ? 1 - smoothstep(0, p.radius, d) : 0;
+        const radius = useCurve ? p.radius : bestR[k];
+        W[k] = d === 0 ? 1 : radius > 0 ? 1 - smoothstep(0, radius, d) : 0;
         if (!W[k]) continue;
         T[k] = (useCurve ? SH[nearest] : SH[k]) + p.offset;
         any = true;
@@ -1434,16 +1447,28 @@ function smoothSeries(v: number[], win: number, closed: boolean): number[] {
   return cur;
 }
 
+/** A numeric prim attribute per polyline, in the order of curvesOf (prims with two or more points); NaN where it is absent. */
+function curveAttr(g: Geometry, name: string): number[] {
+  const a = g.prims.get(name);
+  const out: number[] = [];
+  for (let p = 0; p < g.numPrims; p++) {
+    if (g.primPoints(p).length < 2) continue;
+    const v = a && a.type !== 'string' && a.size === 1 ? Number(a.get(p)) : NaN;
+    out.push(Number.isFinite(v) ? v : NaN);
+  }
+  return out;
+}
+
 defineNode({
   type: 'heightfield_path',
   category: 'heightfield',
   summary: 'Cut a road or path along curves: flatten the terrain to a smooth profile across `width`, blend shoulders, bank in bends; writes a path mask.',
-  description: 'Houdini: HeightField Project of a road profile / Path tools. The road height follows the terrain under the curve smoothed over `smooth` metres (height_mode terrain), or the curve\'s own Y (curve). Across the road the surface is flat (tilted by up to `bank` degrees in tight bends, outer edge up); beyond width/2 it blends back to the terrain over `shoulder` metres, cutting through hills and filling dips. mask_layer (default "path") marks the road surface for texturing, scattering exclusion or freezing erosion.',
+  description: 'Houdini: HeightField Project of a road profile / Path tools. The road height follows the terrain under the curve smoothed over `smooth` metres (height_mode terrain), or the curve\'s own Y (curve). Across the road the surface is flat (tilted by up to `bank` degrees in tight bends, outer edge up); beyond width/2 it blends back to the terrain over `shoulder` metres, cutting through hills and filling dips. A curve prim attribute `width` or `shoulder` (float) overrides the parameter of the same name for that curve (absent or NaN: the parameter). Where curves of one node overlap, the curve whose road edge is nearest wins at each sample (compared as distance minus half its width), so a wide road keeps its surface across a narrow one; a later node still blends over an earlier one. mask_layer (default "path") marks the road surface for texturing, scattering exclusion or freezing erosion.',
   aliases: ['hf_path', 'heightfield_road', 'road_cut'],
   inputs: [{ name: 'heightfield', desc: 'geometry with a heightfield' }, { name: 'curves', desc: 'polylines (draw them flat at y = 0 for height_mode terrain)' }],
   params: {
-    width: { type: 'float', default: 4, min: 0, desc: 'flat road width (metres)' },
-    shoulder: { type: 'float', default: 2, min: 0, desc: 'blend distance from the road edge back to the terrain (metres)', aliases: ['falloff', 'blend', 'embankment'] },
+    width: { type: 'float', default: 4, min: 0, desc: 'flat road width (metres); overridden per curve by a prim attribute of the same name' },
+    shoulder: { type: 'float', default: 2, min: 0, desc: 'blend distance from the road edge back to the terrain (metres); overridden per curve by a prim attribute of the same name', aliases: ['falloff', 'blend', 'embankment'] },
     bank: { type: 'float', default: 0, min: 0, max: 45, desc: 'maximum bank angle in tight bends (degrees; full bank at a radius of 5 × width)', aliases: ['banking', 'superelevation'] },
     height_mode: { type: 'enum', options: ['terrain', 'curve'], default: 'terrain', desc: 'terrain: follow the ground under the curve (smoothed); curve: use the curve\'s Y' },
     smooth: { type: 'float', default: 5, min: 0, desc: 'smoothing of the road profile along the curve (metres)', aliases: ['smoothing', 'smooth_distance'] },
@@ -1456,15 +1481,23 @@ defineNode({
   cook: (ctx) => {
     const { p, input } = ctx;
     checkName(p.layer, ctx.type);
-    const curves = curvesOf(input(1));
+    const roadGeo = input(1);
+    const curves = curvesOf(roadGeo);
     if (!curves.length) throw new NodeError(`${ctx.type}: the curves input has no polylines`, 'draw the road with curve or line');
-    const half = p.width / 2, reach = half + p.shoulder;
+    // per curve: width and shoulder from the prim attributes, else the parameters
+    const attrW = curveAttr(roadGeo, 'width'), attrS = curveAttr(roadGeo, 'shoulder');
+    const widths = curves.map((_, i) => (Number.isNaN(attrW[i]) ? p.width : Math.max(0, attrW[i])));
+    const shoulders = curves.map((_, i) => (Number.isNaN(attrS[i]) ? p.shoulder : Math.max(0, attrS[i])));
+    // one common width: compare plain distances (the same arithmetic as ever); otherwise the nearest road edge wins
+    const uniform = widths.every((w) => w === widths[0]);
     return eachField(ctx, (hf) => {
       const H0 = layerOf(hf, p.layer, ctx.type);
       const n = hf.count, c = hf.cellSize;
       const bestD = new Float64Array(n).fill(Infinity), bestH = new Float64Array(n), core = new Float32Array(n);
+      const bestE = uniform ? bestD : new Float64Array(n).fill(Infinity), bestHalf = new Float64Array(n), bestS = new Float64Array(n);
       const step = Math.max(c * 0.5, 1e-3);
-      for (const cv of curves) {
+      for (let ci = 0; ci < curves.length; ci++) {
+        const cv = curves[ci], width = widths[ci], shoulder = shoulders[ci], half = width / 2, reach = half + shoulder;
         const src = cv.closed ? [...cv.pts, cv.pts[0]] : cv.pts;
         const pts = resamplePolyline(src, step);
         const m = pts.length;
@@ -1486,27 +1519,28 @@ defineNode({
             return -da / ds;
           });
           const ks = smoothSeries(kap, Math.max(3, win), cv.closed);
-          const full = 1 / (5 * Math.max(p.width, 1e-3));
+          const full = 1 / (5 * Math.max(width, 1e-3));
           for (let i = 0; i < m; i++) tilt[i] = Math.tan((p.bank * Math.PI) / 180) * Math.max(-1, Math.min(1, ks[i] / full));
         }
         for (let s = 0; s + 1 < m; s++) {
           const a = pts[s], b = pts[s + 1];
           splatSegment(hf, a[0], a[2], b[0], b[2], reach, (k, d, t, side) => {
-            if (d >= bestD[k]) return;
-            bestD[k] = d;
+            const e = uniform ? d : d - half;
+            if (e >= bestE[k]) return;
+            bestE[k] = e; bestD[k] = d; bestHalf[k] = half; bestS[k] = shoulder;
             // left turn (tilt > 0): the right side (side < 0) is the outer edge and goes up
             bestH[k] = hs[s] + (hs[s + 1] - hs[s]) * t - (tilt[s] + (tilt[s + 1] - tilt[s]) * t) * side + p.offset;
           });
         }
       }
       for (let k = 0; k < n; k++) {
-        const d = bestD[k];
+        const d = bestD[k], half = bestHalf[k];
         core[k] = d === Infinity ? 0 : 1 - smoothstep(half - c * 0.5, half + c * 0.5, d);
       }
       writeLayer(hf, p.layer, null, (k, v) => {
-        const d = bestD[k];
+        const d = bestD[k], half = bestHalf[k];
         if (d === Infinity) return v;
-        const w = d <= half ? 1 : p.shoulder > 0 ? 1 - smoothstep(half, reach, d) : 0;
+        const w = d <= half ? 1 : bestS[k] > 0 ? 1 - smoothstep(half, half + bestS[k], d) : 0;
         return v + (bestH[k] - v) * w;
       });
       if (p.mask_layer) { const old = hf.read(p.mask_layer); const o = hf.writable(p.mask_layer); for (let k = 0; k < n; k++) o[k] = Math.max(old[k], core[k]); }
