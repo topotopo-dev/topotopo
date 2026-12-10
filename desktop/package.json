@@ -1,6 +1,6 @@
 {
   "name": "topotopo-desktop",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "description": "TopoTopo package editor and workspace browser",
   "author": "MB \"Faxcorp\"",
