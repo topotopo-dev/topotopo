@@ -32,7 +32,7 @@ GRAPH: {"nodes": {"name": {"type": "...", "in": ["upstream", ...], "params": {..
 HUMANS TUNE VARS: declare "params" for the 3–8 vars a person would tune ({"k": {type, desc, min, max, options, label, step, group}}); the live viewer (preview) shows them as sliders and menus, under a heading per "group". Every declared param needs a "desc" (what it does and its unit: the control's hover text; without one the build warns). People change vars at any time, so read the graph (graphs {action:"get"}) before assuming a var's value. See help topic "graph".
 TIME: build/edit/render/inspect/export take "frame" (default 1). solver = per-frame feedback (growth, accumulation). See help topic "time".
 PARTICLES: particles(emitter points, collision mesh, field) = Houdini POPs in one node: emission, gravity/drag/wind, curl noise, fields, floor and mesh collisions, trails as polylines; steps with the frame. See help topic "particles".
-ESCAPE HATCHES: wrangle (per-element JS with @P/@Cd syntax), script (whole-geometry JS with the engine library), sdf_expr (signed distance functions). If a node is missing, write it with these.
+ESCAPE HATCHES: wrangle (per-element JS with @P/@Cd syntax), script (whole-geometry JS with the engine library, help topic "script"), sdf_expr (signed distance functions). If a node is missing, write it with these.
 TERRAIN: heightfield → heightfield_noise → heightfield_erode → masks / heightfield_path → heightfield_scatter + copy_to_points, heightfield_to_mesh; heightfield_crop works on one tile of a big map; export png16 for an Unreal Landscape, or unreal_landscape for the landscape + layers + instances bundle. See help topic "heightfield".
 PHYSICS: rbd_settle drops pieces (packed instances) onto a terrain/container/ground until they rest, so scattered rocks and props sit in contact; rbd_stack drops them one at a time into piles. See help topic "rbd".
 WORKSPACE, PACKAGE, LIBRARY: a package is a folder of graphs and the models they make, marked by one <id>.topo file; every tool works in the open package. A workspace is a folder tree with one <name>.topows file at its root (the file's name is the workspace's name), best inside the engine's content folder (the Godot project, Unreal's Content/): every folder in it with a .topo file is a package, its packages find each other by themselves, use the shared libraries its file lists and share one copy of each package version, and their exports stay in each package's exports/, where the engine imports them. A library is a registered folder of packages, shared across workspaces; outside a workspace a package finds packages in every registered library. The web app (topotopo web) shows the workspaces and libraries (the person's board links to them), and TopoTopo ships one library built in. The workspace tool works on all three: workspace {action:"list"} finds a package, {action:"open"} makes it the folder every tool works in, {action:"create"} starts one, {action:"show"} says what the open package's workspace holds, {action:"check"} cooks what it relies on and lists what broke (after a TopoTopo update). See help topic "workspace".
@@ -472,6 +472,53 @@ VARS: read graph vars and graph params by bare name or with ch("lift"): @P.y += 
   names changes. A computed channel name can depend on any graph var. Start code directly, without a leading "=".
 SPEED: a point wrangle over 64k+ points that calls no geometry query/edit/print function runs in parallel on worker threads (same result).
 SDF helpers are also available (see topic sdf).`,
+
+  script: `SCRIPT (whole-geometry JavaScript)
+The code is the body of async function (geo, inputs, lib). geo is a writable clone of input 0, or empty
+geometry if no input is connected. inputs[i] gives the original Geometry at input i (zero-based). Clone it
+before editing it. Return a Geometry, for example return geo.
+
+lib provides Geometry, GeoBuilder, math, topology, random, noise, KDTree, TriBVH and manifold.
+lib.merge(geos) combines geometries. await lib.run(type, params, ...inputs) cooks a node and returns its Geometry.
+lib.warn(msg) reports a warning. Reading lib.frame, lib.time, lib.fps or lib.timeInc makes the script re-cook per frame.
+Read graph vars by their bare name, for example height. Graph vars are read-only.
+TOPOTOPO_SCRIPT_TIMEOUT_MS limits a script including awaited calls. The default is 30 seconds.
+
+GEOBUILDER
+  new lib.GeoBuilder(src?) creates a builder, optionally with a source Geometry for inherited attributes and groups.
+  addPoint(x, y, z, src?) appends a point and returns its index.
+  copyPoint(srcPt) copies a source point and returns the new point index.
+  blendPoint(idx, w) blends source point indices idx with weights w and returns the new point index.
+  addPrim(pts, closed = true, primSrc = -1, vtxSrc?) appends a polygon (or an open polyline) from point indices pts
+    in corner order and returns the new prim index. numVertices before addPrim is the first new corner index.
+  The provenance arguments are a source point index or weighted blend {i, w} for src, a source prim index for
+    primSrc and one point-style source reference per corner (using source vertex indices) for vtxSrc.
+  attrib(cls, name, size = 1, type = 'float', def?) returns a writable attribute on 'point', 'vertex' or 'prim'.
+    def is an optional default (numeric array or string). Use .set(i, v) to write a numeric scalar, tuple, string
+    or array value at the new element index i. Explicit values override inherited values.
+  group(cls, name) returns a Set of new point, vertex or prim indices. Add members with .add(i).
+  edgeGroup(name) returns an EdgeSet of pairs of new point indices. Add edges with .add(a, b).
+  build() returns the finished Geometry.
+
+Example with two quads, prim names, point weights and vertex UVs:
+\`\`\`js
+const b = new lib.GeoBuilder();
+const name = b.attrib('prim', 'name', 1, 'string', '');
+const weight = b.attrib('point', 'weight', 1, 'float', [0]);
+const uv = b.attrib('vertex', 'uv', 3, 'float', [0, 0, 0]);
+const corners = [[0, 0], [0, 1], [1, 1], [1, 0]];
+for (let tile = 0; tile < 2; tile++) {
+  const firstVertex = b.numVertices;
+  const points = corners.map(([u, v]) => {
+    const p = b.addPoint(tile * 2 + u, 0, v);
+    weight.set(p, v);
+    return p;
+  });
+  name.set(b.addPrim(points), 'tile_' + tile);
+  corners.forEach(([u, v], i) => uv.set(firstVertex + i, [u, v, 0]));
+}
+return b.build();
+\`\`\``,
 
   groups: `GROUP PATTERNS (any "group" param; also delete/group nodes)
   ""  or  *          all elements
@@ -1637,18 +1684,21 @@ VIEWS: "quad" (persp/front/right/top, default) · "turntable" (persp at azimuth 
   persp, front (looking from +Z, at an asset's front), back (from −Z), left (−X), right (+X), top (+Y), bottom (−Y),
   uv, section, texture, persp@<azimuth>, and the three-quarter views
   front_left, front_right, back_left, back_right (persp at azimuth -45, 45, -135, 135).
+  Setting azimuth or elevation without views gives one persp view.
   "texture" draws images flat (texture:"<image>" | "image/layer" | "<material>" picks; a geometry holding only images
   renders as it by default); textures:true shows base colour maps on the mesh. Help topic "textures".
-FRAMING: every 3D view fits the bounds: the bbox corners fill the view with a small margin, so nothing is cropped.
+FRAMING: by default, 3D views fit the bounds with a small margin.
   azimuth: degrees around +Y; 0 = the camera on +Z looking at the front, 90 = on +X (the right side), 180 = the back,
     -90 = the left; default 35. elevation: degrees above the horizon (default 25; 90 looks straight down).
-    e.g. render {views:"persp", azimuth:-90, elevation:10} looks at the left side from just above.
+    e.g. render {azimuth:-90, elevation:10} gives one persp view looking at the left side from just above.
   zoom: relative to the fit (1 = fit, 0.5 = half size). Above 1 it magnifies around look_at and crops, so it only
     applies with look_at (or ortho_scale); without them it is held at 1 and a note says so.
   look_at: [x, y, z] in world metres (x right, y up, z towards the front; Y-up like everything else); the view centres
     on it and still fits the bounds around it. e.g. render {views:"persp", look_at:[0.6, 0.15, 0], zoom:4} (a muzzle).
   ortho_scale: the world width in metres across an ortho or section view (default: fit the bounds).
-    e.g. render {views:"front", ortho_scale:0.5} shows 50 cm across the front view, at any size.
+    At zoom 1, the visible height is ortho_scale × tile height / tile width. When the bounds are taller than
+    that, a note names the cropped view, the dimensions shown and how to fit the height with size or ortho_scale.
+    e.g. render {views:"front", ortho_scale:0.5} shows 50 cm across the front view.
   size: pixels per view, n or "WxH": size:"1600x600" gives wide views a long prop fills (the fit follows the aspect);
     scale 2 makes a 2× image. CLI --size sets the whole PNG before --render-scale, including the footer and all views.
 CAMERA BY POSITION (match a concept or game camera; the fit can hide a piece that is 15 % too narrow):
@@ -1690,7 +1740,9 @@ QUESTION → OPTION
   What is inside? How thick are the walls? Do parts overlap?  views:["persp","section"] + section_axis x|y|z, section_offset
                    (bbox fraction, default 0.5; section_absolute:true = coordinate). The cut is filled RED; BLUE = an inside-out
                    (flipped) solid; open sheets show as yellow lines; the far half is ghosted. Cavities stay empty.
-                   clip:{axis, offset} cuts the persp view instead, removing the camera's side (cap:false shows the inside).
+                   clip:{axis, offset} cuts persp views and the ortho views along its axis (x: right/left, y: top/bottom,
+                   z: front/back). It removes the camera's side and caps the cut. Use cap:false to leave it open.
+                   A note says when the render has no views the clip can cut.
   Which way do normals / up / velocities / instances point?  glyphs:"N" | "up" | "v" | "orient" | "custom" (glyph_attrib),
                    glyph_scale (default 5% of the bbox diagonal), max_glyphs (default 400, evenly subsampled). Lines start on
                    the surface with a bright tip; parts behind the surface are dimmed. orient: X red, Y green, Z blue.
@@ -1701,7 +1753,8 @@ QUESTION → OPTION
                    max_glyphs limits the total comb samples (default 2000).
   Which group is which? What is where?             label_groups:true (names on the group, prim-group borders and group points in
                    the label colour, legend with counts) · label_pieces:true (#0, #1 … connected pieces) · label_attrib:"name"
-                   (each distinct value of a string/int attribute) · point_numbers / prim_numbers (visible ones, first max_labels)
+                   draws the text of a string or int attribute, one label per distinct value at the centre of its elements.
+                   point_numbers / prim_numbers label visible elements up to max_labels.
   What do the colours mean?                        color_by + legend:true (gradient bar with min/max, or categorical swatches)
   What shape is it?                                shading:"matcap" (clay, reads form) · "ao" (ambient occlusion: creases and
                    cavities darken; ao_radius px) · "flat" (facets, ignores N)
@@ -1738,7 +1791,7 @@ CLI: several renders per cook: the options after a --render apply to that render
   first --render apply to every render. Example: both renders 1200x600; side.png the front view over the reference,
   beauty.png a pbr three-quarter view:
     topotopo g.json --size 1200x600 --render side.png --views front --underlay ref.png --render beauty.png --views front_left --shading pbr
-CLI: --wireframe all --section y:0.5 --clip x:0.5 --glyphs N --labels groups,pieces --shading matcap --legend --size 1600 --scale 2
+CLI: --wireframe all --section y:0.5 --clip x:0.5 --glyphs N --labels groups,pieces --shading matcap --legend --size 1600 --render-scale 2
      --views front --glyphs comb
   --shading pbr --exposure 0.5 --views front_left --size 1600x600 --transparent --no-grid --sockets
   --azimuth -90 --elevation 10 --look-at 0.6,0.15,0 --zoom 4 --ortho-scale 0.5
@@ -2053,23 +2106,63 @@ export function nodeDoc(def: NodeDef): string {
   return out.join('\n');
 }
 
-/** The catalog by category; `cli` ends it with the command line's help flags instead of the MCP help tool. */
+const CATALOG_STOP_WORDS = new Set('a an the of to for with in on and or by from into'.split(' '));
+const CATALOG_EQUIVALENTS = [
+  ['path', 'curve', 'spline', 'polyline', 'line'],
+  ['bar', 'rod', 'pipe', 'tube', 'rail', 'cable', 'wire'],
+  ['round', 'rounded', 'fillet', 'bevel', 'chamfer'],
+  ['railing', 'handrail', 'balustrade', 'fence'],
+  ['stair', 'step'],
+  ['hole', 'cut', 'boolean', 'subtract'],
+];
+
+function catalogStem(word: string) {
+  if (word.length <= 3) return word;
+  // Preserve the stem's e in plurals such as curves and tubes.
+  return /(?:[sxz]|ch|sh)es$/.test(word) ? word.slice(0, -2) : word.replace(/s$/, '');
+}
+const catalogWords = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map(catalogStem);
+
+/** The catalog by category, or ranked by matching search words. */
 export function catalogText(defs: NodeDef[], filter?: { category?: string; search?: string; deprecated?: boolean; cli?: boolean }): string {
   let list = defs;
   const hidden = filter?.deprecated ? 0 : list.filter((d) => d.deprecated).length;
   if (!filter?.deprecated) list = list.filter((d) => !d.deprecated);
   if (filter?.category) list = list.filter((d) => d.category === filter.category);
-  if (filter?.search) {
-    const s = filter.search.toLowerCase();
-    list = list.filter((d) => (d.type + ' ' + (d.aliases ?? []).join(' ') + ' ' + d.summary + ' ' + (d.description ?? '') + ' ' + kindTags(d)).toLowerCase().includes(s));
-  }
   const cats = [...new Set([...CATEGORY_ORDER, 'asset', 'package', ...list.map((d) => d.category)])];
   const out: string[] = [];
-  for (const c of cats) {
-    const items = list.filter((d) => d.category === c);
-    if (!items.length) continue;
-    out.push(`[${c}]`);
-    for (const d of items) out.push(`  ${d.type}${d.inputs.length ? '' : ' ◦'}${d.deprecated ? ' (deprecated)' : ''} — ${d.summary}${kindTags(d) ? `  (${kindTags(d)})` : ''}`);
+  const entry = (d: NodeDef) => {
+    const tags = kindTags(d);
+    return `${d.type}${d.inputs.length ? '' : ' ◦'}${d.deprecated ? ' (deprecated)' : ''} — ${d.summary}${tags ? `  (${tags})` : ''}`;
+  };
+  if (filter?.search) {
+    const query = catalogWords(filter.search).filter((word) => !CATALOG_STOP_WORDS.has(word))
+      .map((word) => ({ word, equivalents: CATALOG_EQUIVALENTS.find((group) => group.includes(word)) ?? [word] }));
+    const ranked = list.map((d) => {
+      const names = [d.type, ...(d.aliases ?? [])];
+      const wholeNames = new Set(names.map((name) => catalogStem(name.toLowerCase())));
+      const nameWords = new Set(names.flatMap(catalogWords));
+      const summary = new Set(catalogWords(d.summary));
+      const details = new Set(catalogWords([d.description ?? '', kindTags(d), ...Object.keys(d.params)].join(' ')));
+      let score = 0;
+      for (const { word, equivalents } of query) {
+        if (wholeNames.has(word)) score += 5;
+        else if (equivalents.some((w) => nameWords.has(w))) score += 3;
+        else if (equivalents.some((w) => summary.has(w))) score += 2;
+        else if (equivalents.some((w) => details.has(w))) score += 1;
+      }
+      return { d, score };
+    }).filter(({ score }) => score > 0);
+    ranked.sort((a, b) => b.score - a.score || cats.indexOf(a.d.category) - cats.indexOf(b.d.category) || a.d.type.localeCompare(b.d.type, 'en'));
+    for (const { d } of ranked.slice(0, 20)) out.push(`  [${d.category}] ${entry(d)}`);
+    if (ranked.length > 20) out.push(`… ${ranked.length - 20} more`);
+  } else {
+    for (const c of cats) {
+      const items = list.filter((d) => d.category === c);
+      if (!items.length) continue;
+      out.push(`[${c}]`);
+      for (const d of items) out.push(`  ${entry(d)}`);
+    }
   }
   out.push(filter?.cli
     ? '(◦ = generator, no inputs). --help-node <type or alias> for a node\'s params; --help-topic <name> for a topic: overview, ' + topicList().join(', ') + '; --help-example <name> for an example\'s card and graph'

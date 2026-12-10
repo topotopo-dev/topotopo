@@ -68,6 +68,11 @@ const sphere = await cook({ s: { type: 'sphere', params: { type: 'ico', level: 2
 {
   const tt = render(box, { views: parseViews('turntable'), size: 150 });
   check(tt.width === 302 && tt.height === 302 + FOOT, `turntable: 4 persp tiles (${tt.width}×${tt.height})`);
+  const az = render(box, { azimuth: 90 }), el = render(box, { elevation: 60 });
+  check(az.width === 800 && az.height === 800 + FOOT, `azimuth alone gives one 800 px perspective tile (${az.width}×${az.height})`);
+  check(el.width === 800 && el.height === 800 + FOOT, `elevation alone gives one 800 px perspective tile (${el.width}×${el.height})`);
+  const quad = render(box, { views: parseViews('quad'), azimuth: 90, size: T });
+  check(quad.width === 2 * T + 2 && quad.height === 2 * T + 2 + FOOT, `explicit quad with azimuth still gives four tiles (${quad.width}×${quad.height})`);
   const v = parseViews('persp@90,section,quad_uv')!;
   check(v.join(' ') === 'persp@90 section persp uv', `parseViews expands presets inside lists (${v.join(' ')})`);
   let threw = '';
@@ -81,6 +86,11 @@ const sphere = await cook({ s: { type: 'sphere', params: { type: 'ico', level: 2
   const fit = render(box, { views: ['top'], size: T }), wide = render(box, { views: ['top'], size: T, orthoScale: 4 });
   const nf = count(fit, isObj, 0, 0, T, T), nw = count(wide, isObj, 0, 0, T, T);
   check(nf > 3 * nw && nw > 1000, `ortho_scale 4 shows the unit box ~${T / 4} px wide (${nf} → ${nw} pixels)`);
+  const longBox = await cook({ out: { type: 'box', params: { size: [1, 1, 6] } } });
+  const cropped = render(longBox, { views: ['top'], size: [800, 300], orthoScale: 6.5 });
+  const cropNote = cropped.notes.find((s) => s.includes('top view is cropped'));
+  check(!!cropNote && /6\.50 m wide × 2\.44 m high.*6\.00 m vertically.*taller size.*ortho_scale of at least 16\b/.test(cropNote),
+    `ortho_scale reports vertical cropping in the top view (${cropNote ?? 'no crop note'})`);
   const look = render(box, { views: ['top'], size: T, target: [0.5, 0, 0] });
   let sx = 0, n = 0;
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) if (isObj(px(look, x, y))) { sx += x; n++; }
@@ -169,6 +179,16 @@ const sphere = await cook({ s: { type: 'sphere', params: { type: 'ico', level: 2
   const fullBox = render(box, { views: ['persp'], size: T });
   const isSurf = (c: RGB) => c[0] > 100 && c[0] - c[2] > 5;
   check(count(clip, isSurf) < count(fullBox, isSurf), 'clip removes the camera side of the box');
+  const xClip = { axis: 'x', offset: 0.5 } as const;
+  const rightClip = render(box, { views: ['right'], size: T, clip: xClip });
+  const red = count(rightClip, isCut, 0, 0, T, T);
+  check(red > T * T / 2, `clip x: a red cap fills most of the right tile (${red} px)`);
+  const frontClip = render(box, { views: ['front'], size: T, clip: xClip });
+  const frontPlain = render(box, { views: ['front'], size: T });
+  const tileBytes = T * T * 4;
+  const sameTile = Buffer.compare(frontClip.rgba.subarray(0, tileBytes), frontPlain.rgba.subarray(0, tileBytes)) === 0;
+  const noClipNote = frontClip.notes.includes('clip x: cuts the persp views and the views along x (right, left); none is in this render');
+  check(sameTile && noClipNote, `clip x: front tile stays identical and explains why (same pixels: ${sameTile}, note: ${noClipNote})`);
   let ax = '';
   try { render(box, { clip: { axis: 'w' as any } }); } catch (e: any) { ax = e.message; }
   check(/unknown clip axis/.test(ax), 'unknown clip axis rejected');

@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { marked } from 'marked';
 import { EXAMPLES_MD, examplesMarkdown, readDoc, readNodesMd, referenceMarkdown } from '../scripts/gen-docs.ts';
+import { Engine } from '../src/graph/engine.ts';
 import { allNodeDefs } from '../src/graph/registry.ts';
-import { topicText } from '../src/mcp/docs.ts';
+import { createNodeHost } from '../src/host/node.ts';
+import { catalogText, topicText } from '../src/mcp/docs.ts';
 import { GODOT_COMMANDS } from '../src/host/godot-commands.ts';
 import { UNREAL_COMMANDS } from '../src/host/unreal-commands.ts';
 import { ROOT } from './fixtures.ts';
@@ -106,5 +108,28 @@ if (!ciReadme || !ciTopic) {
   fail++;
   console.log('FAIL README.md and help topic "ci" need the same CI instructions in at most 25 lines each');
 } else console.log('docs: README.md and help topic "ci" give the same CI instructions');
+
+const check = (ok: boolean, message: string) => {
+  if (!ok) fail++;
+  console.log(`${ok ? 'docs:' : 'FAIL'} ${message}`);
+};
+const matches = (search: string) => catalogText(allNodeDefs(), { search }).split('\n')
+  .flatMap((line) => /^\s*(?:\[\w+\]\s+)?(\w+)(?: ◦)? — /.exec(line)?.[1] ?? []);
+const bar = matches('round bar along a path'), pipe = matches('pipe');
+check(bar.includes('sweep') && bar.includes('polywire'),
+  `catalog "round bar along a path" lists sweep and polywire (${bar.join(', ') || 'no matches'})`);
+check(['tube', 'polywire', 'sweep'].every((name) => pipe.includes(name)),
+  `catalog "pipe" lists tube, polywire and sweep (${pipe.join(', ') || 'no matches'})`);
+const scatter = matches('scatter')[0], bevel = matches('bevel')[0];
+check(scatter === 'scatter', `catalog "scatter" lists scatter first (${scatter ?? 'no matches'})`);
+check(bevel === 'poly_bevel', `catalog "bevel" lists poly_bevel first (${bevel ?? 'no matches'})`);
+
+const scriptExample = topicText('script')?.match(/```js\n([\s\S]*?)\n```/)?.[1];
+const engine = new Engine(createNodeHost({ workers: 0 }));
+const script = scriptExample && await engine.cook({ nodes: { out: { type: 'script', params: { code: scriptExample } } }, output: 'out' });
+const geo = script ? script.geo : undefined, uv = geo?.vertices.get('uv');
+check(!!script && script.ok && geo?.numPrims === 2 && geo.prims.get('name')?.type === 'string'
+  && geo.points.get('weight')?.type === 'float' && uv?.type === 'float' && uv.size === 3,
+  `script help example cooks two quads with prim name, point weight and vertex uv (${script ? script.errors.map((e) => e.message).join(', ') || 'cooked' : 'no example'})`);
 
 process.exit(fail ? 1 : 0);

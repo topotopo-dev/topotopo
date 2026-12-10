@@ -10368,7 +10368,7 @@ category: `code` · aliases: `python`, `js`, `javascript`, `python_sop`
 
 Arbitrary JS over the whole geometry with the engine library (builder, math, noise, BVH, manifold, lib.run any node). Return a Geometry.
 
-The body of `async function(geo, inputs, lib)`. geo is a writable clone of input 0; inputs[i] are the raw inputs. lib: Geometry, GeoBuilder, math, topology, random, noise, KDTree, TriBVH, manifold, merge(geos), run(type, params, ...inputs), warn(msg), frame, time, fps, timeInc (reading them makes the script re-cook per frame). Graph vars by their bare name, read-only, as in "=expr" params (e.g. `lib.run('box', { size: height })`). Must return a Geometry (e.g. `return geo;`).
+The body of `async function(geo, inputs, lib)`. geo is a writable clone of input 0; inputs[i] are the raw inputs. lib: Geometry, GeoBuilder, math, topology, random, noise, KDTree, TriBVH, manifold, merge(geos), run(type, params, ...inputs), warn(msg), frame, time, fps, timeInc (reading them makes the script re-cook per frame). Graph vars by their bare name, read-only, as in "=expr" params (e.g. `lib.run('box', { size: height })`). Must return a Geometry (e.g. `return geo;`). See help topic "script" for the GeoBuilder API and an example.
 
 **Inputs**
 
