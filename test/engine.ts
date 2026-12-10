@@ -901,6 +901,48 @@ section('CLI --output, --var and export sources (replay from the manifest)');
   const sha = (f: string) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
   const dir = path.join(tmp, 'replay');
   fs.mkdirSync(dir, { recursive: true });
+  for (const [fmt, contents] of [['glb', 'glTF\x02\x00\x00\x00'], ['obj', 'v 0 0 0\n']]) {
+    const model = path.join(dir, `part.${fmt}`);
+    fs.writeFileSync(model, contents);
+    const run = cli(model);
+    check(run.status === 1 && run.stderr.includes(`${model} is a ${fmt} model, not a graph`)
+      && run.stderr.includes('a file node') && !run.stderr.includes('is not valid JSON'),
+      `a .${fmt} passed as the graph points to the file node (${run.stderr.trim()})`);
+  }
+
+  const previewGraph = path.join(dir, 'preview.json');
+  const preview: GraphSpec = {
+    nodes: { box: { type: 'box', params: { size: ['=n', 1, 1] } }, ball: { type: 'sphere' } },
+    output: 'box', outputs: { wheel: { node: 'ball' } }, vars: { n: 1 },
+    meta: { render: { views: ['top'], size: 200 } },
+  };
+  fs.writeFileSync(previewGraph, JSON.stringify(preview));
+  const aPng = path.join(dir, 'a.png'), bPng = path.join(dir, 'b.png');
+  const width = (png: string) => fs.existsSync(png) ? fs.readFileSync(png).readUInt32BE(16) : 0;
+  const rendered = (r: ReturnType<typeof cli>) => r.stdout.split('\n').find((l) => l.startsWith('rendered '))?.trim() ?? r.stderr.trim();
+  const fromMeta = cli(previewGraph, '--render', aPng);
+  const fromFlags = cli(previewGraph, '--views', 'persp', '--render', bPng);
+  check(fromMeta.status === 0 && width(aPng) === 200 && rendered(fromMeta).includes("(options from the graph's meta.render)")
+    && fromFlags.status === 0 && width(bPng) === 800 && !rendered(fromFlags).includes('meta.render'),
+    `flagless renders use meta.render and render flags replace it (${rendered(fromMeta)} | ${rendered(fromFlags)})`);
+  const boxPng = fs.existsSync(aPng) ? sha(aPng) : '';
+  preview.meta!.render.node = 'ball';
+  fs.writeFileSync(previewGraph, JSON.stringify(preview));
+  const metaNode = cli(previewGraph, '--render', aPng);
+  check(metaNode.status === 0 && boxPng && fs.existsSync(aPng) && sha(aPng) === boxPng
+    && rendered(metaNode).includes('meta.render.node "ball" is not followed: --node ball renders it'),
+    `meta.render.node leaves the cooked target in the render and says how to render the other node (${rendered(metaNode)})`);
+
+  const earlyRender = cli(previewGraph, '--views', 'top', '--size', '128', '--render', aPng, '--inspect', 'summary', '--output', 'wheel');
+  const outputWarning = `warning: --render ${aPng} comes before --output wheel; with one --output every option applies to that output, so it renders "wheel" (the default output is not rendered or exported in this run)`;
+  check(earlyRender.status === 0 && /output "wheel" \(ball\)/.test(earlyRender.stdout)
+    && earlyRender.stderr.trim() === outputWarning,
+    `a render before one --output warns once that it applies to the named output (${earlyRender.stderr.trim() || 'no warning'})`);
+  const lateVar = cli(previewGraph, '--views', 'top', '--size', '128', '--render', aPng, '--render', bPng, '--var', 'n=30');
+  check(lateVar.status === 0 && / with n=30 in /.test(lateVar.stdout) && (lateVar.stdout.match(/^rendered /gm) ?? []).length === 2
+    && lateVar.stderr.trim() === 'warning: --var n=30 applies to the whole cook: every render and export of this run uses it, wherever it stands (for other values, run again)',
+    `a var after the first --render warns once that it applies to the whole cook (${lateVar.stderr.trim() || 'no warning'})`);
+
   const g = path.join(dir, 'land.json');
   fs.writeFileSync(g, JSON.stringify({
     nodes: {
@@ -1394,6 +1436,13 @@ section('time limits from the environment in every host, and where the time went
   const lines = timingLines(r, e.scriptTimeoutMs, { minMs: 0, nodes: Infinity });
   check(/^timing \(\d+ ms in all\): s \d+ ms, n \d+ ms/.test(lines[0] ?? '') && /^  s: lib\.run (box 3×|sphere) /.test(lines[1] ?? '') && !/script time limit/.test(lines[0]), `timing lines: nodes slowest first, the script's stages under it (${lines.join(' | ')})`);
   check(/the script time limit is 100 ms \(TOPOTOPO_SCRIPT_TIMEOUT_MS\)/.test(timingLines(r, 100)[0] ?? ''), 'timing lines say the script limit when the slowest node took half of it or more');
+  const slowTexture: CookReport = {
+    ...r, target: 'tex_noise', ms: 20_001,
+    results: new Map([['tex_noise', { node: 'tex_noise', geo: null, sig: '', ms: 20_000, cached: false, warnings: [], timeDependent: false }]]),
+  };
+  const textureLine = timingLines(slowTexture, 30_000)[0];
+  check(textureLine?.includes('tex_noise 20.0 s') && !textureLine.includes('the script time limit'),
+    `a slow node without code gets no script time limit note (${textureLine})`);
   const again = await e.cook({ nodes: { s: { type: 'script', params: { code: busy(80) } }, n: { type: 'noise', in: ['s'] } }, output: 'n' });
   check(!timingLines(again, e.scriptTimeoutMs, { minMs: 0 }).length, 'a cook from the cache has no timing lines');
 
@@ -1404,9 +1453,28 @@ section('time limits from the environment in every host, and where the time went
   const short = cli({ TOPOTOPO_SCRIPT_TIMEOUT_MS: '250' });
   check(short.status === 1 && /error \[s\] script exceeded 250 ms \(infinite loop\?\) \(hint: the script time limit is 250 ms: .*TOPOTOPO_SCRIPT_TIMEOUT_MS/.test(short.stderr), `CLI: TOPOTOPO_SCRIPT_TIMEOUT_MS stops the script, and the error says how to raise it (${short.stderr.trim().split('\n')[0]})`);
   const timed = cli({ TOPOTOPO_SCRIPT_TIMEOUT_MS: '20000' }, '--timing');
-  check(timed.status === 0 && /^timing \(.* in all\): s /m.test(timed.stdout) && /^  s: lib\.run box 3× .*lib\.run sphere|^  s: lib\.run sphere .*lib\.run box 3×/m.test(timed.stdout), `CLI --timing lists the nodes and the script's lib.run time (${timed.stdout.split('\n').filter((l) => /timing|lib\.run/.test(l)).join(' | ')})`);
+  check(timed.status === 0 && /^timing \(.* in all, nodes cooked one at a time for exact times\): s /m.test(timed.stdout) && /^  s: lib\.run box 3× .*lib\.run sphere|^  s: lib\.run sphere .*lib\.run box 3×/m.test(timed.stdout), `CLI --timing lists the nodes and the script's lib.run time (${timed.stdout.split('\n').filter((l) => /timing|lib\.run/.test(l)).join(' | ')})`);
   const nonsense = cli({ TOPOTOPO_SCRIPT_TIMEOUT_MS: 'abc' });
   check(nonsense.status === 1 && /TOPOTOPO_SCRIPT_TIMEOUT_MS must be a positive number/.test(nonsense.stderr) && !/at .*\.ts:\d+/.test(nonsense.stderr), 'CLI: a timeout that is not a number fails with a plain message');
+
+  const textures = path.join(tmp, 'texture_timing.json');
+  const resolution = [1024, 2048];
+  fs.writeFileSync(textures, JSON.stringify({ nodes: {
+    n: { type: 'tex_noise', params: { resolution } },
+    c: { type: 'tex_cells', params: { resolution } },
+    g: { type: 'tex_grunge', params: { resolution } },
+    out: { type: 'merge', in: ['n', 'c', 'g'] },
+  }, output: 'out' }));
+  const textureRun = spawnSync(process.execPath, [path.join(root, 'src', 'cli.ts'), textures, '--timing', '--no-cache'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, TOPOTOPO_NODE_CACHE_DIR: path.join(tmp, 'texture-node-cache') },
+  });
+  const timingLine = textureRun.stdout.split('\n').find((l) => l.startsWith('timing '))?.trim();
+  const total = /^timing \(([\d.]+) (ms|s) in all(?:, [^)]+)?\):/.exec(timingLine ?? '');
+  const nodes = [...(timingLine?.split('): ')[1] ?? '').matchAll(/\b(n|c|g|out) ([\d.]+) (ms|s)\b/g)];
+  const ms = (value: string, unit: string) => Number(value) * (unit === 's' ? 1000 : 1);
+  const sum = nodes.reduce((t, n) => t + ms(n[2], n[3]), 0);
+  check(textureRun.status === 0 && total && new Set(nodes.map((n) => n[1])).size === 4 && sum <= ms(total[1], total[2]) * 1.05,
+    `CLI --timing: node times add up to at most the cook time plus 5% (${timingLine ?? textureRun.stderr.trim()}; node sum ${sum} ms)`);
 
   // the live viewer (topotopo view) honours the same variable
   const { spawn } = await import('node:child_process');

@@ -1,6 +1,5 @@
-// Where a cook's time went, as text for the CLI and the MCP tools: the slowest nodes (each node's own cook; its inputs
-// count at their own nodes) and, under each, the stages its time went to (CookContext.stage: a script's lib.run calls
-// by node type), with the script time limit when the slowest node came near it.
+// Where a cook's time went, as text for the CLI and the MCP tools: the slowest nodes and, under each, the stages its
+// time went to (CookContext.stage: a script's lib.run calls by node type). Nodes cooked side by side can overlap.
 import type { CookReport } from './engine.ts';
 
 /** Milliseconds below a second, else seconds. */
@@ -13,6 +12,8 @@ export interface TimingOptions {
   minMs?: number;
   /** at most this many nodes (default 5; Infinity for all) */
   nodes?: number;
+  /** the nodes were cooked one at a time to measure each node's own time */
+  sequential?: boolean;
 }
 
 /**
@@ -33,10 +34,13 @@ export function timingLines(r: CookReport, scriptLimitMs: number, o: TimingOptio
   const slow = [...r.results.values()].filter((x) => !x.cached && x.ms >= min).sort((a, b) => b.ms - a.ms);
   if (!slow.length) return diskCacheLines(r);
   const top = slow.slice(0, max);
-  const near = top[0].ms >= scriptLimitMs / 2;
+  const near = top.find((x) => x.code && x.ms >= scriptLimitMs / 2);
   const more = slow.length > top.length ? `, +${slow.length - top.length} more over ${duration(min)}` : '';
-  const limit = near ? `; the script time limit is ${duration(scriptLimitMs)} (TOPOTOPO_SCRIPT_TIMEOUT_MS)` : '';
-  const lines = [`timing (${duration(r.ms)} in all): ${top.map((x) => `${x.node} ${duration(x.ms)}${x.error ? ' (failed)' : ''}`).join(', ')}${more}${limit}`];
+  const limit = near ? `; the script time limit is ${duration(scriptLimitMs)} (TOPOTOPO_SCRIPT_TIMEOUT_MS) for each run of ${near.node}'s code` : '';
+  const overlap = !o.sequential && top.reduce((ms, x) => ms + x.ms, 0) > r.ms
+    ? '; node times overlap: nodes cooked side by side, so a node\'s time includes waiting for the others' : '';
+  const mode = o.sequential ? ', nodes cooked one at a time for exact times' : '';
+  const lines = [`timing (${duration(r.ms)} in all${mode}): ${top.map((x) => `${x.node} ${duration(x.ms)}${x.error ? ' (failed)' : ''}`).join(', ')}${more}${overlap}${limit}`];
   for (const x of top) {
     if (!x.stages) continue;
     const st = Object.entries(x.stages).sort((a, b) => b[1].ms - a[1].ms);

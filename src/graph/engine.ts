@@ -76,6 +76,8 @@ export interface NodeResult {
   geo: Geometry | null;
   sig: string;
   ms: number;
+  /** the node has a code parameter */
+  code?: boolean;
   cached: boolean;
   error?: Issue;
   /** true when the failure happened upstream */
@@ -1202,6 +1204,7 @@ export class Engine {
     const spec = graph.nodes[name];
     const def = this.resolveDef(spec.type, scope)!;
     const result: NodeResult = { node: name, geo: null, sig: '', ms: 0, cached: false, warnings: [], timeDependent: false };
+    result.code = Object.values(def.params).some((p) => p.type === 'code');
     report.results.set(name, result);
     if (def.deprecated) result.warnings.push(`"${def.type}" is deprecated: ${def.deprecated}`);
     const wiring = wiringOf(spec, def).list;
@@ -1615,7 +1618,7 @@ export class Engine {
       members.sort((a, b) => rank.get(a.node)! - rank.get(b.node)!);
       const first = members[0];
       if (first === leader) continue;
-      const take = (r: NodeResult) => ({ cached: r.cached, warnings: r.warnings, ms: r.ms, stats: r.stats, disk: r.disk, savedMs: r.savedMs });
+      const take = (r: NodeResult) => ({ cached: r.cached, warnings: r.warnings, ms: r.ms, code: r.code, stats: r.stats, disk: r.disk, savedMs: r.savedMs });
       const a = take(first), b = take(leader);
       Object.assign(first, b);
       Object.assign(leader, a);
