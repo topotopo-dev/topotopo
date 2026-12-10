@@ -1368,7 +1368,7 @@ inside the CI workspace. TOPOTOPO_CONFIG takes a file path. The other three take
 For a build that also runs Unreal, see [Without a window (CI) in the Unreal plugin README](https://github.com/topotopo-dev/topotopo/blob/main/integrations/unreal/TopoTopo/README.md#without-a-window-ci).`,
 
   godot: `GODOT (packages inside a Godot project, imported by the TopoTopo plugin)
-A package inside a Godot project imports as <id>.topo: the plugin (topotopo godot setup puts it in addons/topotopo/) cooks
+A package inside a Godot project imports as <id>.topo: the plugin (topotopo godot setup puts it in addons/topotopo/, or install it from the Godot Asset Library; its panel's Set up project button then does the rest of the setup without a terminal, the same as godot setup --no-addon) cooks
 each published output into a plain GLB Godot imports itself, and keeps them current while graphs change (from the
 viewer, an agent over MCP, by hand). Levels place and load the GLBs, never the .topo.
 

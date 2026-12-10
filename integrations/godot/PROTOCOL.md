@@ -36,7 +36,7 @@ The install record, as `godot setup` writes it into the user's config (other key
 ```text
 topotopo cook <.topo | package folder | folder>... --for godot [--into <folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--adopt] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
 topotopo cook --jobs <jobs.json> [--force] [--no-cache] [--progress json]
-topotopo godot setup <godot project folder> [--no-enable]
+topotopo godot setup <godot project folder> [--no-enable] [--no-addon]
 topotopo godot status <godot project folder> [--strict] [--json]
 ```
 
@@ -301,7 +301,14 @@ longer matches the record. Every other output is carried over unchanged. A resul
 Godot sees (and into a `topotopo-packages/` folder left by an older workspace), enables `res://addons/topotopo/plugin.cfg` in
 `project.godot` `[editor_plugins]` (unless `--no-enable`), adds the cook's lines to `.gitignore`, adds `addons/topotopo/*`
 to the `exclude_filter` of every preset in `export_presets.cfg`, and warns about output folders no LFS pattern covers.
-A package at the project's root is not supported.
+A package at the project's root is not supported. `--no-addon` leaves `addons/topotopo/` as it is: everything else is
+still done.
+
+The addon's **Set up project** button (the TopoTopo panel) is this command for a user who has only the TopoTopo app: it
+runs `<node> <cli> godot setup <project> --no-addon` with the pair the addon found (no shell, in the background, never
+blocking the editor), prints the lines it says to the Output panel and asks the editor to rescan the filesystem. It
+passes `--no-addon` because the addon is the running one (from the Godot Asset Library or copied earlier) and is not
+replaced while it runs; to update the addon, update it from the library or run `topotopo godot setup <project>`.
 
 `topotopo godot status <project>` checks every `.topo` Godot's scan sees (names starting with `.` unseen; a folder
 holding `.gdignore`, or below the root `project.godot`, not entered) with the freshness rule, and lists exposed

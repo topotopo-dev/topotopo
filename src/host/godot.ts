@@ -2,7 +2,7 @@
 // are src/host/cook-command.ts):
 //   topotopo cook <.topo | package folder | folder>... --for godot [options]     cook packages into their Godot project
 //   topotopo cook --jobs <jobs.json> [--force] [--no-cache] [--progress json]    the plugin's form (integrations/godot/PROTOCOL.md)
-//   topotopo godot setup <project> [--no-enable]                                  install the plugin into a project
+//   topotopo godot setup <project> [--no-enable] [--no-addon]                     install the plugin into a project
 //   topotopo godot status <project> [--strict] [--json]                           what is current, for people and CI
 // The flavour: GLBs Godot 4.7 reads (TopoTopo's glTF defaults, no compression, every required extension one Godot
 // supports, EXT_mesh_gpu_instancing for packed instances with the instances' Cd alone as _COLOR), textures outputs as
@@ -587,6 +587,8 @@ function copyAddon(from: string, to: string): number {
 export interface SetupOptions {
   /** enable the plugin in project.godot (default true) */
   enable?: boolean;
+  /** copy the addon into the project (default true; false: the addon the project has is left alone, as the plugin's Set up project button does) */
+  copyAddon?: boolean;
   /** the addon to copy (default: the one this TopoTopo carries) */
   addon?: string;
   /** what the install record names (default: this node and this CLI) */
@@ -602,10 +604,13 @@ export function godotSetup(project: string, o: SetupOptions = {}): string[] {
   const proj = path.resolve(project);
   if (!isFile(path.join(proj, 'project.godot'))) throw new SetupError(`${project} is no Godot project folder (it holds no project.godot)`);
   const addon = o.addon ?? ADDON_SOURCE;
-  if (!isFile(path.join(addon, 'plugin.cfg'))) throw new SetupError(`this TopoTopo (${TOPOTOPO_VERSION}) carries no Godot addon at ${addon}`);
+  const withAddon = o.copyAddon !== false;
+  if (withAddon && !isFile(path.join(addon, 'plugin.cfg'))) throw new SetupError(`this TopoTopo (${TOPOTOPO_VERSION}) carries no Godot addon at ${addon}`);
   const said: string[] = [];
-  const n = copyAddon(addon, path.join(proj, ...ADDON_DIR.split('/')));
-  said.push(`copied the addon (${n} files) into ${ADDON_DIR}/`);
+  if (withAddon) {
+    const n = copyAddon(addon, path.join(proj, ...ADDON_DIR.split('/')));
+    said.push(`copied the addon (${n} files) into ${ADDON_DIR}/`);
+  } else said.push(`left ${ADDON_DIR}/ as it is (--no-addon): the addon you installed stays`);
   const cfg = setInstall({ node: o.node ?? process.execPath, cli: o.cli ?? CLI_PATH });
   said.push(`recorded where TopoTopo is (node ${o.node ?? process.execPath}, ${o.cli ?? CLI_PATH}) in ${cfg} "install"`);
   // Godot imports none of TopoTopo's working folders: a .gdignore in each a package has
@@ -656,9 +661,9 @@ export async function godotCommand(argv: string[], io: Io): Promise<number> {
   const [sub, ...rest] = argv;
   try {
     if (sub === 'setup') {
-      const { set, rest: pos } = parseArgs(rest, [], ['--no-enable'], usage);
+      const { set, rest: pos } = parseArgs(rest, [], ['--no-enable', '--no-addon'], usage);
       if (pos.length !== 1) throw new SetupError(`godot setup needs the Godot project folder\n${usage()}`);
-      for (const l of godotSetup(pos[0], { enable: !set.has('--no-enable') })) io.out(l);
+      for (const l of godotSetup(pos[0], { enable: !set.has('--no-enable'), copyAddon: !set.has('--no-addon') })) io.out(l);
       return 0;
     }
     if (sub === 'status') {

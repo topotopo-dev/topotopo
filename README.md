@@ -565,15 +565,16 @@ its last good GLB. The GLBs, their `.import` files and the record `<package>/.to
 teammate or build machine without TopoTopo still builds the game.
 
 ```text
-topotopo godot setup <godot project folder> [--no-enable]
+topotopo godot setup <godot project folder> [--no-enable] [--no-addon]
 topotopo godot status <godot project folder> [--strict] [--json]
 topotopo cook <.topo | package folder | folder>... --for godot [--into <folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--adopt] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
 topotopo cook --jobs <jobs.json> [--force] [--no-cache] [--progress json]
 ```
 
-`godot setup` copies the plugin into `addons/topotopo/`, records where TopoTopo is, hides each package's TopoTopo
+`godot setup` copies the plugin into `addons/topotopo/` (not with `--no-addon`), records where TopoTopo is, hides each package's TopoTopo
 folders from Godot (`.gdignore`), enables the plugin, adds the cook's files to `.gitignore` and keeps the addon out of
-every export preset. `godot status --strict` exits 1 when a package is stale, failed, never cooked or exposes its
+every export preset. The plugin's panel has a **Set up project** button that does the same without a terminal (the
+TopoTopo app is enough; it passes `--no-addon`, the addon is already installed). `godot status --strict` exits 1 when a package is stale, failed, never cooked or exposes its
 folders: run it in CI after `godot --headless --import`. `topotopo cook --for godot` writes exactly what the plugin
 writes (options from `<id>.topo.import`, flags override them). Exit codes: 0 ok, 1 an output or package failed, 2 a
 usage or setup error. `--help-topic godot` has the details; the plugin's contract is

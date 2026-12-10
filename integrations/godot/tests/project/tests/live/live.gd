@@ -107,6 +107,14 @@ func _run() -> void:
 		item = item.get_next()
 	check(rows.size() == 2 and rows.any(func(r): return r.begins_with("props") and r.ends_with("|ok")), "the panel lists the packages: %s" % ", ".join(rows))
 	check(dock._status.text.begins_with("TopoTopo %s at " % host.runner.version), "the panel says which TopoTopo cooks: %s" % dock._status.text)
+	# Set up project: the button runs `godot setup --no-addon` in the background, then the panel and Output say so
+	check(not dock._setup.disabled and dock._setup.text == "Set up project", "the panel has a Set up project button, ready")
+	dock._setup.pressed.emit()
+	check(host.setup.state == "running", "pressing it starts the setup")
+	check(await until(func(): return host.setup.state != "running", 60.0) and host.setup.state == "ok", "the setup ends ok: %s" % host.setup.text)
+	dock.refresh()
+	check(dock._setup_result.visible and dock._setup_result.text.begins_with("Project set up") and not dock._setup.disabled, "the panel says the project is set up and the button is ready again")
+	check(FileAccess.file_exists("res://addons/topotopo/plugin.cfg"), "the addon is still there")
 	check(host.package_of_file(CRATE) == PROPS and host.package_of_file(PROPS) == PROPS and host.package_of_file("res://project.godot") == "", "the context menu's files: an output and the .topo belong to their package, other files to none")
 	check(host._inspector._can_handle(load(PROPS)), "the inspector shows a header on the package's status resource")
 	# Project > Tools > TopoTopo > Show TopoTopo Panel brings the panel back after it was closed

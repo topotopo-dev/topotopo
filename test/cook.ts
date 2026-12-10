@@ -643,6 +643,34 @@ section('godot setup: the addon, the install record, .gdignore, the plugin, .git
     'without the addon, the ordinary Godot export workflow keeps graphs, assets and exports visible');
 }
 
+section('godot setup --no-addon: the rest of the setup, and the addon the project has is left alone (the Set up project button)');
+{
+  const N = project('setup-no-addon', 'assets/props');
+  const PN = path.join(N, 'assets', 'props');
+  fs.mkdirSync(path.join(PN, 'exports'), { recursive: true });
+  const own = path.join(N, 'addons', 'topotopo');
+  write(path.join(own, 'plugin.cfg'), '[plugin]\nname="TopoTopo"\nscript="plugin.gd"\n');
+  write(path.join(own, 'plugin.gd'), '# installed from the Godot Asset Library\n');
+  write(path.join(own, 'extra.gd'), '# a file only this addon has\n');
+  const snapshot = () => fs.readdirSync(own).sort().map((f) => `${f}:${fs.readFileSync(path.join(own, f), 'utf8')}`).join('|');
+  const before = snapshot();
+  write(path.join(N, 'export_presets.cfg'), '[preset.0]\n\nname="Pack"\nexclude_filter=""\n');
+  const r = await godot(['setup', N, '--no-addon']);
+  check(r.code === 0 && /left addons\/topotopo\/ as it is \(--no-addon\)/.test(r.out) && !/copied the addon/.test(r.out), `--no-addon says it left the addon (exit ${r.code}: ${r.out.split('\n')[0]})`);
+  check(snapshot() === before, 'the addon folder is byte for byte as it was (nothing copied, nothing removed)');
+  check(['graphs', 'inputs', 'exports'].every((d) => fs.existsSync(path.join(PN, d, '.gdignore'))), 'the TopoTopo folders of the package are hidden with .gdignore');
+  check(/enabled=PackedStringArray\("res:\/\/addons\/topotopo\/plugin\.cfg"\)/.test(fs.readFileSync(path.join(N, 'project.godot'), 'utf8')), 'the plugin is enabled');
+  check(fs.readFileSync(path.join(N, '.gitignore'), 'utf8').includes('**/.topotopo/cook.lock') && /exclude_filter="addons\/topotopo\/\*"/.test(fs.readFileSync(path.join(N, 'export_presets.cfg'), 'utf8')), '.gitignore and the export presets are done');
+  check(readInstall()?.cli === path.join(ROOT, 'src', 'cli.ts'), 'the install record is written');
+  const bare = project('setup-no-addon-bare', 'assets/props');
+  const rb = await godot(['setup', bare, '--no-addon']);
+  check(rb.code === 0 && !fs.existsSync(path.join(bare, 'addons')), 'a project without the addon gets none (the button runs inside an editor that has it)');
+  const plain = await godot(['setup', project('setup-with-addon', 'assets/props')]);
+  check(plain.code === 0 && /copied the addon/.test(plain.out), 'without the flag the addon is copied as before');
+  const usage = await godot(['setup']);
+  check(usage.code === 2 && /\[--no-enable\] \[--no-addon\]/.test(usage.text), 'the usage names --no-addon');
+}
+
 section('godot status: every package Godot sees; --strict exits 1 on stale, failed, never cooked and exposed');
 {
   const T = project('status', 'assets/props');

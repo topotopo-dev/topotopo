@@ -19,6 +19,11 @@ mouse_filter = 1
 text = "TopoTopo"
 text_overrun_behavior = 3
 
+[node name="SetupProject" type="Button" parent="Box/Top"]
+layout_mode = 2
+tooltip_text = "Set the project up for TopoTopo, without a terminal: hide the TopoTopo folders of every package from Godot (.gdignore), add the cook's files to .gitignore and keep the addon out of every export preset. The addon you installed is left as it is. Press it again after you add a package or an export preset."
+text = "Set up project"
+
 [node name="Locate" type="Button" parent="Box/Top"]
 layout_mode = 2
 tooltip_text = "Set where TopoTopo is (Editor Settings > FileSystem > Import > TopoTopo > Topotopo Path): its src/cli.ts, dist/cli.js, or its folder."
@@ -33,6 +38,12 @@ text = "Import When Unfocused"
 layout_mode = 2
 tooltip_text = "Cook every package whose outputs are behind its files."
 text = "Cook Stale"
+
+[node name="SetupResult" type="Label" parent="Box"]
+visible = false
+layout_mode = 2
+mouse_filter = 1
+text_overrun_behavior = 3
 
 [node name="Tree" type="Tree" parent="Box"]
 custom_minimum_size = Vector2(0, 120)

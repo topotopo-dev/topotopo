@@ -57,7 +57,7 @@
 // integrations/godot/PROTOCOL.md):
 //   node src/cli.ts cook <.topo | package folder | folder>... --for godot [--into <folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--adopt] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
 //   node src/cli.ts cook --jobs <jobs.json> [--force] [--no-cache] [--progress json]
-//   node src/cli.ts godot setup <godot project folder> [--no-enable]
+//   node src/cli.ts godot setup <godot project folder> [--no-enable] [--no-addon]
 //   node src/cli.ts godot status <godot project folder> [--strict] [--json]
 // A package's published outputs cooked for an Unreal project, and the Unreal plugin (src/host/unreal.ts, integrations/unreal/PROTOCOL.md):
 //   node src/cli.ts cook <.topo | package folder | folder>... --for unreal [--into </Game/folder>] [--flat] [--skip a,b] [--instancing packed|expand] [--force] [--no-cache] [--timeout <s>] [--report <file>] [--progress json] [--quiet]
