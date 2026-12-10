@@ -79,6 +79,7 @@ import { parseViews } from './render/raster.ts';
 import type { RenderOptions } from './render/raster.ts';
 import { renderArgs } from './render/options.ts';
 import { encodePNG } from './render/png.ts';
+import { IMPORT_FORMATS, importFormatFromPath } from './io/import.ts';
 import { EXPORT_FORMATS, exportFormatFromPath } from './io/export.ts';
 import type { ExportFormat } from './io/export.ts';
 import { exportSource } from './io/source.ts';
@@ -146,6 +147,7 @@ if (!argv.length || argv.includes('-h') || argv.includes('--help')) {
     '',
     `usage: ${prog} <graph.json> [--node n | --output name] [--var name=value]… [--frame N | --frames A-B[:step]] [--fps 24]`,
     '         [--render out.png] [--views quad|quad_uv|turntable|persp|front_left|front,top|persp,uv|persp,section] [--checker] [--color-by attr] [--export out.glb] [--export out.obj]',
+    '           A render without any render flag uses the graph\'s meta.render when it has one.',
     '         [--inspect summary|attributes|topology|all|uv|budget|scene] [--uv-resolution 1024] [--uv-attrib uv2] [--uv-per-piece] [--json]',
     '           summary: one screen (counts, triangles, bbox in mm, parts, materials, images, uv state, closed or open edges)',
     '           topology: a closed solid or why not (open edges after welding seam splits, non-manifold, flipped, inward), with where',
@@ -162,7 +164,8 @@ if (!argv.length || argv.includes('-h') || argv.includes('--help')) {
     '           One line per output says written, unchanged or failed. Exit 1 if any output fails. In a package, unchanged exports are kept.)',
     '         [--force] (--export-all: export every output, the unchanged ones too)',
     '         [--overwrite] (--export / --export-all: replace files that were changed or were not written by TopoTopo)',
-    '         [--timing] (every cooked node with its time, slowest first, and the lib.run time of a script by node type; said without the flag for the slowest nodes of a cook that takes 1 s or more)',
+    '         [--timing] (every cooked node with its own time; the nodes cook one at a time, so the total can be longer than a normal run\'s)',
+    '           The slowest nodes of a cook taking 1 s or more are listed automatically, and their times may overlap. Script lib.run times are shown by node type.',
     '         [--no-cache] (leave the disk cache alone: a node that cooked for 0.5 s or more is otherwise stored, compressed, up to 4 GB (the least recently used go first), and the next run that cooks it the same loads it; the report says which nodes were loaded.',
     '           Where: topotopo/nodes in the OS cache folder (Windows %LOCALAPPDATA%, macOS ~/Library/Caches, else $XDG_CACHE_HOME or ~/.cache); deleting that folder clears the cache. Environment, also for the MCP server: TOPOTOPO_NODE_CACHE_DIR=<folder> moves it, TOPOTOPO_NODE_CACHE=off switches the cache off.',
     '           A result is used when the node\'s signature (type, params, inputs), the engine\'s code and every file it was made from (the node\'s own and those of the nodes below it, side files and fonts too, by modification time and size: a tool that keeps both is not noticed) are as they were.',
@@ -175,8 +178,9 @@ if (!argv.length || argv.includes('-h') || argv.includes('--help')) {
     '         [--follow owner/name] (use that package\'s working folder, where the package finds it, instead of its copy, for this run: renders, inspect and exports use it, unpublished (the export\'s source record lists it under "followed"); repeat it)',
     '         [--locked] (a build machine: a package the graph names that the package does not use, or a copy missing or edited by hand, fails the run instead of being added; exports use the published copies, whatever --follow shows)',
     '         render overlays: [--wireframe all|hard|boundary|groups] [--hard-angle 30] [--section y:0.5] [--clip x:0.5[:abs]]',
-    '                          [--glyphs N|up|orient|v|comb] [--glyph-attrib a] [--labels groups,pieces,points,prims,attrib:name] [--legend] [--points]',
-    '                          [--shading flat|matcap|zebra|ao|pbr] [--exposure 0] [--size 800|1600x600] (whole PNG including footer) [--render-scale 2]',
+    '                          [--glyphs N|up|orient|v|comb] [--glyph-attrib a] [--labels groups,pieces,points,prims,attrib:<name>] [--legend] [--points]',
+    '                            points, prims: their numbers; attrib:<name>: the text of a string or int attribute, one label per distinct value at the centre of its elements',
+    '                          [--shading flat|matcap|zebra|ao|pbr] [--exposure 0] [--size 800|1600x600] (whole PNG including footer; at most 1600 pixels per view side before --render-scale) [--render-scale 2]',
     '                          [--environment plain|studio|studio_dark|daylight] (plain is the default. Other presets add a backdrop, floor, shadows and reflections to perspective views and require pbr, implied if omitted.)',
     '                          Zebra reflects black and white stripes to show how smoothly surfaces flow.',
     '                          [--cd auto|ignore|multiply] (shading pbr: auto = a named material wins over Cd, Cd colours prims without one; multiply = Cd tints the material too)',
@@ -218,7 +222,7 @@ if (!argv.length || argv.includes('-h') || argv.includes('--help')) {
     '                       in its sidecar; replay: --output/--node, --frame, --fps, --var per var, --format and each option as its flag',
     '                       (heightmap .json, <name>.meshes.json, landscape.json) or in <file>.source.json beside it; --help-topic export',
     '       with --frames, output paths may use {frame} or {frame:04}; otherwise out.0001.png style names are written',
-    `       ${prog} --catalog | --help-node <type or alias> | --help-topic <name> | --help-example <name> | --version   (in a package: the outputs of the packages it uses too, --help-node owner/name/output; --help-topic examples lists the examples)`,
+    `       ${prog} --catalog [words] | --help-node <type or alias> | --help-topic <name> | --help-example <name> | --version   (in a package: the outputs of the packages it uses too, --help-node owner/name/output; --help-topic examples lists the examples)`,
     `       ${prog} mcp [--package dir] [--viewer]   (the MCP server over stdio, for MCP clients)`,
     `       ${prog} view <graph.json> [--port 7341] [--follow owner/name]   (live 3D viewer in the browser; re-cooks when the file is saved; guides and files dropped on the page go to the package's inputs/, beside the file in no package)`,
     `       ${prog} refresh <graph.json> <generated.json | ->   (a regenerated graph written over graph.json keeping what a person tuned: changed var values that still fit, control labels and steps, node ui, meta; - reads stdin)`,
@@ -261,14 +265,19 @@ if (argv.includes('--help-example')) {
 To start a package from it: ${prog} init --example ${name} <folder>`);
   process.exit(0);
 }
-if (argv.includes('--catalog') || opt('--help-node')) {
+const catalogAt = argv.indexOf('--catalog');
+if (catalogAt >= 0 || opt('--help-node')) {
   // node types, the current folder's assets, the outputs of the packages its package uses, and those of TopoTopo's own
   // packages (house, stairs, …) it does not use yet
   const engine = new Engine(createNodeHost({ baseDir: process.cwd() }));
   await engine.init();
   const pk = openPackages(engine, process.cwd());
   const defs = [...allNodeDefs(), ...engine.assetsIn().map((x) => x.def), ...engine.packageDefs()];
-  if (argv.includes('--catalog')) console.log(catalogText(defs, { cli: true }));
+  if (catalogAt >= 0) {
+    let end = catalogAt + 1;
+    while (end < argv.length && !argv[end].startsWith('-')) end++;
+    console.log(catalogText(defs, { cli: true, search: argv.slice(catalogAt + 1, end).join(' ') }));
+  }
   else {
     const { nodeHelpText } = await import('./mcp/tools.ts');
     const name = opt('--help-node')!;
@@ -377,9 +386,20 @@ async function cook() {
   const file = argv[0];
   if (file.startsWith('-')) fail(`${prog}: unknown option "${file}" (the first argument is the graph file; see --help)`);
   if (!fs.existsSync(file)) fail(`${prog}: no such graph file "${file}"`);
-  let graph;
-  try { graph = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
-  catch (e) { fail(`${prog}: ${file} is not valid JSON: ${(e as Error).message}`); }
+  let graph, bytes: Buffer | undefined;
+  try {
+    bytes = fs.readFileSync(file);
+    graph = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+  } catch (e) {
+    if (bytes) {
+      const format = bytes.toString('latin1', 0, 4) === 'glTF' ? 'glb' : path.extname(file) ? importFormatFromPath(file) : '';
+      if (format !== 'json' && IMPORT_FORMATS.includes(format)) {
+        const picture = format === 'png', node = picture ? 'image_file' : 'file';
+        fail(`${prog}: ${file} is a ${format} ${picture ? 'picture' : 'model'}, not a graph: load it in a graph with ${picture ? 'an' : 'a'} ${node} node, {"type": "${node}", "params": {"path": ${JSON.stringify(file)}}}`);
+      }
+    }
+    fail(`${prog}: ${file} is not valid JSON: ${(e as Error).message}`);
+  }
   // --var name=value (repeatable): the graph's vars for this run; exports record the result, so a manifest replays
   const varArgs = argv.flatMap((x, i) => (x === '--var' ? [argv[i + 1]] : []));
   if (varArgs.some((v) => v === undefined || v.startsWith('--'))) fail('--var needs name=value (e.g. --var relief=8)');
@@ -418,7 +438,18 @@ async function cook() {
     }
     u.outputName = outputName; u.target = target;
   }
+  const actionAt = argv.findIndex((f) => ['--render', '--export', '--inspect'].includes(f));
+  if (outputAt.length === 1 && actionAt >= 0 && actionAt < outputAt[0]) {
+    const option = argv[actionAt], value = argv[actionAt + 1], name = units[0].outputName!;
+    if (value && !value.startsWith('--')) console.error(`warning: ${option} ${value} comes before --output ${name}; with one --output every option applies to that output, so it ${option.slice(2)}s ${JSON.stringify(name)} (the default output is not rendered or exported in this run)`);
+  }
+  const firstWrite = argv.findIndex((f) => f === '--render' || f === '--export');
+  const lateVar = firstWrite < 0 ? -1 : argv.indexOf('--var', firstWrite + 1);
+  if (lateVar >= 0) console.error(`warning: --var ${argv[lateVar + 1]} applies to the whole cook: every render and export of this run uses it, wherever it stands (for other values, run again)`);
+
+  const timingFlag = argv.includes('--timing');
   const engine = new Engine(createNodeHost({ baseDir: path.dirname(path.resolve(file)), nodeCache: !argv.includes('--no-cache') }));
+  if (timingFlag) engine.concurrent = false;
   await engine.init();
   // the packages the file's package uses: one the graph names for the first time is added (said), and
   // --follow uses a package's working folder for this run. A graph that does not validate as a dry run sees it adds
@@ -514,10 +545,9 @@ async function cook() {
     for (const w of r.warnings) console.error(`warning [${w.node}] ${w.message}`);
   }
   /** Where the cook's time went: with --timing every cooked node, else the slowest when the cook took a second or more. */
-  const timingFlag = argv.includes('--timing');
   function timing(r: CookReport) {
     if (!timingFlag && r.ms < 1000) { for (const l of diskCacheLines(r)) console.log(l); return; }
-    for (const l of timingLines(r, engine.scriptTimeoutMs, timingFlag ? { minMs: 0, nodes: Infinity } : {})) console.log(l);
+    for (const l of timingLines(r, engine.scriptTimeoutMs, timingFlag ? { minMs: 0, nodes: Infinity, sequential: true } : {})) console.log(l);
   }
 
   /** Every render flag (renderFlags reads them, plus --views, --color-by, --checker). */
@@ -622,19 +652,31 @@ async function cook() {
       if (inside) new ArtifactStore(exportsDir).record(paths, { graph: graphName(file), node: r.target, format });
     };
     for (const { out, get, has } of renders) {
-      const ro = renderFlags(get, has);
-      const v = get('--views');
-      let views = v === undefined || v === 'quad' ? undefined : parseViews(v);
-      if (get('--section') !== undefined) views = !views && v === undefined ? ro.views : views && views.includes('section') ? views : [...(views ?? parseViews('quad')!), 'section'];
-      if (get('--texture') !== undefined) views = !views && v === undefined ? ro.views : views && views.includes('texture') ? views : [...(views ?? parseViews('quad')!), 'texture'];
+      const meta = RENDER_FLAGS.some(has) ? undefined : graph?.meta?.render;
+      let ro: RenderOptions;
+      let metaNote = '';
+      if (meta !== undefined) {
+        if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fail('meta.render: expected an object with render options');
+        const { node, ...options } = meta;
+        try { ro = renderArgs(options); } catch (e) { return fail(`meta.render: ${(e as Error).message}`); }
+        metaNote = " (options from the graph's meta.render)";
+        if (typeof node === 'string' && node !== r.target) metaNote += ` — meta.render.node ${JSON.stringify(node)} is not followed: --node ${node} renders it`;
+      } else {
+        ro = renderFlags(get, has);
+        const v = get('--views');
+        let views = v === undefined || v === 'quad' ? undefined : parseViews(v);
+        if (get('--section') !== undefined) views = !views && v === undefined ? ro.views : views && views.includes('section') ? views : [...(views ?? parseViews('quad')!), 'section'];
+        if (get('--texture') !== undefined) views = !views && v === undefined ? ro.views : views && views.includes('texture') ? views : [...(views ?? parseViews('quad')!), 'texture'];
+        ro = { ...ro, views, colorBy: get('--color-by') ?? null, checker: has('--checker') };
+      }
       const title = path.basename(file, '.json') + (multi ? ` · ${u.outputName}` : '') + (r.frame !== 1 ? ` @ frame ${r.frame}` : '');
-      const img = await renderGeometryAsync(geo, { ...ro, views, colorBy: get('--color-by') ?? null, checker: has('--checker'), title }, (t) => engine.host.readFile(t))
-        .catch((e: Error) => fail(e.message));
+      const img = await renderGeometryAsync(geo, { title, ...ro }, (t) => engine.host.readFile(t))
+        .catch((e: Error) => fail(meta === undefined ? e.message : `meta.render: ${e.message}`));
       const p = at(out);
       fs.mkdirSync(path.dirname(path.resolve(p)), { recursive: true });
       fs.writeFileSync(p, encodePNG(img.rgba, img.width, img.height, (d) => zlib.deflateSync(d)));
       record([p], 'png');
-      console.log(`rendered ${p} (${img.width}x${img.height})${img.notes.length ? ' — ' + img.notes.join('; ') : ''}`);
+      console.log(`rendered ${p} (${img.width}x${img.height})${metaNote}${img.notes.length ? ' — ' + img.notes.join('; ') : ''}`);
     }
     const summaries: string[] = [];
     for (const { fmt, res } of exports) {
