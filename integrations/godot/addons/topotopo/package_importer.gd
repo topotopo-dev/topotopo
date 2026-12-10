@@ -131,7 +131,7 @@ func _cook_if_stale(topo: String, abs_topo: String, options: Dictionary, res: Pa
 	if host == null:
 		return _fail(res, "failed", "TopoTopo: %s: the TopoTopo plugin is not enabled" % topo, ERR_UNAVAILABLE)
 	if Record.is_published_copy(abs_topo):
-		return _fail(res, "failed", "TopoTopo: %s is a published copy; hide its folder with .gdignore (topotopo godot setup %s)" % [topo, host.project], ERR_INVALID_DATA)
+		return _fail(res, "failed", "TopoTopo: %s is a published copy; hide its folder with .gdignore (%s)" % [topo, host.setup_hint()], ERR_INVALID_DATA)
 	if abs_topo.get_base_dir() == host.project:
 		return _fail(res, "failed", "TopoTopo: %s: a package at the project's root is not supported (its assets/ would hide the game's art): move it into a folder" % topo, ERR_INVALID_DATA)
 	var opts: Dictionary = host.options_for(topo, options)

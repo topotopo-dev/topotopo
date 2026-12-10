@@ -4,7 +4,9 @@ extends SceneTree
 ##   (test/data/cook/freshness.json): the same files give the same hashes and the same verdicts on both sides;
 ## - the import options as the record compares them, against what TopoTopo reads from the same import files;
 ## - the runner: the arguments a child process receives for paths with spaces, "&", "é" and backslashes, the cook's
-##   arguments, and where it found TopoTopo.
+##   arguments, and where it found TopoTopo;
+## - the Set up project button: the setup's arguments, what the panel shows for each state, and a real non-blocking run
+##   of `godot setup --no-addon` that hides a package's folders and leaves the addon as it is.
 ##   godot --headless --path <project> --script res://tests/run_unit.gd -- <unit.json>
 ## unit.json (written by scripts/test-godot.mjs): {golden, scratch, options: [{name, topo, params, expect}],
 ## node, echo, args: [string], cli}. Prints PASS/FAIL lines and exits 1 on a failure.
@@ -38,6 +40,7 @@ func _init() -> void:
 	_golden(unit)
 	_options(unit)
 	_runner(unit)
+	_setup(unit)
 	_desktop_app(unit)
 	print("unit: %d passed, %d failed" % [passes, failures])
 	quit(1 if failures else 0)
@@ -123,6 +126,68 @@ func _runner(unit: Dictionary) -> void:
 	var cli := String(unit.cli)
 	check(Runner.resolve_cli(cli.get_base_dir().get_base_dir()) == cli, "a TopoTopo folder means its src/cli.ts")
 	check(Runner.resolve_cli(String(unit.scratch).path_join("nothing")) == "", "a folder without a CLI means none")
+
+
+## The panel's Set up project button: the arguments it builds, what the panel shows, and the setup run for real.
+func _setup(unit: Dictionary) -> void:
+	var args := Runner.setup_args("C:\\t t\\src\\cli.ts", "C:\\g é\\game\\")
+	check(args == PackedStringArray(["C:/t t/src/cli.ts", "godot", "setup", "C:/g é/game", "--no-addon"]), "the setup's arguments: %s" % ", ".join(args))
+	check(not "--no-enable" in args and args.find("--no-addon") == args.size() - 1, "the setup leaves the installed addon alone (--no-addon) and runs the rest")
+	var idle := Runner.setup_view(true, {"state": "", "text": ""}, false)
+	check(not idle.disabled and idle.label == "Set up project" and idle.text == "", "the button is ready and says nothing before it is pressed")
+	var exposed := Runner.setup_view(true, {"state": "", "text": ""}, true)
+	check(not exposed.disabled and exposed.text.contains("Set up project") and exposed.text.contains(".gdignore"), "folders Godot imports: the panel says to press the button")
+	var running := Runner.setup_view(true, {"state": "running", "text": "Setting up the project…"}, true)
+	check(running.disabled and running.label == "Setting up…", "while it runs the button is disabled")
+	check(Runner.setup_view(true, {"state": "ok", "text": "done"}, false).color == "ok" and Runner.setup_view(true, {"state": "failed", "text": "no"}, false).color == "error", "the result is green or red")
+	var lost := Runner.setup_view(false, {"state": "", "text": ""}, true)
+	check(lost.disabled and lost.text.contains("TopoTopo app"), "without TopoTopo the button is disabled and the panel says to install the app")
+	# an engine from before the flag (the TopoTopo app 0.6.4) prints this and copies nothing: plain words, no usage dump,
+	# and how to update the engine it came from
+	var rejected := "unknown option --no-addon\nusage: topotopo godot setup <godot project folder> [--no-enable]\nusage: topotopo godot status <godot project folder> [--strict] [--json]\n"
+	for from in ["the TopoTopo app (registry)", "the TopoTopo app (default folder)"]:
+		var app := Runner.setup_failure(2, "", rejected, from)
+		check(Runner.from_app(from) and app.text.contains("update the TopoTopo app") and app.text.contains("topotopo.dev") and app.text.contains("installs them when you close it") and not app.text.contains("usage") and app.detail == "", "the app's engine rejects --no-addon (%s): update the app, no usage dump" % from)
+	for from in ["node_modules", "PATH", "TOPOTOPO_CLI", "Editor Settings", "the install record in x"]:
+		var pkg := Runner.setup_failure(2, "", rejected, from)
+		check(not Runner.from_app(from) and pkg.text.contains("npm install -g topotopo") and pkg.text.contains("Editor Settings > FileSystem > Import > TopoTopo") and not pkg.text.contains("usage") and pkg.detail == "", "an engine from %s rejects --no-addon: update the package or point the setting at a newer one" % from)
+	# the presets: the setup says when it changed export_presets.cfg (the open editor must reload to see it)
+	var changed := "copied nothing" + "\n" + "added addons/topotopo/* to the exclude_filter of every export preset (export_presets.cfg): Godot would ship the addon's scripts otherwise" + "\n"
+	check(Runner.setup_changed_presets(changed), "setup changed the export presets: detected")
+	for same in ["every export preset excludes addons/topotopo/* already", "no export_presets.cfg yet: when you add an export preset, run setup again (it adds addons/topotopo/* to its exclude_filter)", ""]:
+		check(not Runner.setup_changed_presets(same), "setup left the export presets: %s" % (same if same != "" else "(no output)"))
+	var other := Runner.setup_failure(2, "", "godot setup needs the Godot project folder\nusage: x")
+	check(other.text == "Set up project failed (exit code 2): godot setup needs the Godot project folder" and other.detail.contains("usage: x"), "another failure keeps its first line, the rest goes to Output: %s" % other.text)
+	check(Runner.setup_failure(1, "", "").text == "Set up project failed (exit code 1)", "a failure that printed nothing still has its exit code")
+	# a real run in the background: a package whose folders Godot would import, and an addon of its own that must stay
+	var proj := String(unit.scratch).path_join("setup-button")
+	DirAccess.make_dir_recursive_absolute(proj.path_join("props/graphs"))
+	DirAccess.make_dir_recursive_absolute(proj.path_join("addons/topotopo"))
+	for f in [["project.godot", "config_version=5\n"], ["props/props.topo", "{}\n"], ["props/graphs/a.json", "{}\n"], ["addons/topotopo/installed-from-the-store.txt", "mine\n"]]:
+		var w := FileAccess.open(proj.path_join(f[0]), FileAccess.WRITE)
+		w.store_string(f[1])
+		w.close()
+	check(Record.exposed(proj.path_join("props")).size() == 1, "before: the package's graphs/ is visible to Godot")
+	var runner := Runner.new(proj, {})
+	check(runner.found() and runner.setup_run.is_empty(), "the runner finds TopoTopo for the setup")
+	var started := runner.start_setup()
+	check(started.is_empty() and not runner.setup_run.is_empty(), "the setup starts in the background")
+	check(runner.start_setup().has("error"), "a second setup is refused while one runs")
+	var t0 := Time.get_ticks_msec()
+	var done := {}
+	var polls := 0
+	while done.is_empty() and Time.get_ticks_msec() - t0 < 120000:
+		done = runner.poll_setup()
+		polls += 1
+		if done.is_empty():
+			OS.delay_msec(20)
+	check(not done.is_empty() and done.code == 0, "the setup ends with exit code 0: %s" % (String(done.get("err", "")).strip_edges() if not done.is_empty() else "timeout"))
+	var said := String(done.get("out", ""))
+	check(said.contains("--no-addon") and said.contains("hid 1 TopoTopo folder"), "it says each step: %s" % said.replace("\n", " | "))
+	check(FileAccess.file_exists(proj.path_join("props/graphs/.gdignore")) and Record.exposed(proj.path_join("props")).is_empty(), "after: graphs/ has its .gdignore, Godot imports nothing of TopoTopo's")
+	check(FileAccess.file_exists(proj.path_join("addons/topotopo/installed-from-the-store.txt")) and not FileAccess.file_exists(proj.path_join("addons/topotopo/plugin.cfg")), "the addon folder is left as it was (nothing copied, nothing removed)")
+	check(FileAccess.get_file_as_string(proj.path_join(".gitignore")).contains(".topotopo/cook.lock"), "the cook's files are in .gitignore")
+	check(runner.setup_run.is_empty() and runner.poll_setup().is_empty(), "the finished setup is forgotten")
 
 
 ## The TopoTopo Windows app as the source of node and the CLI: the registry key's values, then the default folder.

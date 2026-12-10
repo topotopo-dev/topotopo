@@ -36,6 +36,10 @@ var headless := false
 ## last_ms, last_time, copy, root}
 var packages := {}
 var first_scan_done := false
+## The Set up project button: {state: "" (not pressed), "running", "ok" or "failed", text: what the dock shows}.
+var setup := {"state": "", "text": ""}
+## A setup changed export_presets.cfg while this editor was open: the editor does not know until the project is reloaded.
+var presets_stale := false
 
 var _importer: Importer
 var _instancing: Instancing
@@ -287,7 +291,7 @@ func check(topo: String, opts = null) -> Dictionary:
 	var o: Dictionary = opts if typeof(opts) == TYPE_DICTIONARY else options_for(topo)
 	st.options = o
 	if st.copy:
-		st.fresh = {"state": "failed", "why": "copy", "path": "", "note": "", "text": "a published copy; hide its folder with .gdignore (topotopo godot setup)"}
+		st.fresh = {"state": "failed", "why": "copy", "path": "", "note": "", "text": "a published copy; hide its folder with .gdignore (%s)" % setup_hint()}
 		return st.fresh
 	if st.root:
 		st.fresh = {"state": "failed", "why": "root", "path": "", "note": "", "text": "a package at the project's root is not supported (its assets/ would hide the game's art): move it into a folder"}
@@ -389,6 +393,7 @@ func wait_for(run: Dictionary, topo_abs: String) -> void:
 
 ## Read the running cooks (non-blocking) and take in what finished.
 func poll_runs() -> void:
+	poll_setup()
 	for run in runner.runs.duplicate():
 		var events := runner.poll(run)
 		for ev in events:
@@ -723,7 +728,7 @@ func _startup() -> void:
 	for topo in packages:
 		var st = packages[topo]
 		if st.copy:
-			_error("TopoTopo: %s is a published copy; hide its folder with .gdignore (topotopo godot setup %s)" % [topo, project])
+			_error("TopoTopo: %s is a published copy; hide its folder with .gdignore (%s)" % [topo, setup_hint()])
 			continue
 		if st.root:
 			_error("TopoTopo: %s: a package at the project's root is not supported (its assets/ would hide the game's art): move it into a folder" % topo)
@@ -784,6 +789,69 @@ func _on_menu(id: int) -> void:
 			cook_now(packages.keys(), true)
 		2:
 			show_panel()
+
+
+## How to run the setup, for messages: the panel's button when this editor has a window, the command line otherwise.
+func setup_hint() -> String:
+	if headless:
+		return "run topotopo godot setup %s" % project
+	return "press Set up project in the TopoTopo panel, or run topotopo godot setup %s" % project
+
+
+## The Set up project button: run `godot setup <project> --no-addon` with the node and cli the cooks use, in the
+## background (the editor stays responsive), then say what it did and have the editor rescan the filesystem.
+func setup_project() -> void:
+	if setup.state == "running":
+		return
+	if not runner.found():
+		setup = {"state": "failed", "text": "Set up project needs TopoTopo: " + runner.problem}
+		toast(setup.text, EditorToaster.SEVERITY_ERROR)
+		packages_changed.emit()
+		return
+	var r := runner.start_setup()
+	if r.has("error"):
+		setup = {"state": "failed", "text": "the setup could not start: %s" % r.error}
+		_error("TopoTopo: " + setup.text)
+		toast("TopoTopo: " + setup.text, EditorToaster.SEVERITY_ERROR)
+	else:
+		setup = {"state": "running", "text": "Setting up the project…"}
+		print("TopoTopo: setting up the project (%s godot setup --no-addon)…" % runner.cli)
+	packages_changed.emit()
+
+
+## Take in the setup when it ended (called every frame with the cooks).
+func poll_setup() -> void:
+	if setup.state != "running":
+		return
+	var r := runner.poll_setup()
+	if r.is_empty():
+		return
+	for l in String(r.out).split("\n", false):
+		print("TopoTopo setup: " + l.strip_edges())
+	if r.code == 0:
+		if Runner.setup_changed_presets(String(r.out)):
+			presets_stale = true
+		if presets_stale:
+			# the editor read export_presets.cfg at startup and would write its own copy back: reload before exporting
+			setup = {"state": "ok", "reload": true, "text": "Project set up (details in Output). The export presets changed: reload the project before you export (Reload Project)."}
+			toast("TopoTopo: the project is set up. The export presets changed: reload the project before you export.", EditorToaster.SEVERITY_WARNING)
+		else:
+			setup = {"state": "ok", "text": "Project set up (details in Output)."}
+			toast("TopoTopo: the project is set up", EditorToaster.SEVERITY_INFO)
+	else:
+		var f := Runner.setup_failure(int(r.code), String(r.out), String(r.err), runner.cli_from)
+		setup = {"state": "failed", "text": f.text}
+		_error("TopoTopo: " + setup.text + ("\n" + f.detail if f.detail != "" else ""))
+		toast("TopoTopo: " + setup.text, EditorToaster.SEVERITY_ERROR)
+	# new .gdignore files and ignore lines: the editor reads the folders again, and the panel looks at the packages again
+	EditorInterface.get_resource_filesystem().scan()
+	check_all()
+	packages_changed.emit()
+
+
+## Reload the project (saving it first): the editor reads export_presets.cfg again. Only the panel's confirmed button calls it.
+func reload_project() -> void:
+	EditorInterface.restart_editor(true)
 
 
 func show_panel() -> void:

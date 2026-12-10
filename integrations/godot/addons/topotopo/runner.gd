@@ -10,6 +10,8 @@ const PROTOCOL := 1
 const MIN_NODE := [22, 18]
 ## Seconds a cook may run past its own timeout before the runner kills it.
 const BACKSTOP := 30
+## Seconds the setup may run (it copies nothing and writes a few small files).
+const SETUP_TIMEOUT := 120
 
 ## {topotopo_path, node_path, cook_timeout}: the editor settings ("" = auto).
 var settings := {"topotopo_path": "", "node_path": "", "cook_timeout": 600.0}
@@ -35,6 +37,8 @@ var _looked := false
 var _desktop: Variant = null
 var _seq := 0
 var runs: Array = []
+## The running `godot setup` ({} when none runs), see start_setup.
+var setup_run := {}
 
 
 func _init(project_folder := "", editor_settings := {}) -> void:
@@ -245,7 +249,7 @@ func _find_cli() -> Array:
 					var c := dir.path_join(rel).simplify_path()
 					if FileAccess.file_exists(c):
 						return [c, "PATH", ""]
-	return ["", "", "no TopoTopo CLI: install the TopoTopo app (Windows), or set Editor Settings > FileSystem > Import > TopoTopo > Topotopo Path, or run topotopo godot setup <project>"]
+	return ["", "", "no TopoTopo CLI: install the TopoTopo app (Windows), or set Editor Settings > FileSystem > Import > TopoTopo > Topotopo Path, or run topotopo godot setup <project> from a TopoTopo command line"]
 
 
 ## [node, where from, why not found]
@@ -291,6 +295,91 @@ static func cook_args(cli_path: String, jobs_file: String, force: bool) -> Packe
 	if force:
 		a.append_array(PackedStringArray(["--force", "--no-cache"]))
 	return a
+
+
+## The arguments of the setup the panel's Set up project button runs: `godot setup <project> --no-addon`. The addon is the
+## running one (installed from the Godot Asset Library, or copied by an earlier setup) and is never replaced.
+static func setup_args(cli_path: String, project_folder: String) -> PackedStringArray:
+	return PackedStringArray([arg_path(cli_path), "godot", "setup", arg_path(project_folder), "--no-addon"])
+
+
+## Start `godot setup` on the project in the background (the same node and cli the cooks use, no shell). Returns
+## {} when it started, or {"error": why}. Read it with poll_setup().
+func start_setup() -> Dictionary:
+	if not found():
+		return {"error": problem}
+	if not setup_run.is_empty():
+		return {"error": "the setup is running already"}
+	var p := OS.execute_with_pipe(node, setup_args(cli, project), false)
+	if p.is_empty():
+		return {"error": "%s could not be started" % node}
+	setup_run = {"pid": p.pid, "stdio": p.stdio, "stderr": p.stderr, "out": PackedByteArray(), "err": PackedByteArray(), "started": Time.get_ticks_msec()}
+	return {}
+
+
+## Read what the running setup printed. Returns {} while it runs, then once {code, out, err} (UTF-8 text) when it ended
+## (a setup that runs past SETUP_TIMEOUT is killed and ends with code -1).
+func poll_setup() -> Dictionary:
+	if setup_run.is_empty():
+		return {}
+	var run := setup_run
+	var running := OS.is_process_running(run.pid)
+	var a: PackedByteArray = run.stdio.get_buffer(65536)
+	var b: PackedByteArray = run.stderr.get_buffer(65536)
+	var out: PackedByteArray = run.out
+	var err: PackedByteArray = run.err
+	out.append_array(a)
+	err.append_array(b)
+	run.out = out
+	run.err = err
+	if not running and a.is_empty() and b.is_empty():
+		setup_run = {}
+		return {"code": OS.get_process_exit_code(run.pid), "out": out.get_string_from_utf8(), "err": err.get_string_from_utf8()}
+	if running and Time.get_ticks_msec() - run.started > SETUP_TIMEOUT * 1000:
+		OS.kill(run.pid)
+		setup_run = {}
+		return {"code": -1, "out": out.get_string_from_utf8(), "err": "the setup did not finish in %d s and was stopped" % SETUP_TIMEOUT}
+	return {}
+
+
+## Whether a finished setup changed export_presets.cfg (it prints "added addons/topotopo/* to the exclude_filter of every
+## export preset"). Godot's editor reads that file only when it starts and rewrites it from memory when a preset is
+## edited, so the open editor does not see the change until the project is reloaded.
+static func setup_changed_presets(out: String) -> bool:
+	return out.contains("to the exclude_filter of every export preset")
+
+
+## Whether the engine was found as part of the TopoTopo Windows app (its registry key or default folder); cli_from says so.
+static func from_app(cli_from_text: String) -> bool:
+	return cli_from_text.begins_with("the TopoTopo app")
+
+
+## Why a setup that ended with a failure failed, for the panel: {text (one line), detail (for Output, "" when the text says it all)}.
+## An engine from before the button (0.6.4 and older) does not know --no-addon: it prints "unknown option --no-addon"
+## and its usage, and does nothing. That is said in plain words, without the usage, and says how to update the engine
+## it came from (`engine_from` is cli_from).
+static func setup_failure(code: int, out: String, err: String, engine_from := "") -> Dictionary:
+	if (err + "\n" + out).contains("unknown option --no-addon"):
+		if from_app(engine_from):
+			return {"text": "The TopoTopo app is too old for Set up project: update the TopoTopo app (download the new version from topotopo.dev, or let it update itself: it downloads updates in the background and installs them when you close it), then press the button again.", "detail": ""}
+		return {"text": "The TopoTopo this project uses is too old for Set up project: update the TopoTopo package (npm install -g topotopo, or the project's pin), or point Editor Settings > FileSystem > Import > TopoTopo at a newer one, then press the button again.", "detail": ""}
+	var why := err.strip_edges()
+	return {"text": "Set up project failed (exit code %d)%s" % [code, (": " + why.get_slice("\n", 0)) if why != "" else ""], "detail": why if why.contains("\n") else ""}
+
+
+## What the Set up project button and the line under it show: {disabled, label, text, color: "" | "ok" | "error"}.
+## `found`: TopoTopo was found (it runs the setup); `setup`: plugin.gd's setup state; `exposed`: a package shows Godot folders
+## it should not import.
+static func setup_view(found: bool, setup: Dictionary, exposed: bool) -> Dictionary:
+	var state := String(setup.get("state", ""))
+	var text := String(setup.get("text", ""))
+	if state == "running":
+		return {"disabled": true, "label": "Setting up…", "text": text, "color": ""}
+	if not found:
+		return {"disabled": true, "label": "Set up project", "text": text if state == "failed" else "Set up project needs TopoTopo: install the TopoTopo app (Windows) or press Locate TopoTopo…", "color": "error" if state == "failed" else ""}
+	if state == "" and exposed:
+		text = "Godot imports TopoTopo's working folders (no .gdignore): press Set up project."
+	return {"disabled": false, "label": "Set up project", "text": text, "color": "ok" if state == "ok" else ("error" if state == "failed" else "")}
 
 
 ## Run a short command and wait for it: {code, out, err} (out and err read from the pipes as UTF-8).
@@ -498,6 +587,9 @@ func kill(run: Dictionary, why := "the cook was stopped") -> void:
 
 
 func kill_all() -> void:
+	if not setup_run.is_empty():
+		OS.kill(setup_run.pid)
+		setup_run = {}
 	for run in runs.duplicate():
 		kill(run, "the editor closed")
 		var t0 := Time.get_ticks_msec()

@@ -8,19 +8,29 @@ only outputs whose sources changed cook again, in the background, and only files
 
 ## Install
 
+With the TopoTopo app (Windows) and no terminal: install this addon from the Godot Asset Library, enable
+**Project > Project Settings > Plugins > TopoTopo**, open the **TopoTopo** panel and press **Set up project**. It hides
+each package's TopoTopo folders from Godot (`.gdignore`), adds the cook's files to `.gitignore`, keeps the addon out of
+every export preset, records where TopoTopo and node are, and says each step in the panel and in Output. It uses the
+TopoTopo the panel found (the app's own engine) and leaves the addon you installed alone. Press it again after you
+add an export preset or a package.
+
+With a command line:
+
 ```text
 topotopo godot setup <godot project folder>
 ```
 
-It copies this addon into `addons/topotopo/`, records where TopoTopo and node are, hides each package's TopoTopo
-folders from Godot (`.gdignore`), enables the plugin, adds the cook's files to `.gitignore` and keeps the addon out of
-every export preset. If Godot has the project open, enable **Project > Project Settings > Plugins > TopoTopo**.
+It copies this addon into `addons/topotopo/` (with `--no-addon` it leaves the addon as it is), records where TopoTopo
+and node are, hides each package's TopoTopo folders from Godot (`.gdignore`), enables the plugin, adds the cook's files
+to `.gitignore` and keeps the addon out of every export preset. If Godot has the project open, enable
+**Project > Project Settings > Plugins > TopoTopo**.
 
 ## In the editor
 
 - **The TopoTopo panel** (bottom panel): which TopoTopo cooks, each package's state, its outputs (drag one into a
   scene), errors per output with the node and a hint, skipped outputs, orphans, and Open in TopoTopo, Recook, Show
-  Outputs, Show Report, Remove Orphans. **Locate TopoTopo...** sets where it is; **Import When Unfocused** is Godot's
+  Outputs, Show Report, Remove Orphans. **Set up project** runs the setup described under Install. **Locate TopoTopo...** sets where it is; **Import When Unfocused** is Godot's
   own setting, for working beside the viewer.
 - **The FileSystem dock's context menu** on a `.topo` or any of its outputs: Open in TopoTopo, Recook, Show Cook Report.
 - **Project > Tools > TopoTopo**: Cook Stale Packages, Recook All, Show TopoTopo Panel.

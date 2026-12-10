@@ -5,12 +5,17 @@ extends EditorDock
 ## package. Drag an output from here into a scene or the 3D view like a file from the FileSystem dock.
 
 const Record := preload("record.gd")
+const Runner := preload("runner.gd")
 
 ## plugin.gd
 var host: Object
 
 @onready var _status: Label = $Box/Top/Status
 @onready var _locate: Button = $Box/Top/Locate
+@onready var _setup: Button = $Box/Top/SetupProject
+@onready var _setup_result: Label = $Box/SetupResult
+@onready var _reload: Button = $Box/Top/ReloadProject
+var _reload_dialog: ConfirmationDialog
 @onready var _unfocused: CheckButton = $Box/Top/Unfocused
 @onready var _tree: Tree = $Box/Tree
 @onready var _open: Button = $Box/Actions/Open
@@ -35,6 +40,14 @@ func _ready() -> void:
 		if img.load_svg_from_string(svg, EditorInterface.get_editor_scale()) == OK:
 			dock_icon = ImageTexture.create_from_image(img)
 	_locate.pressed.connect(_on_locate)
+	_setup.pressed.connect(func(): if host: host.setup_project())
+	_reload_dialog = ConfirmationDialog.new()
+	_reload_dialog.title = "Reload project"
+	_reload_dialog.dialog_text = "Setup changed export_presets.cfg, which Godot reads only when the project opens.\nSave and reload the project now, so an export keeps the add-on out of the build?"
+	_reload_dialog.ok_button_text = "Save and reload"
+	_reload_dialog.confirmed.connect(func(): if host: host.reload_project())
+	add_child(_reload_dialog)
+	_reload.pressed.connect(func(): _reload_dialog.popup_centered())
 	_unfocused.toggled.connect(func(on: bool): if host: host.set_import_when_unfocused(on))
 	$Box/Top/CookStale.pressed.connect(_on_cook_stale)
 	_tree.set_column_title(0, "Package / output")
@@ -98,6 +111,30 @@ func _update_buttons() -> void:
 	if _orphans:
 		var st = host.packages.get(t) if host and t != "" else null
 		_orphans.disabled = st == null or st.record == null or st.record.get("orphans", {}).is_empty()
+
+
+func _update_setup() -> void:
+	var exposed := false
+	for topo in host.packages:
+		var st: Dictionary = host.packages[topo]
+		if not st.root and Record.exposed(st.dir).size():
+			exposed = true
+	var v := Runner.setup_view(host.runner.found(), host.setup, exposed)
+	_setup.disabled = v.disabled
+	_setup.text = v.label
+	_reload.visible = host.presets_stale
+	_setup_result.visible = v.text != ""
+	_setup_result.text = v.text
+	_setup_result.tooltip_text = v.text
+	var c := ""
+	match v.color:
+		"ok":
+			c = "success_color"
+		"error":
+			c = "error_color"
+		_:
+			c = "warning_color" if exposed and host.setup.state == "" else "font_color"
+	_setup_result.add_theme_color_override("font_color", get_theme_color(c, "Editor"))
 
 
 func _on_cook_stale() -> void:
@@ -174,6 +211,7 @@ func refresh() -> void:
 	_status.text = host.runner.describe()
 	_status.tooltip_text = _status.text
 	_locate.visible = true
+	_update_setup()
 	_unfocused.set_pressed_no_signal(host.import_when_unfocused())
 	var keep := _selected_topo()
 	_tree.clear()
@@ -201,7 +239,7 @@ func refresh() -> void:
 			info.append("last cook %s, %.1f s" % [st.last_time, st.last_ms / 1000.0])
 		var exposed := Record.exposed(st.dir) if not st.root else PackedStringArray()
 		if exposed.size():
-			info.append("Godot imports %s (no .gdignore): run topotopo godot setup" % ", ".join(exposed))
+			info.append("Godot imports %s (no .gdignore): press Set up project (or run topotopo godot setup)" % ", ".join(exposed))
 		it.set_text(2, " · ".join(info))
 		it.set_tooltip_text(2, "\n".join(info))
 		if topo == keep:

@@ -308,7 +308,7 @@ func freshness(dir: String, record, options: Dictionary, project: String, instal
 		return _fresh("never_cooked", "record", "", "never cooked")
 	var schema := int(record.get("schema", 0))
 	if schema > SCHEMA:
-		return _fresh("stale", "newer_schema", "", "the record has schema %d, newer than this addon reads (%d): update the addon (topotopo godot setup <project>)" % [schema, SCHEMA])
+		return _fresh("stale", "newer_schema", "", "the record has schema %d, newer than this addon reads (%d): update the addon (from the Godot Asset Library, or run topotopo godot setup <project>)" % [schema, SCHEMA])
 	if schema != SCHEMA or record.get("for") != FOR:
 		return _fresh("stale", "schema", "", "the record is of another kind (schema %d, for %s)" % [schema, record.get("for")])
 	if not same_options(record.get("options"), options):

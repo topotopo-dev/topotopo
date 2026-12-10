@@ -11,8 +11,8 @@ export const GODOT_COMMANDS: { usage: string; what: string }[] = [
     what: 'an engine plugin\'s form: many packages in one process, each with its options and report (integrations/godot/PROTOCOL.md, integrations/unreal/PROTOCOL.md)',
   },
   {
-    usage: 'godot setup <godot project folder> [--no-enable]',
-    what: 'install the Godot plugin into a project: the addon, where TopoTopo is (~/.topotopo/config.json "install"), .gdignore in the TopoTopo folders of its packages, the plugin enabled, .gitignore lines, the addon kept out of every export preset, LFS warnings',
+    usage: 'godot setup <godot project folder> [--no-enable] [--no-addon]',
+    what: 'install the Godot plugin into a project: the addon, where TopoTopo is (~/.topotopo/config.json "install"), .gdignore in the TopoTopo folders of its packages, the plugin enabled, .gitignore lines, the addon kept out of every export preset, LFS warnings; --no-addon leaves addons/topotopo/ as it is (the plugin\'s Set up project button passes it, so the addon you installed from the Godot Asset Library is never replaced while it runs)',
   },
   {
     usage: 'godot status <godot project folder> [--strict] [--json]',
