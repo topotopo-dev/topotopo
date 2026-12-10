@@ -686,6 +686,10 @@ const torus = await cook({ t: { type: 'torus', params: { rows: 16, cols: 48 } } 
   const openCrossing = reportLine(openTopology, '14 pair(s) of faces CROSS each other');
   check(openTopology.includes('NOT a closed solid:') && !!openCrossing?.includes('within parts: "hood" 14'),
     `inspect crossings: an open mesh is searched (${openCrossing ?? 'missing topology crossing line'})`);
+  const largeGrid = await cook({ grid: { type: 'grid', params: { divisions: [251, 100] } } });
+  const crossingLimit = reportLine(inspect(largeGrid, { detail: 'summary' }), 'crossings:');
+  check(crossingLimit === 'crossings: not searched above 50,000 triangles (inspect topology searches up to 400,000)',
+    `inspect summary: skips crossing search on a 50,200-triangle grid (${crossingLimit ?? 'missing skip line'})`);
 
   const torus = await cook({ torus: { type: 'sdf_shape', params: { shape: 'torus', radius: 0.0315, radius2: 0.008, rotate: [90, 0, 0] } } });
   const sdfSummary = inspect(torus, { detail: 'summary' });

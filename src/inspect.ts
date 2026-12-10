@@ -317,6 +317,7 @@ function surfaceDescription(g: Geometry, p: number): string {
  */
 /** Largest mesh the summary sends through the UV overlap scan. Dense layouts can hit the work budget sooner. */
 export const SUMMARY_UV_TRIANGLES = 200_000;
+const SUMMARY_CROSSING_TRIANGLES = 50_000;
 const SUMMARY_UV_PAIR_TESTS = 500_000;
 const SUMMARY_UV_GRID_PAIRS = 8_000_000;
 const SUMMARY_UV_RASTER_SIZE = 256;
@@ -440,7 +441,7 @@ export function summaryLines(g: Geometry): string[] {
     const sr = solidReport(mesh, { flips: false });
     const byPart = partsOf(mesh, sr.openEdgePrims, 10);
     out.push(`topology: ${sr.closedAfterWeld ? (sr.closed ? 'closed solid' : 'closed solid after welding seam splits') : 'NOT a closed solid'}; ${openEdgesText(sr)}${sr.openEdges ? `, first ${sr.firstOpen}` : ''}${sr.nonManifoldEdges ? `; ${n(sr.nonManifoldEdges)} non-manifold edges` : ''}; ${n(sr.pieces)} piece(s)${byPart ? `; by part ${byPart}` : ''}`);
-    if (polyTris > SUMMARY_UV_TRIANGLES) out.push(`crossings: not searched above ${n(SUMMARY_UV_TRIANGLES)} triangles (inspect topology searches up to ${n(CROSSING_CHECK_MAX)})`);
+    if (polyTris > SUMMARY_CROSSING_TRIANGLES) out.push(`crossings: not searched above ${n(SUMMARY_CROSSING_TRIANGLES)} triangles (inspect topology searches up to ${n(CROSSING_CHECK_MAX)})`);
     else if (polyTris) {
       const x = crossingText(mesh, sr, true);
       if (x) out.push(x);
