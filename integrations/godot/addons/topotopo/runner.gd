@@ -342,12 +342,27 @@ func poll_setup() -> Dictionary:
 	return {}
 
 
+## Whether a finished setup changed export_presets.cfg (it prints "added addons/topotopo/* to the exclude_filter of every
+## export preset"). Godot's editor reads that file only when it starts and rewrites it from memory when a preset is
+## edited, so the open editor does not see the change until the project is reloaded.
+static func setup_changed_presets(out: String) -> bool:
+	return out.contains("to the exclude_filter of every export preset")
+
+
+## Whether the engine was found as part of the TopoTopo Windows app (its registry key or default folder); cli_from says so.
+static func from_app(cli_from_text: String) -> bool:
+	return cli_from_text.begins_with("the TopoTopo app")
+
+
 ## Why a setup that ended with a failure failed, for the panel: {text (one line), detail (for Output, "" when the text says it all)}.
-## A TopoTopo engine from before the button (0.6.4 and older) does not know --no-addon: it prints "unknown option --no-addon"
-## and its usage, and does nothing. That is said in plain words, without the usage.
-static func setup_failure(code: int, out: String, err: String) -> Dictionary:
+## An engine from before the button (0.6.4 and older) does not know --no-addon: it prints "unknown option --no-addon"
+## and its usage, and does nothing. That is said in plain words, without the usage, and says how to update the engine
+## it came from (`engine_from` is cli_from).
+static func setup_failure(code: int, out: String, err: String, engine_from := "") -> Dictionary:
 	if (err + "\n" + out).contains("unknown option --no-addon"):
-		return {"text": "The TopoTopo app is too old for Set up project: update it (it updates itself when you restart it, or download the new version from topotopo.dev), then press the button again.", "detail": ""}
+		if from_app(engine_from):
+			return {"text": "The TopoTopo app is too old for Set up project: update the TopoTopo app (download the new version from topotopo.dev, or let it update itself: it downloads updates in the background and installs them when you close it), then press the button again.", "detail": ""}
+		return {"text": "The TopoTopo this project uses is too old for Set up project: update the TopoTopo package (npm install -g topotopo, or the project's pin), or point Editor Settings > FileSystem > Import > TopoTopo at a newer one, then press the button again.", "detail": ""}
 	var why := err.strip_edges()
 	return {"text": "Set up project failed (exit code %d)%s" % [code, (": " + why.get_slice("\n", 0)) if why != "" else ""], "detail": why if why.contains("\n") else ""}
 

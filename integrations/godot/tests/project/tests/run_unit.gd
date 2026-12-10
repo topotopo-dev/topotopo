@@ -142,9 +142,20 @@ func _setup(unit: Dictionary) -> void:
 	check(Runner.setup_view(true, {"state": "ok", "text": "done"}, false).color == "ok" and Runner.setup_view(true, {"state": "failed", "text": "no"}, false).color == "error", "the result is green or red")
 	var lost := Runner.setup_view(false, {"state": "", "text": ""}, true)
 	check(lost.disabled and lost.text.contains("TopoTopo app"), "without TopoTopo the button is disabled and the panel says to install the app")
-	# an engine from before the flag (the TopoTopo app 0.6.4) prints this and copies nothing: plain words, no usage dump
-	var old := Runner.setup_failure(2, "", "unknown option --no-addon\nusage: topotopo godot setup <godot project folder> [--no-enable]\nusage: topotopo godot status <godot project folder> [--strict] [--json]\n")
-	check(old.text.contains("too old") and old.text.contains("update") and not old.text.contains("usage") and old.detail == "", "an engine that rejects --no-addon: the app is too old, update it, no usage dump: %s" % old.text)
+	# an engine from before the flag (the TopoTopo app 0.6.4) prints this and copies nothing: plain words, no usage dump,
+	# and how to update the engine it came from
+	var rejected := "unknown option --no-addon\nusage: topotopo godot setup <godot project folder> [--no-enable]\nusage: topotopo godot status <godot project folder> [--strict] [--json]\n"
+	for from in ["the TopoTopo app (registry)", "the TopoTopo app (default folder)"]:
+		var app := Runner.setup_failure(2, "", rejected, from)
+		check(Runner.from_app(from) and app.text.contains("update the TopoTopo app") and app.text.contains("topotopo.dev") and app.text.contains("installs them when you close it") and not app.text.contains("usage") and app.detail == "", "the app's engine rejects --no-addon (%s): update the app, no usage dump" % from)
+	for from in ["node_modules", "PATH", "TOPOTOPO_CLI", "Editor Settings", "the install record in x"]:
+		var pkg := Runner.setup_failure(2, "", rejected, from)
+		check(not Runner.from_app(from) and pkg.text.contains("npm install -g topotopo") and pkg.text.contains("Editor Settings > FileSystem > Import > TopoTopo") and not pkg.text.contains("usage") and pkg.detail == "", "an engine from %s rejects --no-addon: update the package or point the setting at a newer one" % from)
+	# the presets: the setup says when it changed export_presets.cfg (the open editor must reload to see it)
+	var changed := "copied nothing" + "\n" + "added addons/topotopo/* to the exclude_filter of every export preset (export_presets.cfg): Godot would ship the addon's scripts otherwise" + "\n"
+	check(Runner.setup_changed_presets(changed), "setup changed the export presets: detected")
+	for same in ["every export preset excludes addons/topotopo/* already", "no export_presets.cfg yet: when you add an export preset, run setup again (it adds addons/topotopo/* to its exclude_filter)", ""]:
+		check(not Runner.setup_changed_presets(same), "setup left the export presets: %s" % (same if same != "" else "(no output)"))
 	var other := Runner.setup_failure(2, "", "godot setup needs the Godot project folder\nusage: x")
 	check(other.text == "Set up project failed (exit code 2): godot setup needs the Godot project folder" and other.detail.contains("usage: x"), "another failure keeps its first line, the rest goes to Output: %s" % other.text)
 	check(Runner.setup_failure(1, "", "").text == "Set up project failed (exit code 1)", "a failure that printed nothing still has its exit code")

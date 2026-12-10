@@ -38,6 +38,8 @@ var packages := {}
 var first_scan_done := false
 ## The Set up project button: {state: "" (not pressed), "running", "ok" or "failed", text: what the dock shows}.
 var setup := {"state": "", "text": ""}
+## A setup changed export_presets.cfg while this editor was open: the editor does not know until the project is reloaded.
+var presets_stale := false
 
 var _importer: Importer
 var _instancing: Instancing
@@ -827,10 +829,17 @@ func poll_setup() -> void:
 	for l in String(r.out).split("\n", false):
 		print("TopoTopo setup: " + l.strip_edges())
 	if r.code == 0:
-		setup = {"state": "ok", "text": "Project set up (details in Output)."}
-		toast("TopoTopo: the project is set up", EditorToaster.SEVERITY_INFO)
+		if Runner.setup_changed_presets(String(r.out)):
+			presets_stale = true
+		if presets_stale:
+			# the editor read export_presets.cfg at startup and would write its own copy back: reload before exporting
+			setup = {"state": "ok", "reload": true, "text": "Project set up (details in Output). The export presets changed: reload the project before you export (Reload Project)."}
+			toast("TopoTopo: the project is set up. The export presets changed: reload the project before you export.", EditorToaster.SEVERITY_WARNING)
+		else:
+			setup = {"state": "ok", "text": "Project set up (details in Output)."}
+			toast("TopoTopo: the project is set up", EditorToaster.SEVERITY_INFO)
 	else:
-		var f := Runner.setup_failure(int(r.code), String(r.out), String(r.err))
+		var f := Runner.setup_failure(int(r.code), String(r.out), String(r.err), runner.cli_from)
 		setup = {"state": "failed", "text": f.text}
 		_error("TopoTopo: " + setup.text + ("\n" + f.detail if f.detail != "" else ""))
 		toast("TopoTopo: " + setup.text, EditorToaster.SEVERITY_ERROR)
@@ -838,6 +847,11 @@ func poll_setup() -> void:
 	EditorInterface.get_resource_filesystem().scan()
 	check_all()
 	packages_changed.emit()
+
+
+## Reload the project (saving it first): the editor reads export_presets.cfg again. Only the panel's confirmed button calls it.
+func reload_project() -> void:
+	EditorInterface.restart_editor(true)
 
 
 func show_panel() -> void:

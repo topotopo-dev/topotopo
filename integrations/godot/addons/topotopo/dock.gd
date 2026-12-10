@@ -14,6 +14,8 @@ var host: Object
 @onready var _locate: Button = $Box/Top/Locate
 @onready var _setup: Button = $Box/Top/SetupProject
 @onready var _setup_result: Label = $Box/SetupResult
+@onready var _reload: Button = $Box/Top/ReloadProject
+var _reload_dialog: ConfirmationDialog
 @onready var _unfocused: CheckButton = $Box/Top/Unfocused
 @onready var _tree: Tree = $Box/Tree
 @onready var _open: Button = $Box/Actions/Open
@@ -39,6 +41,13 @@ func _ready() -> void:
 			dock_icon = ImageTexture.create_from_image(img)
 	_locate.pressed.connect(_on_locate)
 	_setup.pressed.connect(func(): if host: host.setup_project())
+	_reload_dialog = ConfirmationDialog.new()
+	_reload_dialog.title = "Reload project"
+	_reload_dialog.dialog_text = "Setup changed export_presets.cfg, which Godot reads only when the project opens.\nSave and reload the project now, so an export keeps the add-on out of the build?"
+	_reload_dialog.ok_button_text = "Save and reload"
+	_reload_dialog.confirmed.connect(func(): if host: host.reload_project())
+	add_child(_reload_dialog)
+	_reload.pressed.connect(func(): _reload_dialog.popup_centered())
 	_unfocused.toggled.connect(func(on: bool): if host: host.set_import_when_unfocused(on))
 	$Box/Top/CookStale.pressed.connect(_on_cook_stale)
 	_tree.set_column_title(0, "Package / output")
@@ -113,6 +122,7 @@ func _update_setup() -> void:
 	var v := Runner.setup_view(host.runner.found(), host.setup, exposed)
 	_setup.disabled = v.disabled
 	_setup.text = v.label
+	_reload.visible = host.presets_stale
 	_setup_result.visible = v.text != ""
 	_setup_result.text = v.text
 	_setup_result.tooltip_text = v.text
