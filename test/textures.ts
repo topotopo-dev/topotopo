@@ -223,7 +223,7 @@ section('generators: deterministic, seeded, tileable');
   const o = async (params: Record<string, unknown>) => (await cookOn(engine, { t: { type: 'text', params: { text: 'O', depth: 0.1, ...params } } })).geo;
   const [o0, o2, o6] = [await o({}), await o({ curve_segments: 2 }), await o({ curve_segments: 6 })];
   check(JSON.stringify(fingerprint(o0)) === JSON.stringify(fingerprint(o2)) && o6.numPrims > o2.numPrims * 1.5, `text curve_segments is 2 by default (O: ${o2.numPrims} triangles; ${o6.numPrims} at 6)`);
-  const found = ['sign', 'lettering', 'label', 'font', 'engrave'].filter((w) => / {2}text\b/.test(catalogText(allNodeDefs(), { search: w })));
+  const found = ['sign', 'lettering', 'label', 'font', 'engrave'].filter((w) => /\] text\b/.test(catalogText(allNodeDefs(), { search: w })));
   check(found.length === 5, `the catalog finds text by sign, lettering, label, font and engrave (${found.join(', ')})`);
   const cover = async (weight: number) => {
     const r = await cookOn(engine, { n: { type: 'tex_text', params: { resolution: [64, 64], text: 'I', font: vf, weight, text_height: 0.8 } } });
