@@ -88,9 +88,13 @@ export interface SolidReport {
   boundaryEdges: number;
   /** boundary edges that pair with exactly one coincident boundary edge: vertex splits of uv / normal seams */
   seamEdges: number;
-  /** boundary edges left after welding seam splits: real holes */
+  /** boundary edges left after welding seam splits */
   openEdges: number;
   firstOpen: string | null;
+  /** the owning prim of each open edge, with repeats for prims with more than one open edge */
+  openEdgePrims: Int32Array;
+  /** loops of open edges on welded points, with Newell area and perimeter */
+  openLoops: { area: number; length: number }[];
   /** edges shared by 3 or more polygons (after welding seam splits) */
   nonManifoldEdges: number;
   firstNonManifold: string | null;
@@ -169,6 +173,45 @@ export function solidReport(g: Geometry, o: SolidReportOptions = {}): SolidRepor
     else if (gCount[k] === 1) { open++; if (firstOpen < 0 || gFirst[k] < firstOpen) firstOpen = gFirst[k]; }
     else { nonManifold += 1; if (firstNM < 0) firstNM = gFirst[k]; }
   }
+  const openEdgePrims = new Int32Array(open), openLoops: SolidReport['openLoops'] = [];
+  if (open) {
+    // Undirected adjacency on welded points: loops still exist if their faces have inconsistent winding.
+    const head = new Int32Array(np).fill(-1), next = new Int32Array(open * 2), to = new Int32Array(open * 2);
+    let i = 0;
+    for (let k = 0; k < groups.size; k++) {
+      if (gCount[k] !== 1) continue;
+      const e = gFirst[k], a = canon[E.a[e]], b = canon[E.b[e]];
+      openEdgePrims[i / 2] = E.firstPrim[e];
+      to[i] = b; next[i] = head[a]; head[a] = i++;
+      to[i] = a; next[i] = head[b]; head[b] = i++;
+    }
+    // Each edge back to an ancestor other than the parent closes a loop. Open chains alone close none.
+    const at = new Int32Array(np).fill(-1), path: number[] = [];
+    for (let start = 0; start < np; start++) {
+      if (head[start] < 0 || at[start] !== -1) continue;
+      at[start] = 0;
+      path.push(start);
+      while (path.length) {
+        const a = path[path.length - 1], e = head[a];
+        if (e < 0) { at[a] = -2; path.pop(); continue; }
+        head[a] = next[e];
+        const b = to[e], begin = at[b];
+        if (begin === -1) { at[b] = path.length; path.push(b); continue; }
+        if (begin < 0 || begin >= path.length - 2) continue;
+        const origin = b * 3;
+        let nx = 0, ny = 0, nz = 0, length = 0;
+        for (let j = begin; j < path.length; j++) {
+          const u = path[j] * 3, v = (path[j + 1] ?? b) * 3;
+          const dx = P[u] - P[v], dy = P[u + 1] - P[v + 1], dz = P[u + 2] - P[v + 2];
+          nx += dy * (P[u + 2] - P[origin + 2] + (P[v + 2] - P[origin + 2]));
+          ny += dz * (P[u] - P[origin] + (P[v] - P[origin]));
+          nz += dx * (P[u + 1] - P[origin + 1] + (P[v + 1] - P[origin + 1]));
+          length += Math.hypot(dx, dy, dz);
+        }
+        openLoops.push({ area: Math.hypot(nx, ny, nz) / 2, length });
+      }
+    }
+  }
   // winding flips (as the points are: a seam split separates the two sides anyway)
   const he = o.flips === false ? null : halfEdges(g);
   let firstFlip = -1;
@@ -227,7 +270,7 @@ export function solidReport(g: Geometry, o: SolidReportOptions = {}): SolidRepor
   for (let k = 0; k < n; k++) pieceClosed[k] = openPiece[k] ? 0 : 1;
   return {
     polys, closed: polys > 0 && boundary === 0 && rawNonManifold === 0,
-    boundaryEdges: boundary, seamEdges: seam, openEdges: open, firstOpen: fe(firstOpen),
+    boundaryEdges: boundary, seamEdges: seam, openEdges: open, firstOpen: fe(firstOpen), openEdgePrims, openLoops,
     nonManifoldEdges: nonManifold, firstNonManifold: fe(firstNM),
     flippedEdges: he ? he.flippedEdges.size : 0, firstFlipped: fl(firstFlip),
     inwardPieces: inward, firstInward: firstInwardPrim >= 0 ? primWhere(g, firstInwardPrim) : null,

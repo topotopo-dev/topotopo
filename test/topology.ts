@@ -28,6 +28,7 @@ const check = (ok: any, msg: string) => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${msg}`);
 };
 const throws = (f: () => any) => { try { f(); return false; } catch { return true; } };
+const reportLine = (text: string, prefix: string) => text.split('\n').map((line) => line.trim()).find((line) => line.startsWith(prefix));
 
 async function cook(nodes: Record<string, NodeSpec>, output?: string): Promise<Geometry> {
   const r = await engine.cook({ nodes, output });
@@ -565,6 +566,30 @@ const torus = await cook({ t: { type: 'torus', params: { rows: 16, cols: 48 } } 
   check(!s.closed && s.openEdges === 4 && s.seamEdges === 0 && /^edge \d+–\d+ of "crate" \(prim \d+\) at \(-?\d+\.\d{3}, -?\d+\.\d{3}, -?\d+\.\d{3}\)$/.test(s.firstOpen ?? ''), `solidReport: 4 open edges, the first named with its part and position (${s.firstOpen})`);
   const t = inspect(holed, { detail: 'topology' });
   check(/NOT a closed solid:\n {4}4 open edges \(after welding seam splits\), first edge .* of "crate" .* at \(.*\): fill_holes/.test(t), 'inspect topology: why it is not closed, where and the fix');
+  const boxes = await cook({
+    lid_src: { type: 'box' }, lid_name: { type: 'attrib_create', in: ['lid_src'], params: { name: 'name', class: 'prim', value: 'lid' } },
+    lid: { type: 'delete', in: ['lid_name'], params: { group: '0' } },
+    body_src: { type: 'box', params: { center: [2, 0, 0] } },
+    body: { type: 'attrib_create', in: ['body_src'], params: { name: 'name', class: 'prim', value: 'body' } },
+    out: { type: 'merge', in: ['lid', 'body'] },
+  }, 'out');
+  const boxTopology = inspect(boxes, { detail: 'topology' });
+  const byPart = reportLine(boxTopology, 'open edges by part:');
+  const hole = reportLine(boxTopology, 'in 1 loop(s):');
+  check(byPart === 'open edges by part: "lid" 4' && !!hole?.includes('1 with area (holes: fill_holes or cap), 0 without area'),
+    `inspect topology: open edges and a hole on the lid (${byPart ?? 'missing part counts'} | ${hole ?? 'missing loop counts'})`);
+  const boxSummary = reportLine(inspect(boxes, { detail: 'summary' }), 'topology:');
+  check(boxSummary?.endsWith('; by part "lid" 4'), `inspect summary: open edges by part (${boxSummary})`);
+
+  const split = new GeoBuilder();
+  for (const [x, y, z] of [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1], [0.5, 1, 0], [0.5, 1, 1]]) {
+    split.addPoint(x, y, z);
+  }
+  for (const face of [[0, 1, 2, 3], [0, 4, 5, 1], [3, 2, 6, 7], [0, 3, 7, 4], [1, 5, 6, 2], [4, 7, 9, 8], [8, 9, 6, 5]]) split.addPrim(face);
+  const splitTopology = inspect(split.build(), { detail: 'topology' });
+  const slits = reportLine(splitTopology, 'in 2 loop(s):');
+  check(!!slits?.includes('0 with area (holes: fill_holes or cap), 2 without area (T-junctions or slits:'),
+    `inspect topology: two T-junction loops without a hole (${slits ?? 'missing loop counts'})`);
   // a box split at every uv seam (as a re-imported GLB is): its open edges are seam splits, not holes
   const box = await cook({ ...named, out: { type: 'uv_project', in: ['n'], params: { method: 'box' } } }, 'out');
   const back = await importGeometryAsync(await exportGeometryAsync(box, 'glb', {}) as Uint8Array, 'glb', {});
@@ -639,6 +664,44 @@ const torus = await cook({ t: { type: 'torus', params: { rows: 16, cols: 48 } } 
   check(/; 452 triangles/.test(sm) && /bbox: min \(-0\.525, -0\.450, -0\.030\) max/.test(sm) && /parts \(prim "name", 4\)/.test(sm) && /^uv: \d+ charts/m.test(sm) && /^topology: closed solid/m.test(sm),
     `inspect summary: one screen with triangles, bbox to the mm, parts, uv and topology (${sm.split('\n').find((x) => x.startsWith('bbox'))})`);
   check(!/^image "/m.test(summarize(g)) && /bbox: .* m, center/.test(summarize(g)), 'the short summary: bbox in metres to the mm');
+
+  const overlap = {
+    ...named({ type: 'box', params: { size: [0.4, 2, 0.4], center: [0.13, 0.05, 0.12] } }, 'bolt'),
+    ...named({ type: 'box', params: { size: [1, 0.3, 1] } }, 'plate'),
+    out: { type: 'merge', in: ['bolt', 'plate'] },
+  } satisfies Record<string, NodeSpec>;
+  const boltAndPlate = await cook(overlap, 'out');
+  const between = reportLine(inspect(boltAndPlate, { detail: 'topology' }), '20 pair(s) of faces of different parts cross:');
+  const betweenSummary = reportLine(inspect(boltAndPlate, { detail: 'summary' }), 'crossings:');
+  check(!!between?.includes('"bolt" × "plate" 20') && betweenSummary === 'crossings: 0 within parts, 20 between parts',
+    `inspect crossings: bolt and plate overlap between parts (${between ?? 'missing topology crossing line'} | ${betweenSummary ?? 'missing summary crossing line'})`);
+  const hood = await cook({ ...overlap, hood: { type: 'attrib_create', in: ['out'], params: { name: 'name', class: 'prim', value: 'hood' } } }, 'hood');
+  const within = reportLine(inspect(hood, { detail: 'topology' }), '20 pair(s) of faces CROSS each other');
+  const withinSummary = reportLine(inspect(hood, { detail: 'summary' }), 'crossings:');
+  check(!!within?.includes('within parts: "hood" 20') && /^crossings: 20 within parts \(first prim \d+ of "hood".*\), 0 between parts$/.test(withinSummary ?? ''),
+    `inspect crossings: self-crossing hood counted within its part (${within ?? 'missing topology crossing line'} | ${withinSummary ?? 'missing summary crossing line'})`);
+  const opened = await cook({ ...overlap, hood: { type: 'attrib_create', in: ['out'], params: { name: 'name', class: 'prim', value: 'hood' } },
+    open: { type: 'delete', in: ['hood'], params: { group: '0' } } }, 'open');
+  const openTopology = inspect(opened, { detail: 'topology' });
+  const openCrossing = reportLine(openTopology, '14 pair(s) of faces CROSS each other');
+  check(openTopology.includes('NOT a closed solid:') && !!openCrossing?.includes('within parts: "hood" 14'),
+    `inspect crossings: an open mesh is searched (${openCrossing ?? 'missing topology crossing line'})`);
+
+  const torus = await cook({ torus: { type: 'sdf_shape', params: { shape: 'torus', radius: 0.0315, radius2: 0.008, rotate: [90, 0, 0] } } });
+  const sdfSummary = inspect(torus, { detail: 'summary' });
+  const bounds = reportLine(sdfSummary, 'bbox');
+  const surface = reportLine(sdfSummary, 'sdf surface (sampled 64 per side, ± one cell):');
+  const size = surface?.match(/size (\S+) × (\S+) × (\S+) m$/)?.slice(1).map(Number);
+  const sdfBounds = torus.volumes[0].bounds;
+  check(!!bounds?.startsWith('bbox (SDF bounds: the region sdf_to_mesh samples, larger than the surface):') &&
+    !!size?.every((side, i) => Math.abs(side - [0.079, 0.079, 0.016][i]) <= (sdfBounds.max[i] - sdfBounds.min[i]) / 64),
+    `inspect summary: the rotated torus surface is within a cell of 79 × 79 × 16 mm (${bounds} | ${surface ?? 'missing sampled surface line'})`);
+  const scripted = new Geometry();
+  let samples = 0;
+  scripted.volumes = [{ kind: 'sdf', name: 'scripted', bounds: sdfBounds, scripted: true, sample: () => { samples++; return -1; } }];
+  const skipped = reportLine(inspect(scripted, { detail: 'summary' }), 'sdf surface:');
+  check(samples === 0 && skipped === 'sdf surface: not sampled (made by code): mesh it with sdf_to_mesh and inspect the mesh',
+    `inspect summary: code-made SDFs are not sampled (${skipped ?? 'missing skip line'}; ${samples} samples)`);
 }
 
 // Grid subdivisions propagate across quads and insert their edge points on neighbouring faces.

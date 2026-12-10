@@ -27,6 +27,7 @@ import { sdfGridSummary } from './core/sdfgrid.ts';
 import { surfaceLayout, surfaceTrims } from './core/nurbssurface.ts';
 import { evaluateSplines, splinesToPolylinesDeep } from './core/splines.ts';
 import { openEdgesText, partsOf, primWhere, solidCauses, solidReport } from './core/report.ts';
+import type { SolidReport } from './core/report.ts';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const v3 = (a: number[]) => `(${a.map(fmtNum).join(', ')})`;
@@ -116,6 +117,7 @@ export function summarize(g: Geometry): string {
   if (im) lines.push(im);
   const bb = bboxLine(g);
   if (bb) lines.push(bb);
+  lines.push(...sdfSurfaceLines(g));
   const attrLines: string[] = [];
   for (const cls of ['point', 'vertex', 'prim', 'detail'] as AttribClass[]) {
     const t = g.table(cls);
@@ -157,7 +159,38 @@ export function bboxLine(g: Geometry): string | null {
   if (!(g.numPoints || g.volumes.some((v) => v.kind !== 'image'))) return null;
   const b = g.bbox(true);
   const size = [0, 1, 2].map((a) => b.max[a] - b.min[a]);
-  return `bbox: min ${v3mm(b.min)} max ${v3mm(b.max)} size ${size.map(mm).join(' × ')} m, center ${v3mm([0, 1, 2].map((a) => (b.min[a] + b.max[a]) / 2))}`;
+  const sdf = g.volumes.some((v) => v.kind === 'sdf') ? ' (SDF bounds: the region sdf_to_mesh samples, larger than the surface)' : '';
+  return `bbox${sdf}: min ${v3mm(b.min)} max ${v3mm(b.max)} size ${size.map(mm).join(' × ')} m, center ${v3mm([0, 1, 2].map((a) => (b.min[a] + b.max[a]) / 2))}`;
+}
+
+function sdfSurfaceLines(g: Geometry): string[] {
+  const side = 64, min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  let scripted = false, sampled = false;
+  for (const v of g.volumes) {
+    if (v.kind !== 'sdf') continue;
+    if (v.scripted) { scripted = true; continue; }
+    sampled = true;
+    const b = v.bounds, [x, y, z] = b.min;
+    const cell = b.min.map((lo, d) => (b.max[d] - lo) / side);
+    const [dx, dy, dz] = cell;
+    const lo = [side, side, side], hi = [-1, -1, -1];
+    for (let k = 0; k < side; k++) for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+      if (v.sample(x + (i + 0.5) * dx, y + (j + 0.5) * dy, z + (k + 0.5) * dz) <= 0) {
+        lo[0] = Math.min(lo[0], i); lo[1] = Math.min(lo[1], j); lo[2] = Math.min(lo[2], k);
+        hi[0] = Math.max(hi[0], i); hi[1] = Math.max(hi[1], j); hi[2] = Math.max(hi[2], k);
+      }
+    }
+    // Samples are at cell centres. The occupied cells pad their box by half a cell at each end.
+    if (hi[0] >= 0) for (let d = 0; d < 3; d++) {
+      min[d] = Math.min(min[d], b.min[d] + lo[d] * cell[d]);
+      max[d] = Math.max(max[d], b.min[d] + (hi[d] + 1) * cell[d]);
+    }
+  }
+  const out: string[] = [];
+  if (min[0] !== Infinity) out.push(`sdf surface (sampled ${side} per side, ± one cell): min ${v3mm(min)} max ${v3mm(max)} size ${max.map((hi, i) => mm(hi - min[i])).join(' × ')} m`);
+  else if (sampled) out.push(`sdf surface: no samples at or below 0 (sampled ${side} per side)`);
+  if (scripted) out.push('sdf surface: not sampled (made by code): mesh it with sdf_to_mesh and inspect the mesh');
+  return out;
 }
 
 function attribStats(a: Attribute, count: number, sel?: Uint8Array | null): string {
@@ -384,9 +417,9 @@ export function summaryLines(g: Geometry): string[] {
   // uv state, bounded so a summary stays quick: the overlap test (and the utilization that needs it) only up to
   // SUMMARY_UV_TRIANGLES polygon triangles, on a coarse utilization raster
   const uvA = mesh.findAttrib('uv', ['vertex', 'point']);
+  let polyTris = 0;
+  for (let p = 0; p < mesh.numPrims; p++) if (!mesh.primKind?.[p] && mesh.primClosed[p]) polyTris += Math.max(0, mesh.primSize(p) - 2);
   if (uvA && mesh.numPrims) {
-    let polyTris = 0;
-    for (let p = 0; p < mesh.numPrims; p++) if (!mesh.primKind?.[p] && mesh.primClosed[p]) polyTris += Math.max(0, mesh.primSize(p) - 2);
     const tri = polyTris <= SUMMARY_UV_TRIANGLES ? triangulate(mesh) : undefined;
     const uv = tri && vertexUV(mesh);
     const tested = !!(tri && uv && summaryUVWork(mesh, tri.tris, uv));
@@ -405,7 +438,13 @@ export function summaryLines(g: Geometry): string[] {
   } else if (g.numPrims) out.push('uv: none');
   if (mesh.numPrims && mesh.primClosed.some((c) => c === 1)) {
     const sr = solidReport(mesh, { flips: false });
-    out.push(`topology: ${sr.closedAfterWeld ? (sr.closed ? 'closed solid' : 'closed solid after welding seam splits') : 'NOT a closed solid'}; ${openEdgesText(sr)}${sr.openEdges ? `, first ${sr.firstOpen}` : ''}${sr.nonManifoldEdges ? `; ${n(sr.nonManifoldEdges)} non-manifold edges` : ''}; ${n(sr.pieces)} piece(s)`);
+    const byPart = partsOf(mesh, sr.openEdgePrims, 10);
+    out.push(`topology: ${sr.closedAfterWeld ? (sr.closed ? 'closed solid' : 'closed solid after welding seam splits') : 'NOT a closed solid'}; ${openEdgesText(sr)}${sr.openEdges ? `, first ${sr.firstOpen}` : ''}${sr.nonManifoldEdges ? `; ${n(sr.nonManifoldEdges)} non-manifold edges` : ''}; ${n(sr.pieces)} piece(s)${byPart ? `; by part ${byPart}` : ''}`);
+    if (polyTris > SUMMARY_UV_TRIANGLES) out.push(`crossings: not searched above ${n(SUMMARY_UV_TRIANGLES)} triangles (inspect topology searches up to ${n(CROSSING_CHECK_MAX)})`);
+    else if (polyTris) {
+      const x = crossingText(mesh, sr, true);
+      if (x) out.push(x);
+    }
   }
   for (const note of new Set(converted.notes)) out.push(note);
   out.push(...short.filter((l) => l.startsWith('attributes:') || l.startsWith('  ') || l.startsWith('groups:')));
@@ -530,15 +569,23 @@ export function topologyLines(g: Geometry): string[] {
   }
   const r = topologyReport(g), s = solidReport(g);
   const causes = solidCauses(s);
+  if (s.openEdges) {
+    const byPart = partsOf(g, s.openEdgePrims, 10);
+    const slits = s.openLoops.filter(({ area, length }) => area < 1e-6 * length * length).length;
+    const loops = `in ${s.openLoops.length} loop(s): ${s.openLoops.length - slits} with area (holes: fill_holes or cap), ${slits} without area (T-junctions or slits: a point lies on another face's edge; fill_holes does not close them)`;
+    causes.splice(1, 0, ...(byPart ? [`open edges by part: ${byPart}`, loops] : [loops]));
+  }
   if (!s.polys) out.push(`  no polygons (${r.lines} polylines, ${g.numPoints} points): not a surface`);
   else if (s.closedAfterWeld) {
     out.push(s.closed ? '  CLOSED solid (watertight: every polygon edge shared by exactly two polygons)'
       : `  CLOSED solid after welding seam splits: ${openEdgesText(s)}; fuse the points to make it closed as it is`);
     // a closed mesh can still have flipped faces, face inward, hold degenerate faces or cross itself
     out.push(...causes.map((c) => `    ${c}`));
-    const x = crossingText(g);
-    if (x) out.push(`    ${x}`);
   } else out.push('  NOT a closed solid:', ...causes.map((c) => `    ${c}`));
+  if (s.polys) {
+    const x = crossingText(g, s);
+    if (x) out.push(...x.split('\n').map((line) => `    ${line}`));
+  }
   out.push(`  ${s.pieces} connected piece(s) after welding seam splits${r.pieces !== s.pieces ? ` (${r.pieces} as the points are)` : ''}; ${r.edges} edges; ${r.degenerate} degenerate prims; ${r.unusedPoints} unused points`);
   const t = triangleReport(g);
   if (t.triangles) {
@@ -554,16 +601,39 @@ export function topologyLines(g: Geometry): string[] {
 }
 
 /**
- * Faces of a closed mesh that cross each other ("" when none): booleans reject such a mesh even though every edge is
- * shared by two faces. Meshes above CROSSING_CHECK_MAX triangles are not searched.
+ * Faces that cross each other ("" when none), grouped by name or by welded piece.
+ * Topology searches up to CROSSING_CHECK_MAX triangles. The summary checks its own lower cap first.
  */
-export function crossingText(g: Geometry): string {
-  const nt = triangulate(g).tris.length / 3;
-  if (nt > CROSSING_CHECK_MAX) return `(faces crossing each other not searched above ${CROSSING_CHECK_MAX.toLocaleString('en-US')} triangles)`;
-  const x = selfIntersections(g);
+export function crossingText(g: Geometry, solid?: SolidReport, summary = false): string {
+  if (!summary && triangulate(g).tris.length / 3 > CROSSING_CHECK_MAX) return `(faces crossing each other not searched above ${n(CROSSING_CHECK_MAX)} triangles)`;
+  const name = g.prims.get('name');
+  const named = name?.type === 'string';
+  const part = (prim: number) => named ? JSON.stringify(String(name.get(prim) ?? ''))
+    : `piece ${(solid ??= solidReport(g, { flips: false, inward: false })).primPiece[prim] + 1}`;
+  const withinParts = new Map<string, number>(), betweenParts = new Map<string, number>();
+  let within = 0, first = Infinity;
+  const x = selfIntersections(g, undefined, { onPair: (a, b) => {
+    const pa = part(a), pb = part(b);
+    if (pa === pb) {
+      within++;
+      first = Math.min(first, a, b);
+      if (named && !summary) withinParts.set(pa, (withinParts.get(pa) ?? 0) + 1);
+    } else if (!summary) {
+      const pair = pa < pb ? `${pa} × ${pb}` : `${pb} × ${pa}`;
+      betweenParts.set(pair, (betweenParts.get(pair) ?? 0) + 1);
+    }
+  } });
   if (!x.pairs) return '';
-  const first = x.prims.indexOf(1);
-  return `${x.pairs}${x.capped ? '+' : ''} pair(s) of faces CROSS each other, first ${primWhere(g, first)}: booleans reject it; a bevel or offset too big for a thin part does this (a smaller offset, or remesh)`;
+  const between = x.pairs - within;
+  const count = (pairs: number) => `${pairs}${x.capped ? '+' : ''}`;
+  const where = within ? primWhere(g, first) : '';
+  if (summary) return `crossings: ${count(within)} within parts${where ? ` (first ${where})` : ''}, ${count(between)} between parts`;
+  const list = (parts: Map<string, number>) => [...parts].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([label, total]) => `${label} ${total}`).join(', ') +
+    (parts.size > 10 ? `, … ${parts.size - 10} more` : '');
+  const out: string[] = [];
+  if (within) out.push(`${count(within)} pair(s) of faces CROSS each other, first ${where}${named ? `, within parts: ${list(withinParts)}` : ''}: booleans reject it; a bevel or offset too big for a thin part does this (a smaller offset, or remesh)`);
+  if (between) out.push(`${count(between)} pair(s) of faces of different parts cross: ${list(betweenParts)}: expected where parts are meant to overlap (a bolt through a plate); a boolean union joins them`);
+  return out.join('\n');
 }
 const CROSSING_CHECK_MAX = 400_000;
 
