@@ -11,3 +11,4 @@ outputs/
 /*.tscn
 *.topotopo-part
 **/.topotopo/cook.lock
+**/.topotopo/*.engine

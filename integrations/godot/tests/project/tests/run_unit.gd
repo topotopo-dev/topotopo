@@ -142,6 +142,12 @@ func _setup(unit: Dictionary) -> void:
 	check(Runner.setup_view(true, {"state": "ok", "text": "done"}, false).color == "ok" and Runner.setup_view(true, {"state": "failed", "text": "no"}, false).color == "error", "the result is green or red")
 	var lost := Runner.setup_view(false, {"state": "", "text": ""}, true)
 	check(lost.disabled and lost.text.contains("TopoTopo app"), "without TopoTopo the button is disabled and the panel says to install the app")
+	# an engine from before the flag (the TopoTopo app 0.6.4) prints this and copies nothing: plain words, no usage dump
+	var old := Runner.setup_failure(2, "", "unknown option --no-addon\nusage: topotopo godot setup <godot project folder> [--no-enable]\nusage: topotopo godot status <godot project folder> [--strict] [--json]\n")
+	check(old.text.contains("too old") and old.text.contains("update") and not old.text.contains("usage") and old.detail == "", "an engine that rejects --no-addon: the app is too old, update it, no usage dump: %s" % old.text)
+	var other := Runner.setup_failure(2, "", "godot setup needs the Godot project folder\nusage: x")
+	check(other.text == "Set up project failed (exit code 2): godot setup needs the Godot project folder" and other.detail.contains("usage: x"), "another failure keeps its first line, the rest goes to Output: %s" % other.text)
+	check(Runner.setup_failure(1, "", "").text == "Set up project failed (exit code 1)", "a failure that printed nothing still has its exit code")
 	# a real run in the background: a package whose folders Godot would import, and an addon of its own that must stay
 	var proj := String(unit.scratch).path_join("setup-button")
 	DirAccess.make_dir_recursive_absolute(proj.path_join("props/graphs"))

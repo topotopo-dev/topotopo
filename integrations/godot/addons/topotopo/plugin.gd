@@ -830,9 +830,9 @@ func poll_setup() -> void:
 		setup = {"state": "ok", "text": "Project set up (details in Output)."}
 		toast("TopoTopo: the project is set up", EditorToaster.SEVERITY_INFO)
 	else:
-		var why := String(r.err).strip_edges()
-		setup = {"state": "failed", "text": "Set up project failed (exit code %d)%s" % [r.code, (": " + why.get_slice("\n", 0)) if why != "" else ""]}
-		_error("TopoTopo: " + setup.text + ("\n" + why if why.contains("\n") else ""))
+		var f := Runner.setup_failure(int(r.code), String(r.out), String(r.err))
+		setup = {"state": "failed", "text": f.text}
+		_error("TopoTopo: " + setup.text + ("\n" + f.detail if f.detail != "" else ""))
 		toast("TopoTopo: " + setup.text, EditorToaster.SEVERITY_ERROR)
 	# new .gdignore files and ignore lines: the editor reads the folders again, and the panel looks at the packages again
 	EditorInterface.get_resource_filesystem().scan()

@@ -342,6 +342,16 @@ func poll_setup() -> Dictionary:
 	return {}
 
 
+## Why a setup that ended with a failure failed, for the panel: {text (one line), detail (for Output, "" when the text says it all)}.
+## A TopoTopo engine from before the button (0.6.4 and older) does not know --no-addon: it prints "unknown option --no-addon"
+## and its usage, and does nothing. That is said in plain words, without the usage.
+static func setup_failure(code: int, out: String, err: String) -> Dictionary:
+	if (err + "\n" + out).contains("unknown option --no-addon"):
+		return {"text": "The TopoTopo app is too old for Set up project: update it (it updates itself when you restart it, or download the new version from topotopo.dev), then press the button again.", "detail": ""}
+	var why := err.strip_edges()
+	return {"text": "Set up project failed (exit code %d)%s" % [code, (": " + why.get_slice("\n", 0)) if why != "" else ""], "detail": why if why.contains("\n") else ""}
+
+
 ## What the Set up project button and the line under it show: {disabled, label, text, color: "" | "ok" | "error"}.
 ## `found`: TopoTopo was found (it runs the setup); `setup`: plugin.gd's setup state; `exposed`: a package shows Godot folders
 ## it should not import.
