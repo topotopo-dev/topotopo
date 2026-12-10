@@ -248,6 +248,19 @@ for (const [label, src] of [
   check(b.span < 0.5 && b.two > 3 && b.distinct === a.distinct, `decimate: uv seam kept (distinct seam u values before "${a.distinct}", after "${b.distinct}"; ${a.two} → ${b.two} seam points; max u span in a face ${b.span.toFixed(3)})`);
   const err = g.detail.get('error');
   check(err && (err.data as Float64Array)[0] > 0 && g.detail.get('error_abs'), `decimate: detail error = ${err ? (err.data as Float64Array)[0].toExponential(2) : 'missing'}`);
+  const sphere: NodeSpec = { type: 'sphere', params: { type: 'ico', level: 5 } };
+  const target = 4;
+  const reduction: NodeSpec = { type: 'decimate', in: ['s'], params: { target_count: target } };
+  const limited = await cookR({ s: sphere, d: reduction }, 'd');
+  const explicit = await cookR({ s: sphere, d: { ...reduction, params: { target_count: target, max_error: 0.05 } } }, 'd');
+  const reached = triCount(limited.geo!);
+  const error = Number(limited.geo!.detail.get('error')?.get(0));
+  const warning = limited.warnings.find(({ message }) => message.startsWith('decimate: stopped at'))?.message;
+  check(reached > target * 1.1 && error >= 0.05 * 0.999 &&
+    warning === `decimate: stopped at ${reached} triangles, short of the target ${target}: the default error limit max_error 0.05 was reached first; raise max_error (1 reaches any target) or set it to say this limit is wanted`,
+    `decimate: warns when default max_error stops short of the target (${reached} triangles, error ${error.toFixed(5)}; ${warning ?? 'missing warning'})`);
+  check(triCount(explicit.geo!) === reached && !explicit.warnings.some(({ message }) => message.startsWith('decimate: stopped at')),
+    `decimate: explicitly setting max_error 0.05 achieves the same count without a warning (${triCount(explicit.geo!)} triangles)`);
   // lock_border keeps the border points
   const grid: NodeSpec = { type: 'grid', params: { size: [2, 2], divisions: [20, 20] } };
   const gs = await cook({ g: grid, w: { type: 'wrangle', in: ['g'], params: { code: '@P.y = 0.1 * sin(@P.x * 3) * cos(@P.z * 2);' } } }, 'w');

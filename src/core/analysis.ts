@@ -1099,8 +1099,9 @@ export interface SelfIntersectionResult {
  * candidates; the search stops after maxTests candidate pairs.
  * strict: every pair that meets beyond what it shares (core/tritri.ts): crossings, touching contacts, coplanar
  * overlaps, and triangles with a shared corner or edge that fold through or onto each other. Used by solidify.
+ * onPair receives the two source prims for each intersecting triangle pair found.
  */
-export function selfIntersections(g: Geometry, maxTests = 2_000_000, opts: { strict?: boolean } = {}): SelfIntersectionResult {
+export function selfIntersections(g: Geometry, maxTests = 2_000_000, opts: { strict?: boolean; onPair?: (a: number, b: number) => void } = {}): SelfIntersectionResult {
   const strict = !!opts.strict;
   const prims = new Uint8Array(g.numPrims);
   const bvh = new TriBVH(g);
@@ -1137,7 +1138,9 @@ export function selfIntersections(g: Geometry, maxTests = 2_000_000, opts: { str
         tested++;
         if (strict ? trianglesContact(T, o, q, Math.min(shared, 2), pad) || shared === 3 : trianglesCross(T, o, q, eps)) {
           pairs++;
-          prims[bvh.triPrim[i]] = 1; prims[bvh.triPrim[j]] = 1;
+          const a = bvh.triPrim[i], b = bvh.triPrim[j];
+          prims[a] = 1; prims[b] = 1;
+          opts.onPair?.(a, b);
         }
       }
     }

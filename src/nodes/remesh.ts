@@ -114,7 +114,7 @@ defineNode({
   params: {
     ratio: { type: 'float', default: 0.25, min: 0, max: 1, desc: 'target fraction of triangles (or points) to keep', aliases: ['percentage', 'keep'] },
     target_count: { type: 'int', default: 0, min: 0, max: 2147483647, desc: 'target number of triangles (points in points mode); > 0 overrides ratio', aliases: ['count', 'target', 'final_count'] },
-    max_error: { type: 'float', default: 0.05, min: 0, desc: 'stop when the deviation reaches this (relative to the mesh extent, or scene units with error_absolute)', aliases: ['error', 'target_error'] },
+    max_error: { type: 'float', default: 0.05, min: 0, desc: 'stop when the deviation reaches this (relative to the mesh extent, or scene units with error_absolute)', aliases: ['error', 'target_error'], readsGiven: true },
     error_absolute: { type: 'bool', default: false, desc: 'max_error (and detail "error") in scene units instead of relative to the mesh size' },
     lock_border: { type: 'bool', default: true, desc: 'keep open borders fixed (tiles and pieces still stitch)' },
     attributes: { type: 'string', default: 'uv N Cd', desc: 'float point/vertex attributes that steer the reduction, with optional weights: "uv:2 N:0.5 Cd" (weight 1 ≈ a change of 1 costs like moving across the whole mesh); missing ones are skipped', aliases: ['attribs', 'weights'] },
@@ -130,7 +130,7 @@ defineNode({
   },
   outputs: 'triangles; detail float error, error_abs; points mode keeps the chosen points with all attributes',
   example: { type: 'decimate', params: { ratio: 0.2, attributes: 'uv:1 N:0.5' } },
-  cook: ({ input, p, warn, stat }) => {
+  cook: ({ input, p, warn, stat, given }) => {
     const g = input(0);
     let hasPolys = false;
     for (let pr = 0; pr < g.numPrims && !hasPolys; pr++) if (g.primClosed[pr] && g.primSize(pr) >= 3) hasPolys = true;
@@ -149,6 +149,10 @@ defineNode({
     if (r.skipped.length) warn(`decimate: attributes ${r.skipped.join(', ')} cannot steer (only float point/vertex attributes, 32 floats in total)`);
     const held = uvKeptText(r);
     if (held) warn(`decimate: ${held}. Reduce before uv_unwrap for the full reduction, or set keep_uv off to allow the folds`);
+    const target = p.target_count || p.ratio * r.trisIn;
+    if (!given('max_error') && r.trisOut > target * 1.1 && r.error >= p.max_error * 0.999) {
+      warn(`decimate: stopped at ${r.trisOut.toLocaleString('en-US')} triangles, short of the target ${Math.floor(target).toLocaleString('en-US')}: the default error limit max_error 0.05 was reached first; raise max_error (1 reaches any target) or set it to say this limit is wanted`);
+    }
     const out = r.geo;
     (out.detail.add('error', 'float', 1).data as Float64Array)[0] = r.error;
     (out.detail.add('error_abs', 'float', 1).data as Float64Array)[0] = r.errorAbs;
