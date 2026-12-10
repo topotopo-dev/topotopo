@@ -235,6 +235,9 @@ if (!filter || 'stairs house'.includes(filter)) {
     'help documents an output, and says when the package does not use it yet');
   check(/\ntopotopo\/nature\/rock ◦ — Low-poly rock[^\n]* {2}\(mesh \[rock, stone, boulder, low-poly\]\)\n/.test(`\n${cat.text.split('\n').map((l) => l.trim()).join('\n')}\n`) && /\nwhat it is: instances \[forest, trees, conifer/.test((await txt('help', { nodes: ['topotopo/nature/forest_patch'] })).text)
     && /topotopo\/nature\/forest_patch/.test((await txt('catalog', { search: 'conifer' })).text), 'the catalog and help give an output\'s kind and tags, and the catalog\'s search finds a tag');
+  const railing = (await txt('catalog', { search: 'railing' })).text.split('\n').find((line) => line.includes('topotopo/architecture/railing'));
+  check(!!railing && /^\s*\[package\] topotopo\/architecture\/railing — /.test(railing),
+    `catalog "railing" lists the railing package in ranked results (${railing?.trim() ?? 'no match'})`);
   // a bare name is no node type, and nothing makes it one: the error names the output of that name, used or not
   const bareType = (await e2.cook({ nodes: { r: { type: 'rock' } }, output: 'r' })).errors.map((e) => e.message).join('; ');
   check(/^unknown node type "rock" — did you mean topotopo\/nature\/rock[,?]/.test(bareType), `a bare name suggests the output of that name first: ${bareType}`);

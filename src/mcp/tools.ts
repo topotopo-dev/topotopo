@@ -320,7 +320,7 @@ export function makeTools(ws: Session, opts: { onPreview?: () => Promise<string>
         type: 'object',
         properties: {
           category: { type: 'string' },
-          search: { type: 'string', description: 'substring match on names/descriptions, e.g. "scatter" or "bevel"' },
+          search: { type: 'string', description: 'Search words ranked by matches in names, summaries and descriptions, e.g. "round bar along a path"' },
           include_deprecated: { type: 'boolean', description: 'also list deprecated node types (hidden by default)' },
         },
       },

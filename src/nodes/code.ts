@@ -174,7 +174,7 @@ defineNode({
     'lib: Geometry, GeoBuilder, math, topology, random, noise, KDTree, TriBVH, manifold, merge(geos), run(type, params, ...inputs), warn(msg), ' +
     'frame, time, fps, timeInc (reading them makes the script re-cook per frame). ' +
     'Graph vars by their bare name, read-only, as in "=expr" params (e.g. `lib.run(\'box\', { size: height })`). ' +
-    'Must return a Geometry (e.g. `return geo;`).',
+    'Must return a Geometry (e.g. `return geo;`). See help topic "script" for the GeoBuilder API and an example.',
   inputs: [
     { name: 'geo', desc: 'main input (optional)', optional: true },
     { name: 'input1', desc: 'extra input', optional: true },
@@ -212,6 +212,14 @@ defineNode({
       }, ms);
     } catch (e: any) {
       if (e.timedOut) throw new NodeError(`script exceeded ${ms} ms (infinite loop?)`);
+      const arg = /^Identifier '(geo|inputs|lib)' has already been declared$/.exec(e.message)?.[1];
+      if (arg) {
+        const declaration = new RegExp(`\\b(?:const|let|var|function|class)\\s+${arg}(?![\\w$])`);
+        const lines = code.split(/\r\n|[\r\n\u2028\u2029]/);
+        const line = lines.findIndex((text) => declaration.test(text));
+        const where = line < 0 ? '' : ` (line ${line + 1}: ${lines[line].trim()})`;
+        throw new NodeError(`script syntax error: ${arg} is an argument the script already gets (its code is the body of async function (geo, inputs, lib)): rename yours${where}`);
+      }
       throw new NodeError(`script syntax error: ${/single function literal/i.test(e.message) ? 'unbalanced brackets: the code closes the function it runs in' : e.message}`);
     }
     const geo = (inputs[0] ?? new Geometry()).clone();

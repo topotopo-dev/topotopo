@@ -516,6 +516,8 @@ const THROW_CASES: ThrowCase[] = [
   { node: 'script', code: 'return geo; })((() => { while (true) {} })()), (async function () {', want: /^script syntax error: / },
   { node: 'script', code: 'null.foo;', want: /^script error: Cannot read properties of null \(reading 'foo'\)$/ },
   { node: 'script', code: 'return geo +;', want: /^script syntax error: Unexpected token ';'$/ },
+  { node: 'script', code: 'const a = 1;\nconst geo = 2;\nreturn geo;', want: /^script syntax error: .*geo.* argument .*line 2: const geo = 2;/ },
+  { node: 'script', code: 'let lib = 0;\nreturn geo;', want: /^script syntax error: .*lib.* argument .*line 1: let lib = 0;/ },
 ];
 const throwGraph = (c: { node: 'wrangle' | 'script'; code: string }): GraphSpec => c.node === 'script'
   ? { nodes: { t: { type: 'script', params: { code: c.code } } }, output: 't' }

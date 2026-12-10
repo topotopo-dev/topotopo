@@ -591,7 +591,8 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
   // images and nothing else to draw in 3D: the texture view (render/texview.ts)
   const onlyImages = !g.numPoints && g.volumes.length > 0 && g.volumes.every((v) => v.kind === 'image');
   if (o.camera) checkCamera(o.camera);
-  const views: ViewName[] = vlist?.length ? vlist : onlyImages ? ['texture'] : materialOnly || o.camera ? ['persp'] : ['persp', 'front', 'right', 'top'];
+  const hasAngle = o.azimuth !== undefined || o.elevation !== undefined;
+  const views: ViewName[] = vlist?.length ? vlist : onlyImages ? ['texture'] : materialOnly || o.camera || hasAngle ? ['persp'] : ['persp', 'front', 'right', 'top'];
   const environment = views.some(isPerspView) ? preset : undefined;
   const ui = Math.max(1, Math.min(4, Math.round(o.scale ?? 1)));
   // tile size: n (square) or [width, height] pixels per view, before scale
@@ -623,6 +624,8 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
   if (secK < 0) throw new Error(`unknown section_axis "${o.sectionAxis}" (use x, y or z)`);
   const clipK = o.clip ? AXES.indexOf(o.clip.axis) : -1;
   if (o.clip && clipK < 0) throw new Error(`unknown clip axis "${o.clip.axis}" (use x, y or z)`);
+  const clipsView = (v: string) => clipK >= 0 && (isPerspView(v) || !!ORTHO[v]?.f[clipK]);
+  const hasClipView = views.some(clipsView);
   const annotate = o.annotate ?? !!(wireMode || o.pointNumbers || o.primNumbers || hasSection || clipK >= 0 || glyphMode || o.labelGroups || o.labelPieces || o.labelAttrib || o.legend || shadingMode || environment || o.sockets);
   // a heightfield drawn at fewer samples than it has: said on the second footer line (unless annotate is false)
   const hfLine = hfShown.map((x) => `HEIGHTFIELD ${hfShown.length > 1 ? x.v.name.toUpperCase() + ' ' : ''}SHOWN AT ${x.shown[0]}×${x.shown[1]} OF ${x.v.width}×${x.v.height}`).join('  ·  ');
@@ -642,6 +645,10 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
   const notes: string[] = hfShown.map((x) =>
     `heightfield "${x.v.name}" shown at ${x.shown[0]}×${x.shown[1]} of ${x.v.width}×${x.v.height} samples (1 in ${x.step} per side); heightfield_res "full" (CLI --heightfield-res full) draws every sample`);
   notes.push(...hfNotes);
+  if (clipK >= 0 && !hasClipView) {
+    const axis = AXES[clipK], along = Object.keys(ORTHO).filter(clipsView).join(', ');
+    notes.push(`clip ${axis}: cuts the persp views and the views along ${axis} (${along}); none is in this render`);
+  }
   if (o.camera && views.some(isPerspView)) {
     const unused = [o.azimuth !== undefined && 'azimuth', o.elevation !== undefined && 'elevation', o.target && 'look_at', o.zoom !== undefined && 'zoom', o.bounds && 'bounds'].filter(Boolean);
     if (unused.length) notes.push(`camera: ${unused.join(', ')} ${unused.length === 1 ? 'does' : 'do'} not move a camera by position (from, to, fov); the persp view stands where the camera puts it`);
@@ -885,7 +892,7 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
   const planeDesc = (k: number, c: number) => `${'XYZ'[k]}=${fmtNum(c)}`;
   if (hasSection) ovDesc.push(`SECTION ${planeDesc(secK, secC)}`);
   if (clipK >= 0) ovDesc.push(`CLIP ${planeDesc(clipK, clipC)}${capOn ? '' : ' (NO CAP)'}`);
-  if (hasSection || (clipK >= 0 && capOn)) legendItems.push({ color: CUT_C, text: 'CUT (SOLID)' }, { color: CUT_FLIP_C, text: 'CUT INSIDE-OUT' });
+  if (hasSection || (hasClipView && capOn)) legendItems.push({ color: CUT_C, text: 'CUT (SOLID)' }, { color: CUT_FLIP_C, text: 'CUT INSIDE-OUT' });
   let capCells = 0, capFlipCells = 0;
 
   // edge overlays: point pairs with a style
@@ -1151,7 +1158,7 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
   if (o.legend && !cbLegend.length) notes.push('legend: nothing to explain (use with color_by or highlight)');
   const hasOverlay = sockets.length > 0 || oeA.length > 0 || dotPts.length > 0 || wl.length > 0 || glCol.length > 0 || combCurves.length > 0 || legendItems.length > 0 || hasSection || clipK >= 0;
   const legendView = views.findIndex((v) => v !== 'uv' && v !== 'sheet' && v !== 'texture');
-  const backView = annotate ? views.findIndex((v) => v !== 'uv' && v !== 'sheet' && v !== 'texture' && v !== 'section' && !(clipK >= 0 && isPerspView(v))) : -1;
+  const backView = annotate ? views.findIndex((v) => v !== 'uv' && v !== 'sheet' && v !== 'texture' && v !== 'section' && !clipsView(v)) : -1;
   let backPix = 0, shadedPix = 0;
   /** the prims whose back faces show (blue), by pixel count, in the view that counts them */
   const backPrims = new Map<number, number>();
@@ -1217,6 +1224,13 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
       for (let x = 0; x < W; x++) { const i = (y * W + x) * 3; col[i] = r; col[i + 1] = gg; col[i + 2] = b; }
     }
     const cam = makeCam(vname, bmin, bmax, W, H, o, kind, azDeg, secK, kind === 'section' ? fitPts : combFitPts);
+    if (!cam.persp && o.orthoScale && o.orthoScale > 0) {
+      const up = cam.u.findIndex((v) => v !== 0), extent = bmax[up] - bmin[up];
+      const height = o.orthoScale * H / W;
+      if (extent > height) {
+        notes.push(`ortho_scale: ${vname} view is cropped. It shows ${fmtNum(o.orthoScale)} m wide × ${fmtNum(height)} m high, and the bounds span ${fmtNum(extent)} m vertically. Use a taller size or ortho_scale of at least ${extent * W / H}.`);
+      }
+    }
     const lights = look && placeEnvironment(look, cam.r, cam.u, cam.f, !!o.grey);
     if (pbrS) pbrS.camera(cam.r, cam.u, cam.f, lights);
     // project points
@@ -1233,11 +1247,10 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
     for (let i = 0; i < np; i++) { project(Pd[i * 3], Pd[i * 3 + 1], Pd[i * 3 + 2], tmp); sx[i] = tmp[0]; sy[i] = tmp[1]; cz[i] = tmp[2]; vz[i] = tmp[3]; }
     const sceneR = Math.max(1e-6, Math.hypot(bmax[0] - bmin[0], bmax[1] - bmin[1], bmax[2] - bmin[2]) / 2);
 
-    // clip plane of this view: the section view drops the camera side of the section plane, persp views
-    // with clip drop the eye's side of the clip plane (cS = +1: coordinates above cC are removed)
-    const cK = kind === 'section' ? secK : kind === 'persp' ? clipK : -1;
+    // Clip away the camera's side. Ortho cameras face along an axis and store their framing centre as eye.
+    const cK = kind === 'section' ? secK : clipsView(vname) ? clipK : -1;
     const cC = kind === 'section' ? secC : clipC;
-    const cS = kind === 'section' || cK < 0 || cam.eye[cK] >= cC ? 1 : -1;
+    const cS = cK < 0 || (cam.persp ? cam.eye[cK] >= cC : cam.f[cK] < 0) ? 1 : -1;
     const clipOn = cK >= 0;
     const floorY = look && !transparent && cam.eye[1] > bmin[1] ? bmin[1] : undefined;
     const shadow = look && lights && pbrS ? environmentShadow(look, {
@@ -1604,7 +1617,7 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
       if (vi === 0) notes.push('geometry holds only SDF volumes (drawn as green boxes); add sdf_to_mesh to see the surface');
     }
 
-    // section view: ghost what lies beyond the plane, then fill the cut; persp clip: fill the cut (caps)
+    // A section ghosts the far half. Sections and capped clips fill the cut.
     let cut: Slice | null = null;
     if (clipOn) {
       cut = sliceAt(cK, cC);
@@ -1626,8 +1639,8 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
         };
         const seg2 = new Float64Array(cut.n * 4);
         let m = 0;
-        if (kind === 'section') {
-          // screen space: cell (i, j) = pixel (i, H-1-j); the section camera keeps the plane frame's handedness
+        if (!cam.persp) {
+          // Screen-space winding reverses when looking from the negative end of the axis.
           for (let s = 0; s < cut.n; s++) {
             if (!closedPiece[cut.piece[s]]) continue;
             const o6 = s * 6;
@@ -1639,9 +1652,13 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
           const pp = [cam.c[0], cam.c[1], cam.c[2]];
           pp[cK] = cC;
           project(pp[0], pp[1], pp[2], q0);
+          const depth = q0[2];
           for (let py = 0; py < H; py++) {
             const row = (H - 1 - py) * W;
-            for (let px = 0; px < W; px++) { const w = grid[row + px]; if (w) paint(py * W + px, px, py, w, q0[2], 1); }
+            for (let px = 0; px < W; px++) {
+              const w = grid[row + px], zi = py * W + px;
+              if (w && (kind === 'section' || depth > zb[zi])) paint(zi, px, py, w * cS, depth, 1);
+            }
           }
         } else {
           // persp: winding grid in plane coordinates, looked up where each pixel's ray meets the plane
@@ -1695,7 +1712,7 @@ function rasterize(g: Geometry, o: RenderOptions, comb?: ReturnType<typeof curva
     const camLabel = o.camera ? `CAMERA  FROM ${o.camera.from.map(fmtNum).join(' ')}  FOV ${fmtNum(o.camera.fov ?? CAMERA_FOV)}` : '';
     const viewLabel = (kind === 'persp' ? camLabel || `${NAMED_VIEWS[vname] !== undefined ? vname.toUpperCase().replace('_', ' ') : 'PERSP'}  AZ ${Math.round(azDeg ?? o.azimuth ?? 35)} EL ${Math.round(o.elevation ?? 25)}`
       : kind === 'section' ? `SECTION ${planeDesc(secK, secC)}  ${SECTION_CAM[secK].label.split('  ')[1]}`
-      : ORTHO[vname].label) + (checkerOn ? '  CHECKER' : '') + (clipOn && kind === 'persp' ? `  CLIP ${planeDesc(cK, cC)}` : '');
+      : ORTHO[vname].label) + (checkerOn ? '  CHECKER' : '') + (clipOn && kind !== 'section' ? `  CLIP ${planeDesc(cK, cC)}` : '');
 
     // output-resolution overlays: crisp 1 px lines, glyphs, cut outlines, labels, legend
     const post = !hasOverlay ? undefined : () => {
