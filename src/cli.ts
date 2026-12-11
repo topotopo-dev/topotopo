@@ -92,7 +92,7 @@ import { setProgram, writeAtomic } from './package.ts';
 import { refreshGraph, refreshNotes } from './graph/refresh.ts';
 import { isGraph } from './graph/types.ts';
 import type { GraphSpec } from './graph/types.ts';
-import { openPackages } from './packages/registry.ts';
+import { loadPackage, openPackages } from './packages/registry.ts';
 import { ArtifactStore } from './host/artifacts.ts';
 import { checkExportFiles, checkTargetCollisions, ExportConflict, exportsFolderFor, filesShaFor, prepareTarget, serializeExport, unchangedTargetFiles, writeExportFiles, writeTargets } from './host/export-targets.ts';
 import type { PreparedTarget } from './host/export-targets.ts';
@@ -272,6 +272,7 @@ if (catalogAt >= 0 || opt('--help-node')) {
   const engine = new Engine(createNodeHost({ baseDir: process.cwd() }));
   await engine.init();
   const pk = openPackages(engine, process.cwd());
+  if (pk.dir) loadPackage(engine, pk.dir);
   const defs = [...allNodeDefs(), ...engine.assetsIn().map((x) => x.def), ...engine.packageDefs()];
   if (catalogAt >= 0) {
     let end = catalogAt + 1;
@@ -457,6 +458,7 @@ async function cook() {
   // package it does not use, or a copy missing or edited by hand, fails the run instead.
   let pk: ReturnType<typeof openPackages>;
   try { pk = openPackages(engine, path.dirname(path.resolve(file)), { follow: followArgs }); } catch (e) { fail(`--follow: ${(e as Error).message}`); }
+  if (pk!.dir) for (const problem of loadPackage(engine, pk!.dir)) console.error(`warning: ${problem}`);
   const dry = pk!.dryRun(graph);
   const invalid = engine.validate(graph, '', { ...engine.root, id: dry.id, packages: dry.resolver }).errors;
   if (invalid.length) {

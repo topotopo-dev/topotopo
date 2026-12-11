@@ -1422,6 +1422,19 @@ section('the CLI as a person runs it: a graph-file cook (first use, --follow, --
   check(!no.ok && /in no package, and only packages use packages \(hint: topotopo init/.test(errorOf(no)), `a graph outside a package: ${errorOf(no)}`);
   setGraph(TREES, 'crown', crown(1.5));
 }
+{
+  const dir = path.join(tmp, 'assetpkg');
+  const main = path.join(dir, 'graphs', 'main.json');
+  json(path.join(dir, 'assetpkg.topo'), { title: 'assetpkg', graph: 'main' });
+  json(path.join(dir, 'assets', 'my_slab.json'), { nodes: { b: { type: 'box', params: { size: [2, 0.5, 1] } } }, output: 'b' });
+  json(main, { nodes: { s: { type: 'my_slab' } }, output: 's' });
+  const cooked = spawnCli([main]);
+  check(cooked.code === 0 && /^cooked .*main\.json → s in \d+ ms/m.test(cooked.out) && !/unknown node type/.test(cooked.out),
+    `a graph-file cook uses its package's own asset (exit ${cooked.code}): ${cooked.out.trim()}`);
+  const help = spawnCli(['--help-node', 'my_slab'], dir);
+  check(help.code === 0 && !/^unknown node/m.test(help.out),
+    `--help-node finds the package's own asset (exit ${help.code}): ${help.out.trim().split('\n')[0]}`);
+}
 
 // ------------------------------------------------------------------ out of date and Update
 const rejection = async (p: Promise<unknown>) => { try { await p; return ''; } catch (e: any) { return String(e.message); } };
