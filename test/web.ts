@@ -276,6 +276,21 @@ try {
         const results = searchPackages(elsewhere, { query: 'Annex' }).libraries.find((l) => l.name === 'annex');
         check(results?.hits.map((h) => h.package).join() === manifest.name, 'the package search used by the editor finds the published single-package library');
       }
+
+      const loose = path.join(home, 'Loose');
+      write(path.join(loose, 'loose-kit.topo'), { title: 'Loose kit' });
+      write(path.join(loose, 'graphs', 'main.json'), BOX);
+      const opened = await post('/api/open', { kind: 'package', dir: loose, edit: true });
+      check(opened.url === '/p/loose-kit/loose-kit/edit', `a standalone package gets an editor address (${opened.url})`);
+      web.close();
+      web = await start();
+      const loosePage = await page('/p/loose-kit/loose-kit', web.port);
+      check(loosePage.status === 200 && loosePage.url === '/l/loose-kit/',
+        `the standalone package page opens after restart (${loosePage.status} ${loosePage.url})`);
+      const looseEdit = await get('/p/loose-kit/loose-kit/edit?wait=1');
+      const { error } = JSON.parse(looseEdit.body.toString());
+      check(looseEdit.status === 404 && error === 'The editor is no longer starting.',
+        `the standalone editor wait route finds the package after restart (${looseEdit.status} ${error})`);
     } finally {
       web.close();
       process.env.TOPOTOPO_CONFIG = config;
