@@ -608,9 +608,9 @@ topotopo web
 web app receives a stop request. They use `--port` directly (a free port by default) and stay independent of
 the shared `web.lock` used by `topotopo open`.
 
-`topotopo open <file.topo | file.topows | folder>` opens one package or workspace in your browser: it finds the web
-app of your user (a small lock file, `web.lock`, in `~/.topotopo`), starts one unseen when none runs, lists the
-package or workspace for that run when the config does not (the config is not changed) and opens its page. With no
+`topotopo open <file.topo | file.topows | folder>` finds your web app (a small lock file, `web.lock`, in `~/.topotopo`),
+starts one unseen when none runs, lists the package or workspace for that run when the config does not (the config
+is not changed), and opens your browser at the editor for a `.topo` file or at the page for a workspace file or folder. With no
 path it opens the home page; `topotopo open --stop` asks the web app it started to stop (running bakes finish, editors end) and waits for it; a web app from another version of TopoTopo is used as it is, and its pages say at the top that TopoTopo has changed since it started, with a button that stops it. A web app that has been asked to stop (a running bake finishes first) is waited for to leave, and another is started. A lock whose port accepts connections but never answers is given up after about 15 seconds. All the waits of `open` share 75 seconds. A package in no workspace or library is listed by itself, nothing around it is read. A folder holding neither file offers **Make it a package**.
 A file or folder that cannot open shows an error page and still exits with code 1 and a message on stderr.
 `TOPOTOPO_HOME` names the TopoTopo folder instead of `~/.topotopo`; `TOPOTOPO_BROWSER_LOG` names a
