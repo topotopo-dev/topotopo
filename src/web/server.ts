@@ -380,7 +380,20 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     return lookup();
   };
   const find = (lib: string, id: string) => {
-    const p = findAfterRescan(() => packages.get(`${lib}/${id}`));
+    const key = `${lib}/${id}`;
+    let p = findAfterRescan(() => packages.get(key));
+    if (!p) {
+      for (const { kind, dir } of recent.read()) {
+        if (kind !== 'package') continue;
+        try {
+          if (manifestAt(dir)?.id !== id) continue;
+          const candidate = listPackage(dir);
+          if (!candidate || keyOf(candidate) !== key) continue;
+          p = candidate;
+          break;
+        } catch { /* skip a package that can no longer be listed */ }
+      }
+    }
     if (!p || publishedPackage(p)) throw new HttpError(404, `no package "${id}" in library "${lib}"`);
     return p;
   };
