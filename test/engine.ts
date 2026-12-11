@@ -1234,6 +1234,12 @@ section('CLI --export-all: a line per output, the unchanged ones kept, --force')
   const looseAgain = cli(lg, '--export-all');
   check(/--export-all: 1 written/.test(looseAgain.stdout) && !JSON.parse(fs.readFileSync(path.join(loose, 'exports', 'one.glb.source.json'), 'utf8')).source.files_sha256,
     `a graph in no package exports every time (${lines(looseAgain).slice(-1)[0]})`);
+  const stray = cli(g, '--export-all', path.join(tmp, 'stray-out'));
+  check(stray.status === 1, `--export-all with a folder exits 1 (status ${stray.status})`);
+  check(/^--export-all takes no folder \(".*stray-out" is not used\): it writes every published output into .*skip-pkg[\\/]exports; to write an output elsewhere, use --output <name> --export <path>/m.test(stray.stderr),
+    `--export-all with a folder explains where to export (stderr ${JSON.stringify(stray.stderr)})`);
+  check(!/^--export-all:/m.test(stray.stdout), `--export-all with a folder prints no export summary (${lines(stray).slice(-1)[0] ?? 'no summary'})`);
+  check(!fs.existsSync(path.join(tmp, 'stray-out')), '--export-all with a folder leaves it absent');
 }
 
 section('CLI heightfield render resolution');

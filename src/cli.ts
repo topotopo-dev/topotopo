@@ -387,6 +387,10 @@ async function cook() {
   const file = argv[0];
   if (file.startsWith('-')) fail(`${prog}: unknown option "${file}" (the first argument is the graph file; see --help)`);
   if (!fs.existsSync(file)) fail(`${prog}: no such graph file "${file}"`);
+  const exportAllFolder = argv.find((word, i) => argv[i - 1] === '--export-all' && !word.startsWith('-'));
+  if (exportAllFolder !== undefined) {
+    fail(`--export-all takes no folder ("${exportAllFolder}" is not used): it writes every published output into ${exportsFolderFor(file)}; to write an output elsewhere, use --output <name> --export <path>`);
+  }
   let graph, bytes: Buffer | undefined;
   try {
     bytes = fs.readFileSync(file);
