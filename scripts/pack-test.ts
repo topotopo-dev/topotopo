@@ -216,8 +216,9 @@ try {
       const lock = JSON.parse(fs.readFileSync(path.join(home, 'web.lock'), 'utf8'));
       lockPid = lock.pid;
       const url = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '';
-      const res = url ? await fetch(url, { headers: { connection: 'close' }, signal: AbortSignal.timeout(20000) }).catch(() => null) : null;
-      check(/^opening http:\/\/127\.0\.0\.1:\d+\/l\/demo-kit\/$/m.test(said) && url === said.trim().replace(/^opening /, '') && lock.port === port && res?.status === 200, `open starts the web app from the installed dist/ and the package's page answers (${url}: ${res?.status})`);
+      // a .topo file opens its editor; fetching that address would start an editor, so the package's page is fetched instead
+      const res = url ? await fetch(new URL('/l/demo-kit/', url), { headers: { connection: 'close' }, signal: AbortSignal.timeout(20000) }).catch(() => null) : null;
+      check(/^opening http:\/\/127\.0\.0\.1:\d+\/p\/demo-kit\/demo-kit\/edit$/m.test(said) && url === said.trim().replace(/^opening /, '') && lock.port === port && res?.status === 200, `open starts the web app from the installed dist/, names the package's editor, and the package's page answers (${url}: ${res?.status})`);
       const model = await fetch(new URL('/p/topotopo/architecture/output/arch/model.glb', url), { signal: AbortSignal.timeout(30_000) });
       check(model.ok && Buffer.from(await model.arrayBuffer()).subarray(0, 4).toString() === 'glTF', 'the installed web app bakes a published output in a child');
       sh(`npm exec --no -- ${BIN} open "${kit}"`, app, openEnv);

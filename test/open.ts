@@ -109,6 +109,9 @@ try {
   // ---- the path given
   check(resolveTarget(undefined).kind === 'home' && resolveTarget(path.join(shared, 'rock.topo')).kind === 'package' && resolveTarget(shared).kind === 'package'
     && resolveTarget(path.join(ws, 'my-world.topows')).kind === 'workspace' && resolveTarget(ws).kind === 'workspace', 'a package or workspace file, or the folder that holds one, is what is opened; no path is the home page');
+  const rockFileTarget = resolveTarget(path.join(shared, 'rock.topo')), rockFolderTarget = resolveTarget(shared);
+  check(rockFileTarget.kind === 'package' && rockFileTarget.edit === true && rockFolderTarget.kind === 'package' && rockFolderTarget.edit !== true,
+    'a package file requests its editor and the folder holding it requests its page');
   const wanted = await freePort();
   process.env.TOPOTOPO_WEB_PORT = String(wanted);
   const missing = await opened(path.join(tmp, 'nowhere', 'gone.topo'));
@@ -131,12 +134,12 @@ try {
   const bothSaid = await opened(both);
   check(bothSaid.code === 1 && /holds both a\.topo and b\.topows: open the file you mean$/.test(bothSaid.err[0] ?? ''), `a folder holding a package file and a workspace file asks which (${bothSaid.err[0]})`);
 
-  // ---- once the web app starts it lists the package and gives its page
+  // ---- once the web app starts it lists the package and gives its editor address
   const t0 = Date.now();
   const first = await opened(path.join(loose, 'demo-kit.topo'));
   const lock1 = lockOf(home);
-  check(first.code === 0 && !!lock1 && spawnedPids.length === 1 && lock1.pid === spawnedPids[0] && alive(lock1.pid) && first.url === `http://127.0.0.1:${lock1.port}/l/demo-kit/`, `the web app's lock names its port and pid, and opening the package reuses it (${first.url}, ${Date.now() - t0} ms)`);
-  const page = first.url ? await get(first.url) : { status: 0, text: '' };
+  check(first.code === 0 && !!lock1 && spawnedPids.length === 1 && lock1.pid === spawnedPids[0] && alive(lock1.pid) && first.url === `http://127.0.0.1:${lock1.port}/p/demo-kit/demo-kit/edit`, `the web app's lock names its port and pid, and opening the package reuses it (${first.url}, ${Date.now() - t0} ms)`);
+  const page = first.url && lock1 ? await get(`http://127.0.0.1:${lock1.port}/l/demo-kit/`) : { status: 0, text: '' };
   check(page.status === 200 && /demo-kit/.test(page.text), `the package's page answers 200 (${page.status})`);
   check(lock1?.port === wanted && first.out.includes(`opening ${first.url}`) && fs.existsSync(path.join(home, 'web.log')),
     `open listens on TOPOTOPO_WEB_PORT when it is free and prints its address (wanted ${wanted}, got ${lock1?.port})`);
@@ -176,7 +179,7 @@ try {
   const alpha = mkPkg('siblings', 'alpha'), beta = mkPkg('siblings', 'beta');
   fs.writeFileSync(path.join(sib, 'secret.txt'), 'not for the web app');
   const a = await opened(path.join(alpha, 'alpha.topo'));
-  check(a.code === 0 && a.url === `${base}/l/alpha/` && (await get(a.url!)).status === 200, `a package in no workspace or library is listed as itself (${a.url})`);
+  check(a.code === 0 && a.url === `${base}/p/alpha/alpha/edit` && (await get(`${base}/l/alpha/`)).status === 200, `a package in no workspace or library is listed as itself (${a.url})`);
   let baked = false;
   for (let i = 0; i < 300 && !baked; i++) { baked = fs.existsSync(path.join(alpha, '.web', 'bake.json')); if (!baked) await sleep(250); }
   const listedNow = await ownPackages();
@@ -206,7 +209,7 @@ try {
   fs.mkdirSync(fresh);
   initPackage(fresh);
   const freshOpen = await opened(path.join(fresh, 'fresh.topo'));
-  check(freshOpen.code === 0 && freshOpen.url === `${base}/w/my-world/props/fresh/` && (await get(freshOpen.url!)).status === 200, `a package made a moment ago is found in its listed workspace (${freshOpen.url ?? freshOpen.err[0]})`);
+  check(freshOpen.code === 0 && freshOpen.url === `${base}/p/my-world/fresh/edit` && (await get(`${base}/w/my-world/props/fresh/`)).status === 200, `a package made a moment ago is found in its listed workspace (${freshOpen.url ?? freshOpen.err[0]})`);
 
   // ---- the same workspace name twice: the second is listed under another name for this run
   const ws2 = path.join(tmp, 'games-copy', 'my-world');
@@ -236,20 +239,25 @@ try {
   fs.mkdirSync(path.join(wsSpaced, 'objektai'), { recursive: true });
   initWorkspace(wsSpaced, { engine: 'none' });
   const spacedOpen = await opened(path.join(spaced, 'kit-one.topo')), wsSpacedOpen = await opened(wsSpaced);
-  check(spacedOpen.code === 0 && (await get(spacedOpen.url!)).status === 200 && wsSpacedOpen.code === 0 && (await get(wsSpacedOpen.url!)).status === 200,
+  check(spacedOpen.code === 0 && spacedOpen.url === `${base}/p/kit-one/kit-one/edit` && (await get(`${base}/l/kit-one/`)).status === 200
+    && wsSpacedOpen.code === 0 && (await get(wsSpacedOpen.url!)).status === 200,
     `paths with spaces and non-ASCII letters open (${spacedOpen.url}, ${wsSpacedOpen.url})`);
 
   // ---- a name some listed workspace has in its pages (its file's, not its config name) is taken
   const clashPkg = mkPkg('namesake', 'file-name');
   const namesake = await opened(path.join(clashPkg, 'file-name.topo'));
-  check(namesake.code === 0 && namesake.url === `${base}/l/file-name-2/` && (await get(namesake.url!)).status === 200 && (await get(`${base}/w/file-name/`)).status === 200 && !(await get(`${base}/w/file-name/`)).text.includes('namesake'),
+  check(namesake.code === 0 && namesake.url === `${base}/p/file-name-2/file-name/edit` && (await get(`${base}/l/file-name-2/`)).status === 200 && (await get(`${base}/w/file-name/`)).status === 200 && !(await get(`${base}/w/file-name/`)).text.includes('namesake'),
     `a package opened by itself does not take the name a listed workspace shows under (${namesake.url ?? namesake.err[0]})`);
 
   // ---- a root that goes away while the web app runs: dropped, the web app stays up
   const bakedIn = async (d: string) => { for (let i = 0; i < 240 && !fs.existsSync(path.join(d, '.web', 'bake.json')); i++) await sleep(250); };
   const up = async () => { const h = await probe(lock1!.port, 5000); return h.state === 'live' && h.health.pid === lock1!.pid && alive(lock1!.pid); };
   const gone3 = ['gone-a', 'gone-b', 'gone-c'].map((id) => mkPkg('vanish', id));
-  for (const d of gone3) { const o = await opened(path.join(d, `${path.basename(d)}.topo`)); check(o.code === 0 && (await get(o.url!)).status === 200, `${path.basename(d)} is listed by itself`); }
+  for (const d of gone3) {
+    const id = path.basename(d);
+    const o = await opened(path.join(d, `${id}.topo`));
+    check(o.code === 0 && o.url === `${base}/p/${id}/${id}/edit` && (await get(`${base}/l/${id}/`)).status === 200, `${id} is listed by itself`);
+  }
   const wsGone = ['ws-ren', 'ws-del'].map((n) => {
     const d = path.join(tmp, 'vanishws', n);
     fs.mkdirSync(path.join(d, 'inner'), { recursive: true });
@@ -304,7 +312,8 @@ try {
     const tStop = Date.now(), spawnedBefore = spawnedPids.length;
     const reopened = await openedWith({ home: home2 }, path.join(loose, 'demo-kit.topo'));
     const lockB = lockOf(home2);
-    check(reopened.code === 0 && !!lockB && lockB.pid !== lockA!.pid && !alive(lockA!.pid) && spawnedPids.length === spawnedBefore + 1 && lockB.pid === spawnedPids.at(-1) && (await get(reopened.url!)).status === 200,
+    check(reopened.code === 0 && !!lockB && lockB.pid !== lockA!.pid && !alive(lockA!.pid) && spawnedPids.length === spawnedBefore + 1 && lockB.pid === spawnedPids.at(-1)
+      && reopened.url === `http://127.0.0.1:${lockB.port}/p/demo-kit/demo-kit/edit` && (await get(`http://127.0.0.1:${lockB.port}/l/demo-kit/`)).status === 200,
       `an open in those seconds waits for the web app to leave and starts a fresh one, whose page answers (${Date.now() - tStop} ms, ${reopened.url ?? reopened.err[0]})`);
     own.delete(lockA!.pid);
     if (lockB) { killOwn(lockB.pid); await waitGone(lockB.pid); }
@@ -355,7 +364,10 @@ try {
   fs.writeFileSync(lockFile(home), JSON.stringify({ port: silentPort, pid: bystander }));
   const beforeUnconfirmed = spawnedPids.length;
   const startedAnyway = await openedWith({ busyMs: 1500 }, path.join(loose, 'demo-kit.topo'));
-  check(startedAnyway.code === 0 && spawnedPids.length === beforeUnconfirmed + 1 && alive(bystander) && lockOf(home)?.pid === spawnedPids.at(-1) && (await get(startedAnyway.url!)).status === 200, 'open with such a lock starts a web app as usual instead of failing, and ends nothing');
+  const startedLock = lockOf(home);
+  check(startedAnyway.code === 0 && spawnedPids.length === beforeUnconfirmed + 1 && alive(bystander) && !!startedLock && startedLock.pid === spawnedPids.at(-1)
+    && startedAnyway.url === `http://127.0.0.1:${startedLock.port}/p/demo-kit/demo-kit/edit` && (await get(`http://127.0.0.1:${startedLock.port}/l/demo-kit/`)).status === 200,
+    'open with such a lock starts a web app as usual instead of failing, and ends nothing');
   killOwn(spawnedPids.at(-1)!); await waitGone(spawnedPids.at(-1)!);
   // the same with the real timings: a port that accepts connections and never answers HTTP is judged once, after about 15 s,
   // and the web app is then started inside the 75 s of open (it used to wait 40 s, then the 35 s left, then have no time to start)
@@ -363,7 +375,9 @@ try {
   const beforeReal = spawnedPids.length, tReal = Date.now();
   const realTimings = await opened(path.join(loose, 'demo-kit.topo'));
   const realMs = Date.now() - tReal;
-  check(realTimings.code === 0 && realMs >= 12_000 && realMs < 45_000 && spawnedPids.length === beforeReal + 1 && lockOf(home)?.pid === spawnedPids.at(-1) && alive(bystander) && (await get(realTimings.url!)).status === 200,
+  const realLock = lockOf(home);
+  check(realTimings.code === 0 && realMs >= 12_000 && realMs < 45_000 && spawnedPids.length === beforeReal + 1 && !!realLock && realLock.pid === spawnedPids.at(-1) && alive(bystander)
+    && realTimings.url === `http://127.0.0.1:${realLock.port}/p/demo-kit/demo-kit/edit` && (await get(`http://127.0.0.1:${realLock.port}/l/demo-kit/`)).status === 200,
     `a lock whose process lives and whose port never answers, with the real timings: judged once after about 15 s, then a web app starts, inside the 75 s (${realMs} ms, ${realTimings.url ?? realTimings.err[0]})`);
   killOwn(spawnedPids.at(-1)!); await waitGone(spawnedPids.at(-1)!);
   silent.close(); killOwn(bystander);
@@ -374,7 +388,9 @@ try {
   const before3 = spawnedPids.length;
   const afterDead = await opened(path.join(loose, 'demo-kit.topo'));
   const lock3 = lockOf(home);
-  check(afterDead.code === 0 && !!lock3 && lock3.pid !== gonePid && spawnedPids.length === before3 + 1 && lock3.pid === spawnedPids.at(-1) && (await get(afterDead.url!)).status === 200, `stale lock (its process has ended): replaced by a new web app (pid ${lock3?.pid})`);
+  check(afterDead.code === 0 && !!lock3 && lock3.pid !== gonePid && spawnedPids.length === before3 + 1 && lock3.pid === spawnedPids.at(-1)
+    && afterDead.url === `http://127.0.0.1:${lock3.port}/p/demo-kit/demo-kit/edit` && (await get(`http://127.0.0.1:${lock3.port}/l/demo-kit/`)).status === 200,
+    `stale lock (its process has ended): replaced by a new web app (pid ${lock3?.pid})`);
   killOwn(lock3!.pid); await waitGone(lock3!.pid);
 
   // ---- stale lock: the port answers, but not as TopoTopo's web app (and the process in the lock lives: this one)
@@ -384,7 +400,9 @@ try {
   const afterOther = await opened(path.join(shared, 'rock.topo'));
   delete process.env.TOPOTOPO_WEB_PORT;
   const lock4 = lockOf(home);
-  check(afterOther.code === 0 && !!lock4 && lock4.port !== dummy.port && lock4.pid === spawnedPids.at(-1) && alive(process.pid) && (await get(afterOther.url!)).status === 200 && (await get(`http://127.0.0.1:${dummy.port}/`)).status === 200,
+  check(afterOther.code === 0 && !!lock4 && lock4.port !== dummy.port && lock4.pid === spawnedPids.at(-1) && alive(process.pid)
+    && afterOther.url === `http://127.0.0.1:${lock4.port}/p/shared/rock/edit` && (await get(`http://127.0.0.1:${lock4.port}/l/shared/rock/`)).status === 200
+    && (await get(`http://127.0.0.1:${dummy.port}/`)).status === 200,
     `stale lock (its port is answered by something else): replaced, and that other program is left alone (port ${dummy.port} still answers)`);
   check(lock4 && afterOther.url?.startsWith(`http://127.0.0.1:${lock4.port}/`) && afterOther.out.includes(`opening ${afterOther.url}`),
     'when TOPOTOPO_WEB_PORT is taken, open prints the actual address and puts its port in the lock');
@@ -435,7 +453,10 @@ try {
   const seen = fs.readFileSync(log, 'utf8').trim().split(/\r?\n/);
   const origins = new Set(seen.map((u) => new URL(u).origin));
   const lock7 = lockOf(home);
-  check(pair.every((r) => r.status === 0 && r.stderr === '') && seen.length === 2 && origins.size === 1 && !!lock7 && origins.has(`http://127.0.0.1:${lock7.port}`) && (await Promise.all(seen.map((u) => get(u)))).every((r) => r.status === 200),
+  const pairBase = `http://127.0.0.1:${lock7?.port}`;
+  check(pair.every((r) => r.status === 0 && r.stderr === '') && seen.length === 2 && origins.size === 1 && !!lock7 && origins.has(pairBase)
+    && seen.includes(`${pairBase}/p/alpha/alpha/edit`) && seen.includes(`${pairBase}/w/my-world/`)
+    && (await Promise.all([get(`${pairBase}/l/alpha/`), get(`${pairBase}/w/my-world/`)])).every((r) => r.status === 200),
     `two opens at the same moment end with one web app (${[...origins].join(' ')}, exit ${pair.map((r) => r.status).join('/')})`);
 
   // ---- the command as a person runs it: the default opener is replaced by a file, and the exit code is the command's
@@ -448,7 +469,8 @@ try {
     `the CLI: a missing path opens the error page and exits 1 with one sentence on stderr (${cliMissing.stderr.trim()})`);
   const cliOk = run([path.join(spaced, 'kit-one.topo')]);
   const recorded = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split(/\r?\n/).at(-1)! : '';
-  check(cliOk.status === 0 && recorded === `http://127.0.0.1:${lock7!.port}/l/kit-one/` && (await get(recorded)).status === 200 && cliOk.stderr === '', `the CLI: opens a package in a folder with spaces and non-ASCII letters (exit ${cliOk.status}, address recorded: ${recorded})`);
+  check(cliOk.status === 0 && recorded === `${pairBase}/p/kit-one/kit-one/edit` && (await get(`${pairBase}/l/kit-one/`)).status === 200 && cliOk.stderr === '',
+    `the CLI: opens a package in a folder with spaces and non-ASCII letters (exit ${cliOk.status}, address recorded: ${recorded})`);
   const cliWs = run([wsSpaced]);
   const recorded2 = fs.readFileSync(log, 'utf8').trim().split(/\r?\n/);
   check(cliWs.status === 0 && lockOf(home)?.pid === lock7!.pid && recorded2.at(-1) === `http://127.0.0.1:${lock7!.port}/w/world-two/` && (await get(recorded2.at(-1)!)).status === 200, 'the CLI: a workspace folder with such a path opens on the same web app');

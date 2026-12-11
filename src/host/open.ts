@@ -13,9 +13,10 @@
 //   - Without one, the web app starts detached, silent and windowless (`topotopo web`, src/web/server.ts), with the
 //     TopoTopo folder as its working folder and its output in <TopoTopo folder>/web.log. It stops after two minutes
 //     without a connected page or a running editor and once any running bake has finished.
-//   - The web app is asked for the page (POST /api/open): it lists the package or workspace for its run when the config
-//     does not (nothing is written to the config), and answers the address of the page. Empty folders and file errors
-//     get their own pages. A file error still exits with a sentence on stderr and code 1.
+//   - POST /api/open asks the web app to list the package or workspace for its run when the config does not
+//     (nothing is written to the config). It returns the editor address for a .topo file or the page address for a
+//     workspace file or folder. Empty folders and file errors get their own pages. A file error still exits with a
+//     sentence on stderr and code 1.
 //   - The default browser opens on that address and `open` ends. $TOPOTOPO_BROWSER_LOG names a file that the address is
 //     appended to instead (scripts and tests: no window opens).
 //   - `open --stop` asks the web app to stop (POST /api/stop: bakes finish, editors end, the process leaves) and waits for
@@ -87,7 +88,7 @@ class Deadline {
 }
 
 /** What was asked for: a package, a workspace, a folder to initialize, or the home page. */
-export type Target = { kind: 'package' | 'workspace' | 'folder'; dir: string; what: string } | { kind: 'home' };
+export type Target = { kind: 'package' | 'workspace' | 'folder'; dir: string; what: string; edit?: boolean } | { kind: 'home' };
 type PageRequest = Exclude<Target, { kind: 'home' }> | { kind: 'error'; error: string };
 
 /**
@@ -101,7 +102,7 @@ export function resolveTarget(given: string | undefined): Target {
   if (!stat) throw new Error(`${abs} does not exist`);
   if (stat.isFile()) {
     const dir = path.dirname(abs), name = path.basename(abs);
-    if (name.endsWith(MANIFEST_EXT) && name.length > MANIFEST_EXT.length) { manifestAt(dir); return { kind: 'package', dir, what: name }; }
+    if (name.endsWith(MANIFEST_EXT) && name.length > MANIFEST_EXT.length) { manifestAt(dir); return { kind: 'package', dir, what: name, edit: true }; }
     if (name.endsWith(WORKSPACE_EXT) && name.length > WORKSPACE_EXT.length) { workspaceAt(dir); return { kind: 'workspace', dir, what: name }; }
     throw new Error(`${abs} is neither a package (${MANIFEST_EXT}) nor a workspace (${WORKSPACE_EXT}) file`);
   }
@@ -313,7 +314,12 @@ async function pageFor(server: Lock, target: PageRequest, dl: Deadline): Promise
     res = await fetch(`http://127.0.0.1:${server.port}/api/open`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-topotopo-open': '1', connection: 'close' },
-      body: JSON.stringify({ kind, ...(kind === 'error' ? { error: target.error } : { dir: target.dir }), version: TOPOTOPO_VERSION, engine: engineSha256() }),
+      body: JSON.stringify({
+        kind,
+        ...(kind === 'error' ? { error: target.error } : { dir: target.dir, ...(target.edit ? { edit: true } : {}) }),
+        version: TOPOTOPO_VERSION,
+        engine: engineSha256(),
+      }),
       signal: AbortSignal.timeout(dl.left('the web app to list the page')),
     });
   } catch (e: any) {
