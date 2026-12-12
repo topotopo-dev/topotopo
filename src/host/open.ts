@@ -29,7 +29,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.ts';
 import { manifestAt, oldManifest, oldWorkspace, processAlive, takeLock, workspaceAt } from '../package.ts';
-import { MANIFEST_EXT, WORKSPACE_EXT, topoFiles, topowsFiles } from '../session.ts';
+import { MANIFEST_EXT, WORKSPACE_EXT, isPortableFile, topoFiles, topowsFiles } from '../session.ts';
 import { engineSha256 } from './engine-code.ts';
 import { TOPOTOPO_VERSION } from './version.ts';
 
@@ -363,7 +363,15 @@ export async function openCommand(argv: string[], prog: string, io: { out(s: str
     if (argv.length === 1 && argv[0] === '--stop') { await stopCommand(home, io, new Deadline(OPEN_MS + STOP_MS), o.busyMs); return 0; }
     if (argv.length > 1 || argv[0]?.startsWith('--')) throw new Error(usage);
     let target: Target | undefined;
-    try { target = resolveTarget(argv[0]); } catch (e) { failure = errorText(e); }
+    try {
+      let file = argv[0];
+      if (file?.endsWith(MANIFEST_EXT) && fs.statSync(file, { throwIfNoEntry: false })?.isFile() && isPortableFile(file)) {
+        const { openPortable } = await import('./portable.ts');
+        file = openPortable(file, home);
+        io.out(`editable copy: ${file}`);
+      }
+      target = resolveTarget(file);
+    } catch (e) { failure = errorText(e); }
     // a web app that was asked to stop between the check and the request is waited for to leave, and another is started
     let server = await ensureServer(home, o, dl), where = '/';
     const ask = async (request: PageRequest) => {

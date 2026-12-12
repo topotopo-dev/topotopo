@@ -2,6 +2,13 @@
 
 The Windows app opens a `.topo` package in its editor and a `.topows` workspace in its browser. Double-click a file or drop it onto a TopoTopo window. Opening the same file again brings its window forward. Files opened this way appear in the taskbar icon's recent list. Starting the app without a file opens the home page. Closing the last window also closes its engine and editors.
 
+A portable `.topo` opens an editable copy under `imports/` in the TopoTopo home folder. The app and command line
+share this copy, so reopening the same file resumes your edits. To use a portable file with TopoTopo 0.6.5 or
+earlier, change the download extension to `.zip`, extract it into a new folder and open the `.topo` file inside.
+
+Choose **Open in TopoTopo** on [TopoTopo Bench](https://bench.topotopo.dev/) to open an editable copy on Windows.
+Allow your browser to open the app when prompted. If the app does not open, download the project instead.
+
 TopoTopo remembers the size, position and maximized state separately for the home page, workspace windows and package editors. Use Ctrl+W to close a window, Ctrl+= and Ctrl+- to zoom, Ctrl+0 to reset zoom, F11 for full screen and Ctrl+R to reload.
 
 If the engine fails to start or a file cannot open, the message points to `engine.log` in TopoTopo's app data folder. TopoTopo keeps the current log and the two previous runs, each up to 256 KiB.
@@ -13,6 +20,11 @@ Run the installer and open TopoTopo from the Start menu. The installer registers
 Uninstall TopoTopo from **Settings > Apps > Installed apps**. Uninstall removes the app and its browser data. Your packages, workspaces and shared `~/.topotopo` settings stay in place.
 
 ## Build on Windows
+
+The Windows installer workflow tests installation and removal under a disposable standard user.
+For a release rehearsal, select **Open two public Bench projects** when starting the workflow manually.
+This additional check uses Windows to open a Lighthouse link, opens Worn pump in the running app,
+then verifies that returning to Lighthouse preserves the local edit. It needs access to bench.topotopo.dev.
 
 Install Node 22.18 or newer and extract the official Node Windows zip for your architecture. Run these commands from the repository root.
 

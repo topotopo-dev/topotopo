@@ -101,6 +101,15 @@
   WriteRegStr HKCU "${TOPO_DISCOVERY}" "Node" "$INSTDIR\resources\engine\node.exe"
   WriteRegStr HKCU "${TOPO_DISCOVERY}" "Cli" "$INSTDIR\resources\engine\dist\cli.js"
   WriteRegStr HKCU "${TOPO_DISCOVERY}" "Version" "${VERSION}"
+  # Protocol activation accepts a single run ID. Keep other applications' registrations.
+  ReadRegStr $0 HKCR "topotopo\shell\open\command" ""
+  ${If} $0 == ""
+  ${OrIf} $0 == '"$appExe" -- "%1"'
+    WriteRegStr HKCU "${TOPO_CLASSES}\topotopo" "" "URL:TopoTopo Bench"
+    WriteRegStr HKCU "${TOPO_CLASSES}\topotopo" "URL Protocol" ""
+    WriteRegStr HKCU "${TOPO_CLASSES}\topotopo\DefaultIcon" "" '"$appExe",0'
+    WriteRegStr HKCU "${TOPO_CLASSES}\topotopo\shell\open\command" "" '"$appExe" -- "%1"'
+  ${EndIf}
   !insertmacro registerTopoFile ".topo" "${TOPO_PACKAGE}" "TopoTopo.Package" "TopoTopo package" '"$appExe",0'
   !insertmacro registerTopoFile ".topows" "${TOPO_WORKSPACE}" "TopoTopo.Workspace" "TopoTopo workspace" '"$INSTDIR\resources\topotopo-workspace.ico",0'
   DeleteRegKey HKCU "${TOPO_CLASSES}\Directory\shell\TopoTopo"
@@ -114,6 +123,10 @@
   ${IfNot} ${isUpdated}
     # This cache includes pending installers and blockmaps as well as the current installer.
     RMDir /r "${TOPO_UPDATER}"
+    ReadRegStr $0 HKCU "${TOPO_CLASSES}\topotopo\shell\open\command" ""
+    ${If} $0 == '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" -- "%1"'
+      DeleteRegKey HKCU "${TOPO_CLASSES}\topotopo"
+    ${EndIf}
     !insertmacro unregisterTopoFile ".topo" "${TOPO_PACKAGE}"
     !insertmacro unregisterTopoFile ".topows" "${TOPO_WORKSPACE}"
     ReadRegStr $0 HKCU "${TOPO_DISCOVERY}" "App"

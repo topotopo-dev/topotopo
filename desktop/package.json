@@ -1,6 +1,6 @@
 {
   "name": "topotopo-desktop",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "private": true,
   "description": "TopoTopo package editor and workspace browser",
   "author": "MB \"Faxcorp\"",
@@ -18,7 +18,7 @@
     "appId": "dev.topotopo.desktop",
     "productName": "TopoTopo",
     "electronVersion": "45.5.0",
-    "files": ["main.cjs", "engine.cjs", "preload.cjs", "updates.cjs"],
+    "files": ["main.cjs", "bench.cjs", "engine.cjs", "preload.cjs", "updates.cjs"],
     "extraFiles": ["FFmpeg-source.txt"],
     "extraResources": [
       { "from": "../assets/icons/topotopo-workspace.ico", "to": "topotopo-workspace.ico" },

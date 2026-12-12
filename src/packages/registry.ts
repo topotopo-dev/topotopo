@@ -384,7 +384,7 @@ function writeLockAt(packages: string, lock: Lock) {
 }
 
 /** Every version `uses` needs through the lock (its uses, theirs …), sorted; throws for one the lock does not list. */
-function usesClosure(uses: Record<string, string>, lock: Lock): [string, string][] {
+export function usesClosure(uses: Record<string, string>, lock: Lock): [string, string][] {
   const out = new Map<string, [string, string]>();
   // `top`: the package of `uses` that needs it, whose `use` copies and records what is missing
   const visit = (pkg: string, v: string, by: string, top: string) => {

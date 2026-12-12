@@ -40,6 +40,8 @@ export interface BakeState {
   ms?: number;
   /** preview.glb was written (false: too large, or the bake failed before it) */
   glb?: boolean;
+  /** Imported thumbnail or preview from a portable file, with no local cook statistics. */
+  portable?: boolean;
   points?: number;
   prims?: number;
   warnings?: string[];

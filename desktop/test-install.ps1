@@ -1,5 +1,5 @@
 # Runs on a disposable Windows CI machine. The installer and cook run as a standard user.
-param([string]$Installer, [switch]$InTestProfile)
+param([string]$Installer, [switch]$InTestProfile, [switch]$CheckBench)
 $ErrorActionPreference = 'Stop'
 $name = 'TopoTopo-' + [char]0x010d
 
@@ -28,6 +28,7 @@ if (!$InTestProfile) {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit, ObjectInherit','None','Allow'))
         Set-Acl -LiteralPath $stage -AclObject $acl
         $argsPS = '-NoLogo -NoProfile -NonInteractive -File "' + (Join-Path $stage 'test-install.ps1') + '" -InTestProfile'
+        if ($CheckBench) { $argsPS += ' -CheckBench' }
         # Leave the environment block unset so Windows builds it from this user's profile.
         $start = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path,$argsPS)
         $start.UseShellExecute = $false
@@ -43,6 +44,87 @@ if (!$InTestProfile) {
         Check ($child.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $stage 'passed.txt'))) "standard-user acceptance (exit $($child.ExitCode))"
     } finally { Remove-LocalUser -SID $account.SID }
     return
+}
+
+# Only the manual live check depends on the public site. The profile, shell
+# associations, app and engine are the same ones exercised by the installer test.
+function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe) {
+    $log = Join-Path $appDataDir 'engine.log'
+    $recent = Join-Path $shared 'recent.json'
+    $env:TOPOTOPO_HOME = $shared
+    Check (!(Test-Path -LiteralPath $log) -and !(Test-Path -LiteralPath $recent)) 'clean desktop session'
+    $base = $null
+    $engine = $null
+
+    function Open-BenchLink([string]$id) {
+        $start = [Diagnostics.ProcessStartInfo]::new("topotopo://bench/$id")
+        $start.UseShellExecute = $true
+        $start.WindowStyle = 'Hidden'
+        [void][Diagnostics.Process]::Start($start)
+    }
+
+    function Wait-BenchProject([string]$title, [int]$count) {
+        $until = [DateTime]::UtcNow.AddSeconds(100)
+        do {
+            if ($engine.HasExited) { throw "Engine stopped while opening $title" }
+            if (Test-Path -LiteralPath $recent) {
+                $entry = @(Get-Content -LiteralPath $recent -Raw | ConvertFrom-Json)[0]
+                if ($entry.kind -eq 'package' -and $entry.edit -and
+                    (Split-Path $entry.dir -Parent) -ieq (Join-Path $shared 'imports')) {
+                    $manifest = @(Get-ChildItem -LiteralPath $entry.dir -Filter '*.topo' -File)
+                    if ($manifest.Count -eq 1 -and (Get-Content -LiteralPath $manifest[0].FullName -Raw | ConvertFrom-Json).title -ceq $title) {
+                        $status = Invoke-RestMethod "$base/api/status" -TimeoutSec 5
+                        if ($status.editors.Count -eq $count -and $status.editors.package -ccontains $title) {
+                            return $entry.dir
+                        }
+                    }
+                }
+            }
+            Start-Sleep -Milliseconds 300
+        } while ([DateTime]::UtcNow -lt $until)
+        throw "Timed out waiting for $title in the installed editor"
+    }
+
+    try {
+        $first = '86c4c1110f35f3c0df8968bd'
+        Open-BenchLink $first
+        $until = [DateTime]::UtcNow.AddSeconds(75)
+        do {
+            Start-Sleep -Milliseconds 300
+            if (Test-Path -LiteralPath $log) {
+                $line = Get-Content -LiteralPath $log | Where-Object { $_ -match '^\{"url":"http://127\.0\.0\.1:\d+/?".*\}$' } | Select-Object -First 1
+                if ($line) { $base = ($line | ConvertFrom-Json).url.TrimEnd('/') }
+            }
+        } while (!$base -and [DateTime]::UtcNow -lt $until)
+        Check ($base -match '^http://127\.0\.0\.1:\d+$') 'cold Bench activation started a local engine'
+        $health = Invoke-RestMethod "$base/api/health" -TimeoutSec 5
+        $candidate = Get-Process -Id $health.pid
+        Check ($health.web -and !$health.open -and $candidate.Path -ieq $nodeExe) 'running the installed desktop engine'
+        $engine = $candidate
+        $dirA = Wait-BenchProject 'Lighthouse' 1
+        $file = Join-Path $dirA 'graphs\main.json'
+        # Edit only the disposable user's copy, leaving the geometry unchanged.
+        $graph = [System.Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($file))
+        $graph['description'] = [System.Text.Json.Nodes.JsonValue]::Create('Local Bench edit')
+        [IO.File]::WriteAllText($file, $graph.ToJsonString())
+        $edited = (Get-FileHash -LiteralPath $file).Hash
+        Open-BenchLink 'ca13c537cb8a01e56787befc'
+        $dirB = Wait-BenchProject 'Worn pump' 2
+        Check ($dirA -ine $dirB) 'warm Bench activation opened a second project'
+        Open-BenchLink $first
+        $again = Wait-BenchProject 'Lighthouse' 2
+        Check ($again -ieq $dirA -and (Get-FileHash -LiteralPath $file).Hash -eq $edited) 'repeated Bench activation preserved the editable copy'
+    } finally {
+        if ($engine -and !$engine.HasExited) {
+            $health = Invoke-RestMethod "$base/api/health" -TimeoutSec 5
+            Check ($health.pid -eq $engine.Id) 'same engine handled every activation'
+            [void](Invoke-RestMethod "$base/api/stop" -Method Post -Headers @{'x-topotopo-open'='1'} -TimeoutSec 5)
+            Check ($engine.WaitForExit(45000)) 'desktop engine stopped'
+        }
+    }
+    $until = [DateTime]::UtcNow.AddSeconds(20)
+    while ((Get-Process TopoTopo -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 250 }
+    Check (!(Get-Process TopoTopo -ErrorAction SilentlyContinue)) 'desktop closed after activation checks'
 }
 
 Start-Transcript -LiteralPath (Join-Path $PSScriptRoot 'acceptance.log')
@@ -138,24 +220,32 @@ try {
         $progId = Get-Item -LiteralPath (Join-Path $classes $entry.Value)
         Check ($progId.GetValue('AppUserModelID') -eq 'dev.topotopo.desktop') "$($entry.Key) taskbar application ID"
     }
+    $protocol = Get-Item -LiteralPath "$classes\topotopo"
+    Check ($protocol.GetValueNames() -contains 'URL Protocol') 'Bench URI scheme registered'
+    $benchOpen = (Get-Item -LiteralPath "$classes\topotopo\shell\open\command").GetValue('')
+    Check ($benchOpen -eq ('"' + $paths.App + '" -- "%1"')) 'quoted Bench protocol with switch terminator'
     Check (!(Get-Process TopoTopo -ErrorAction SilentlyContinue)) 'desktop closed before cook'
     $report = Join-Path $project 'report.json'
     & $paths.Node $paths.Cli cook $package --for unreal --report $report
     Check ($LASTEXITCODE -eq 0 -and (Get-Content -Raw $report | ConvertFrom-Json).ok) 'installed engine cooked Unreal fixture'
     Check (@(Get-ChildItem -LiteralPath (Join-Path $project 'Saved\TopoTopo') -Recurse -Filter '*.glb').Count -gt 0) 'cooked meshes on disk'
     $appDataDir = Join-Path $env:APPDATA 'TopoTopo'
+    if ($CheckBench) { Test-BenchLinks $appDataDir $shared $paths.Node }
     [void][IO.Directory]::CreateDirectory($appDataDir)
     Set-Content -LiteralPath (Join-Path $appDataDir 'window-state') -Value 'example'
     Uninstall $dir
     foreach ($removed in @($key,$shortcut,$appDataDir,$apps[0].PSPath,(Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater'))) {
         Check (!(Test-Path -LiteralPath $removed)) "removed $removed"
     }
-    foreach ($removed in '.topo','.topows','TopoTopo.Desktop.Package','TopoTopo.Desktop.Workspace') {
+    foreach ($removed in '.topo','.topows','TopoTopo.Desktop.Package','TopoTopo.Desktop.Workspace','topotopo') {
         Check (!(Test-Path -LiteralPath (Join-Path $classes $removed))) "removed $removed registration"
     }
     Check ((Get-FileHash -LiteralPath $package).Hash -eq $original -and (Get-Content $prefs) -eq 'preserve') 'package and shared preferences preserved'
     Check ([Environment]::GetEnvironmentVariable('Path','User') -ceq $userPath) 'user PATH preserved'
 
+    $otherProtocol = 'HKEY_CURRENT_USER\Software\Classes\topotopo\shell\open\command'
+    $otherHandler = '"other-handler.exe" "%1"'
+    [Microsoft.Win32.Registry]::SetValue($otherProtocol, '', $otherHandler)
     $legacy = @{ '.topo'='TopoTopo.Package'; '.topows'='TopoTopo.Workspace' }
     $oldCommand = '"C:\old\topotopo-open.exe" "%1"'
     $registry = 'HKEY_CURRENT_USER\Software\Classes'
@@ -195,6 +285,7 @@ try {
     Uninstall $dir
     Check ((Get-Item -LiteralPath "$classes\.topo").GetValue('') -eq 'Other.Package' -and (Get-Item -LiteralPath "$classes\.topows").GetValue('') -eq 'Other.Workspace') 'prior and newly chosen handlers preserved'
     Check ((Get-Item -LiteralPath "$classes\.topo\OpenWithProgids").GetValueNames() -contains 'Other.Package') 'other Open With option preserved'
+    Check ([Microsoft.Win32.Registry]::GetValue($otherProtocol, '', '') -eq $otherHandler) 'unrelated protocol handler preserved'
     Set-Content -LiteralPath (Join-Path $PSScriptRoot 'passed.txt') -Value 'passed'
 } catch {
     Write-Output $_.Exception.Message

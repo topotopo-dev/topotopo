@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ID_RE } from './graph/scope.ts';
-import { MANIFEST_EXT, topoFiles } from './session.ts';
+import { isPortableFile, MANIFEST_EXT, topoFiles } from './session.ts';
 import { engineTypeOf } from './engines.ts';
 import { oldManifest, readManifestFile, slugify, workspaceFileIn } from './package.ts';
 import type { PackageManifest } from './package.ts';
@@ -114,14 +114,14 @@ export function unscanned(root: string, dir: string, o: ScanOptions = {}): strin
   const top = path.resolve(root), r = path.relative(top, path.resolve(dir));
   if (!r || r.startsWith('..') || path.isAbsolute(r)) return null;
   const parts = r.split(path.sep), engine = o.engine ? folderKey(o.engine) : null;
-  let files = filesIn(top);
+  let files = filesIn(top).filter((f) => !isTopo(f) || !isPortableFile(path.join(top, f)));
   if (files.some(isTopo)) return `${top} is a package itself (${files.find(isTopo)}), and the scan enters no package`;
   for (let i = 0, d = top; i < parts.length; i++) {
     const rel = parts.slice(0, i + 1).join('/'), name = skippedName(parts[i], files);
     if (name) return `${rel}: ${name}, which the scan never enters`;
     if (i + 1 > SCAN_DEPTH) return `${rel}: more than ${SCAN_DEPTH} folders below ${top}, deeper than the scan looks`;
     d = path.join(d, parts[i]);
-    files = filesIn(d);
+    files = filesIn(d).filter((f) => !isTopo(f) || !isPortableFile(path.join(d, f)));
     const folder = skippedFolder(d, files, engine);
     if (folder) return `${rel}: ${folder}, which the scan does not enter`;
     if (i < parts.length - 1 && files.some(isTopo)) return `${rel}: a package (${files.find(isTopo)}), which the scan never enters`;
@@ -161,7 +161,7 @@ function scanNow(name: string, rootDir: string, o: ScanOptions): Scan {
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }).sort(byName); } catch { return; }
     const files = entries.filter((e) => e.isFile()).map((e) => e.name);
-    const tops = files.filter(isTopo);
+    const tops = files.filter((f) => isTopo(f) && !isPortableFile(path.join(dir, f)));
     if (rel) {
       // another workspace (listed, not scanned), another engine project than the workspace's own, a TopoTopo checkout
       // (its test fixtures and built-in packages are not the workspace's)
@@ -211,7 +211,7 @@ export function scanSingle(name: string, dir: string): Scan {
   const root = path.resolve(dir);
   const out: Scan = { name, root, packages: [], problems: [], workspaces: [] };
   let files: string[];
-  try { files = fs.readdirSync(root).filter((f) => f.endsWith(MANIFEST_EXT) && f.length > MANIFEST_EXT.length).sort(); }
+  try { files = fs.readdirSync(root).filter((f) => isTopo(f) && !isPortableFile(path.join(root, f))).sort(); }
   catch { out.problems.push(`no folder ${root}`); return out; }
   if (files.length !== 1) { out.problems.push(`${root} holds ${files.length ? files.join(', ') : `no ${MANIFEST_EXT} file`}: a package has one ${MANIFEST_EXT} file, whose name is its id`); return out; }
   const id = files[0].slice(0, -MANIFEST_EXT.length), abs = path.join(root, files[0]);

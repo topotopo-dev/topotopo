@@ -26,7 +26,7 @@ import { manifestAt, program, slugify, writeAtomic } from '../package.ts';
 import { GODOT_PLUGIN_IGNORED, godotProjectOf } from '../engines.ts';
 import { setInstall } from '../config.ts';
 import { forgetScans } from '../scan.ts';
-import { MANIFEST_EXT } from '../session.ts';
+import { isPortableFile, MANIFEST_EXT, topoFiles } from '../session.ts';
 import { TOPOTOPO_VERSION } from './version.ts';
 import { engineSha256 } from './engine-code.ts';
 import { freshness, readRecord } from './cook.ts';
@@ -277,7 +277,7 @@ export function godotWalk(root: string, visit: (dir: string, files: string[]) =>
   walk(path.resolve(root), 0);
 }
 
-const topoIn = (files: string[]) => files.filter((f) => f.endsWith(MANIFEST_EXT) && f.length > MANIFEST_EXT.length).sort(byCode);
+const topoIn = (dir: string, files: string[]) => files.filter((f) => f.endsWith(MANIFEST_EXT) && f.length > MANIFEST_EXT.length && !isPortableFile(path.join(dir, f))).sort(byCode);
 
 /**
  * A .topo that is a published copy, not a package: one beside a version.json, in a topotopo-packages/ folder, or in
@@ -291,7 +291,7 @@ export function isPublishedCopy(topo: string): boolean {
     if (up === d) return false;
     const name = path.basename(d).toLowerCase();
     if (name === 'topotopo-packages') return true;
-    if ((name === 'versions' || name === 'packages') && topoIn(fs.readdirSync(up).filter((f) => isFile(path.join(up, f)))).length) return true;
+    if ((name === 'versions' || name === 'packages') && topoFiles(up).length) return true;
     d = up;
   }
 }
@@ -299,7 +299,7 @@ export function isPublishedCopy(topo: string): boolean {
 /** Every .topo Godot's scan of a project sees, with whether it is a published copy. */
 export function godotTopos(project: string): { topo: string; copy: boolean }[] {
   const out: { topo: string; copy: boolean }[] = [];
-  godotWalk(project, (dir, files) => { for (const f of topoIn(files)) out.push({ topo: path.join(dir, f), copy: isPublishedCopy(path.join(dir, f)) }); });
+  godotWalk(project, (dir, files) => { for (const f of topoIn(dir, files)) out.push({ topo: path.join(dir, f), copy: isPublishedCopy(path.join(dir, f)) }); });
   return out;
 }
 
@@ -312,10 +312,11 @@ export function cookTargets(target: string): string[] {
   const abs = path.resolve(target);
   if (isFile(abs)) {
     if (!abs.endsWith(MANIFEST_EXT)) throw new SetupError(`${target} is no package manifest (<id>${MANIFEST_EXT}), package folder or folder`);
+    if (isPortableFile(abs)) throw new SetupError(`use topotopo unpack to extract ${target} to a package folder before cooking`);
     return [abs];
   }
   if (!isDir(abs)) throw new SetupError(`no such file or folder: ${target}`);
-  const own = topoIn(fs.readdirSync(abs).filter((f) => isFile(path.join(abs, f))));
+  const own = topoFiles(abs);
   if (own.length) return [path.join(abs, own[0])];
   const out: string[] = [];
   const walk = (dir: string, depth: number) => {
@@ -324,7 +325,7 @@ export function cookTargets(target: string): string[] {
     const files = entries.filter((e) => e.isFile()).map((e) => e.name);
     if (depth > 0) {
       if (files.includes('.gdignore') || files.includes('project.godot')) return;
-      const t = topoIn(files);
+      const t = topoIn(dir, files);
       if (t.length) { out.push(path.join(dir, t[0])); return; }
     }
     if (depth >= 32) return;

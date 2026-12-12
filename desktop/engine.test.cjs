@@ -58,6 +58,26 @@ test('file identity requires a real file and resolves its folder', async t => {
   await assert.rejects(canonicalDir(dir));
 });
 
+test('a portable download opens its own imported copy and never a manifest in Downloads', async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'topotopo-desktop-import-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const downloads = path.join(tmp, 'Downloads');
+  const folder = path.join(tmp, 'imports', 'copy');
+  const file = path.join(downloads, 'House (1).TOPO');
+  const manifest = path.join(folder, 'house.topo');
+  await fs.mkdir(downloads);
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(downloads, 'unrelated.topo'), '{}');
+  await fs.writeFile(file, Buffer.from([0x50, 0x4b, 3, 4]));
+  await fs.writeFile(manifest, '{}');
+  const imported = [];
+  assert.equal(await canonicalDir(file, archive => { imported.push(archive); return manifest; }), await fs.realpath(folder));
+  assert.deepEqual(imported, [await fs.realpath(file)]);
+  assert.equal(await canonicalDir(manifest, () => assert.fail('manifest should open directly')), await fs.realpath(folder));
+  await assert.rejects(canonicalDir(file, async () => { throw new Error('failed import'); }), /failed import/);
+  await assert.rejects(canonicalDir(file, () => 'relative.topo'), /Invalid portable/);
+});
+
 test('drops accept only existing absolute package and workspace file paths', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'topotopo-drop-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

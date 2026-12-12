@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type http from 'node:http';
-import { graphFiles, MANIFEST_EXT, readGraphFile, registerAssets } from '../session.ts';
+import { graphFiles, isPortableFile, MANIFEST_EXT, readGraphFile, registerAssets } from '../session.ts';
 import { engineAbove, engineTypeOf, godotProjectOf } from '../engines.ts';
 import type { EngineType } from '../engines.ts';
 import { Engine } from '../graph/engine.ts';
@@ -370,7 +370,7 @@ function peek(abs: string, rel: string): Omit<FolderEntry, 'name' | 'rel'> {
   const project = files.find((f) => engineTypeOf(f));
   if (project) out.engine = { type: engineTypeOf(project)!, title: engineTitle(path.join(abs, project)) };
   if (workspaceFileIn(files)) out.workspace = true;
-  if (files.some(isTopo)) out.package = true;
+  if (files.some(f => isTopo(f) && !isPortableFile(path.join(abs, f)))) out.package = true;
   const image = shown.filter((f) => kindOf(f) === 'image').sort(byName)[0];
   out.folders = entries.filter((e) => e.isDirectory() && !plumbing(e.name, files)).length;
   if (image) out.image = `${rel}/${image}`;
@@ -392,7 +392,7 @@ export function listFolder(abs: string, rel: string, root?: string): Listing {
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { entries = []; }
   const fileNames = entries.filter((e) => e.isFile()).map((e) => e.name);
-  const out: Listing = { folders: [], files: [], notes: [], engineAssets: 0, topo: fileNames.filter(isTopo).sort() };
+  const out: Listing = { folders: [], files: [], notes: [], engineAssets: 0, topo: fileNames.filter(f => isTopo(f) && !isPortableFile(path.join(abs, f))).sort() };
   const sidecars: string[] = [];
   for (const e of entries.sort((a, b) => byName(a.name, b.name))) {
     let dir = e.isDirectory(), file = e.isFile();

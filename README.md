@@ -116,6 +116,30 @@ Choose **Make it a package** after opening a plain folder, or use
 Both actions open the new package in the editor. If a file or folder fails to open, the browser shows what happened
 and what to try next.
 
+**Share an editable package.** A portable `.topo` contains the graphs, assets, referenced inputs and dependency
+copies in one ZIP archive. The original package keeps its usual folder layout and JSON manifest.
+
+```bash
+topotopo pack parts parts.topo
+topotopo pack parts parts-with-exports.topo --include-bakes
+topotopo open parts.topo
+topotopo unpack parts.topo parts-copy
+```
+
+`pack` includes a cached thumbnail when it matches the package. It does no cooking. Use `--include-bakes` to
+add the current 3D preview, if available, and existing exports. Check that the exports are current before sharing.
+Linked packages become local snapshots. Use literal paths under `inputs/` or variables bound
+to those paths. Keep media self-contained, for example use GLB for a mesh with textures. The limit is 4,096 files
+and 256 MiB both compressed and expanded. Check your graphs, assets and media for private information before
+sharing. Only open projects from trusted sources.
+
+`open` extracts a download into the TopoTopo home folder under `imports/` and opens that working copy in the
+editor. Open the same download again to resume your edits. The download stays unchanged. Use `unpack` to choose
+a new destination or to inspect the project before opening it. Neither command replaces an existing package.
+Run `topotopo unpack parts.topo --reuse` to print the path to the editable manifest, extracting it if needed.
+For TopoTopo 0.6.5 or earlier, rename a portable download to `.zip`, extract it into a new folder and open the
+`.topo` inside that folder.
+
 Run `topotopo --version` for the installed version or `npm view topotopo version` for the latest on npm. See the
 [release notes](https://github.com/topotopo-dev/topotopo/blob/main/docs/release/). To try unreleased changes, build the tarball from a clone: `npm pack`, then
 `npm install -g ./topotopo-<version>.tgz` (or, without `-g`, into a folder of your own).

@@ -14,6 +14,11 @@ on:
       - 'assets/icons/**'
       - '.github/workflows/windows-installer.yml'
   workflow_dispatch:
+    inputs:
+      check_bench:
+        description: Open two public Bench projects with the installed Windows protocol handler
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,7 +50,9 @@ jobs:
           npm --prefix desktop run installer -- "$env:RUNNER_TEMP\$name" "$env:RUNNER_TEMP\topotopo-setup"
       - name: Install, cook and uninstall as a fresh standard user
         shell: pwsh
+        env:
+          CHECK_BENCH: ${{ inputs.check_bench }}
         run: |
           $setup = @(Get-ChildItem "$env:RUNNER_TEMP\topotopo-setup\app\TopoTopo-Setup-*-x64.exe")
           if ($setup.Count -ne 1) { throw 'Expected one x64 setup executable' }
-          ./desktop/test-install.ps1 -Installer $setup[0].FullName
+          ./desktop/test-install.ps1 -Installer $setup[0].FullName -CheckBench:($env:CHECK_BENCH -eq 'true')

@@ -229,6 +229,8 @@ if (!argv.length || argv.includes('-h') || argv.includes('--help')) {
     `       ${prog} web [--port 7340] [--library <folder>] [--no-bake] [--json]   (the web app: the registered workspaces and every library's packages, stable links for a board)`,
     `       ${prog} open [<file.topo | file.topows | folder>]   (open a package or workspace in the browser, starting the web app unseen when none runs; no path: the home page; open --stop stops that web app; $TOPOTOPO_HOME names the TopoTopo folder, $TOPOTOPO_BROWSER_LOG a file to write the address to instead of opening a browser)`,
     '         The web app started by open stops after two minutes with no open pages or running editors, once any running bake finishes.',
+    `       ${prog} pack <package folder> <file.topo> [--include-bakes]   (portable copy with inputs and a current thumbnail, optionally exports and the cached preview)`,
+    `       ${prog} unpack <file.topo> <new folder> | --reuse   (extract without cooking, or print the editable manifest path used by open)`,
     `       ${prog} library add <name> <folder> | remove <name> | list | new <library or workspace> <folder/name> [--title t] [--tags a,b] | bake <package>|--stale|--all   (registered libraries)`,
     `       ${prog} edit [folder] [--port 7341]   (the live viewer on a package, default the current folder's)`,
     '       a package and the packages it uses (a folder named must exist; default: the current folder\'s package; kinds: ' + KINDS.join(', ') + '; --help-topic packages):',
@@ -314,6 +316,24 @@ if (argv[0] === 'refresh') {
   writeAtomic(file, JSON.stringify(r.graph, null, 2));
   console.log(`${existed ? 'refreshed' : 'wrote'} ${file}`);
   for (const n of refreshNotes(r)) console.log(n);
+  process.exit(0);
+}
+
+if (argv[0] === 'pack' || argv[0] === 'unpack') {
+  const [cmd, from, to, flag] = argv;
+  const pack = cmd === 'pack';
+  const reuse = !pack && to === '--reuse';
+  if (!from || !to || from.startsWith('-') || (to.startsWith('-') && !reuse) || (argv.length !== 3 && !(pack && argv.length === 4 && flag === '--include-bakes')))
+    fail(`usage: ${prog} ${pack ? 'pack <package folder> <file.topo> [--include-bakes]' : 'unpack <file.topo> <new folder> | --reuse'}`);
+  const { packPortable, unpackPortable, openPortable } = await import('./host/portable.ts');
+  try {
+    if (pack) console.log(`wrote ${to} (${packPortable(from, to, !!flag)} bytes)`);
+    else if (reuse) {
+      const { topotopoHome } = await import('./host/open.ts');
+      console.log(openPortable(from, topotopoHome()));
+    }
+    else console.log(`unpacked ${unpackPortable(from, to)}`);
+  } catch (e) { fail(`${prog} ${cmd}: ${(e as Error).message}`); }
   process.exit(0);
 }
 

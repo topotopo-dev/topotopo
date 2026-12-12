@@ -168,9 +168,21 @@ export const PACKAGE_FOLDERS = ['graphs', 'assets', 'exports', 'inputs'];
 /** The extension of a package's manifest: a package is a folder holding one <id>.topo file (src/package.ts). */
 export const MANIFEST_EXT = '.topo';
 
-/** The .topo files directly in a folder, by name, sorted: one makes it a package. */
+/** A portable .topo is an archive to import. Its parent (often a downloads folder) is not a package. */
+export function isPortableFile(file: string): boolean {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    const fd = fs.openSync(file, 'r');
+    try {
+      const b = Buffer.alloc(4);
+      return fs.readSync(fd, b, 0, 4, 0) === 4 && b.readUInt32LE(0) === 0x04034b50;
+    } finally { fs.closeSync(fd); }
+  } catch { return false; } // a regular manifest reader will report an unreadable file
+}
+
+/** The .topo manifests directly in a folder, by name, sorted: one makes it a package. */
 export function topoFiles(dir: string): string[] {
-  try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(MANIFEST_EXT) && e.name.length > MANIFEST_EXT.length).map((e) => e.name).sort(); }
+  try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(MANIFEST_EXT) && e.name.length > MANIFEST_EXT.length && !isPortableFile(path.join(dir, e.name))).map((e) => e.name).sort(); }
   catch { return []; }
 }
 

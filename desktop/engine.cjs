@@ -20,9 +20,22 @@ function fileArgument(argv, cwd) {
   const file = argv.find(arg => /\.(topo|topows)$/i.test(arg));
   return file ? { kind: /\.topows$/i.test(file) ? 'workspace' : 'package', file: path.resolve(cwd, file) } : null;
 }
-async function canonicalDir(file) {
+async function canonicalDir(file, importPackage) {
   const resolved = await fs.realpath(file);
   if (!(await fs.stat(resolved)).isFile()) throw new Error(`Not a file: ${file}`);
+  // A portable .topo in Downloads names the archive itself. Sending that folder to /api/open could select
+  // a different manifest. Ask our own bundled engine to prepare the same editable copy as the CLI first.
+  if (/\.topo$/i.test(file)) {
+    const fd = await fs.open(resolved, 'r');
+    const header = Buffer.alloc(4);
+    try { await fd.read(header, 0, 4, 0); } finally { await fd.close(); }
+    if (header.readUInt32LE(0) === 0x04034b50) {
+      if (!importPackage) throw new Error('Expected an unpacked manifest');
+      const manifest = await importPackage(resolved);
+      if (!path.isAbsolute(manifest) || !manifest.endsWith('.topo')) throw new Error('Invalid portable import response');
+      return canonicalDir(manifest);
+    }
+  }
   return fs.realpath(path.dirname(resolved));
 }
 async function droppedFile(file) {
@@ -129,6 +142,20 @@ class Engine {
     if (!base || base.pathname !== '/' || base.search || base.hash) throw new Error('Invalid engine startup URL');
     this.base = base;
     return base;
+  }
+  async editableDir(file) {
+    return canonicalDir(file, archive => this.unpackPortable(archive));
+  }
+  async unpackPortable(archive) {
+    return new Promise((resolve, reject) => {
+      const args = [path.join(this.dir, 'dist', 'cli.js'), 'unpack', archive, '--reuse'];
+      execFile(path.join(this.dir, 'node.exe'), args, { cwd: this.dir, windowsHide: true, timeout: 75000 }, (error, stdout) => {
+        const manifest = stdout?.trimEnd();
+        if (error) reject(error);
+        else if (!manifest || !path.isAbsolute(manifest) || !manifest.endsWith('.topo')) reject(new Error('Invalid portable import response'));
+        else resolve(manifest);
+      });
+    });
   }
   async open(target) {
     const result = await json(await request(new URL('/api/open', this.base), { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ ...target, ...(target.kind === 'package' ? { edit: true } : {}) }) }));

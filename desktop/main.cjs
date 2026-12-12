@@ -6,9 +6,15 @@ const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const {
   Engine, EngineLog, EngineResponseError, editRoute, fileArgument, droppedFile,
-  localUrl, canonicalDir, folderKey, workspaceKey,
+  localUrl, folderKey, workspaceKey,
 } = require('./engine.cjs');
 const { startUpdates } = require('./updates.cjs');
+const { benchArgument, importBench } = require('./bench.cjs');
+
+function launchTarget(argv, cwd) {
+  const bench = benchArgument(argv);
+  return bench === undefined ? fileArgument(argv, cwd) : bench;
+}
 
 const BACKGROUND = '#1f2124';
 const WINDOW_KINDS = ['home', 'workspace', 'package'];
@@ -92,7 +98,7 @@ function splashPage(mark, message) {
 
 function runDesktop() {
   const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, screen, shell } = require('electron');
-  const initial = fileArgument(process.argv.slice(1), process.cwd());
+  const initial = launchTarget(process.argv.slice(1), process.cwd());
   // Resolve paths in the launching process, before Electron or Windows can change argv.
   if (!app.requestSingleInstanceLock({ target: initial })) {
     app.quit();
@@ -136,6 +142,7 @@ function runDesktop() {
     const loads = new Map();
     const shown = new WeakSet();
     const pickerWindows = new WeakSet();
+    const shutdownSignal = new AbortController();
     let phase = 'starting';
     let draining = false;
 
@@ -374,8 +381,18 @@ function runDesktop() {
     }
     async function openTarget(target) {
       if (!target) return load(windowFor('home', 'home'), engine.base.href);
+      if (target.kind === 'bench') {
+        try {
+          const file = await importBench(target.key, archive => engine.unpackPortable(archive), shutdownSignal.signal);
+          active();
+          target = { kind: 'package', file };
+        } catch (err) {
+          report(err, 'Could not open this Bench project. Try downloading it from the Bench instead.');
+          return;
+        }
+      }
       let dir;
-      try { dir = await canonicalDir(target.file); } catch (err) {
+      try { dir = await engine.editableDir(target.file); } catch (err) {
         report(err, 'TopoTopo could not read this file. Check that the file exists and you have permission to open it.');
         return;
       }
@@ -436,6 +453,7 @@ function runDesktop() {
       if (phase === 'starting') queue.shift();
       else if (draining && queue[0] === null) queue.shift();
       phase = 'stopping';
+      shutdownSignal.abort();
       if (!splash.isDestroyed()) splash.destroy();
       for (const { win } of windows.values()) if (!win.isDestroyed()) win.destroy();
       await engine.stop();
@@ -489,7 +507,7 @@ function runDesktop() {
   }
 
   app.on('second-instance', (_event, argv, cwd, data) => {
-    enqueue(data?.target ?? fileArgument(argv.slice(1), cwd));
+    enqueue(data && Object.hasOwn(data, 'target') ? data.target : launchTarget(argv.slice(1), cwd));
   });
   app.on('window-all-closed', () => session?.shutdown());
   app.on('before-quit', event => {
@@ -512,4 +530,4 @@ function runDesktop() {
 }
 
 if (process.versions.electron) runDesktop();
-module.exports = { readWindowState, writeWindowState, restoreBounds };
+module.exports = { readWindowState, writeWindowState, restoreBounds, launchTarget };

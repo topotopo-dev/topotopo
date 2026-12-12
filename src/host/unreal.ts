@@ -43,7 +43,7 @@ import type { GltfExportOptions } from '../io/gltf.ts';
 import { manifestAt, program, writeAtomic } from '../package.ts';
 import { unrealSees } from '../engines.ts';
 import { setInstall } from '../config.ts';
-import { MANIFEST_EXT } from '../session.ts';
+import { MANIFEST_EXT, topoFiles } from '../session.ts';
 import { TOPOTOPO_VERSION } from './version.ts';
 import { engineSha256 } from './engine-code.ts';
 import { freshness, oldFiles, readRecord } from './cook.ts';
@@ -498,7 +498,7 @@ export function unrealStatus(project: string): UnrealStatus {
     for (const topo of cookTargets(c)) res.inPlugins.push({ topo: posix(path.relative(proj, topo)), text: inPluginText(posix(path.relative(proj, path.dirname(topo))), path.basename(path.dirname(c))) });
   }
   const topos = contentFolders(proj).flatMap((c) => {
-    const direct = fs.readdirSync(c).filter((f) => f.endsWith(MANIFEST_EXT) && f.length > MANIFEST_EXT.length).map((f) => path.join(c, f));
+    const direct = topoFiles(c).map((f) => path.join(c, f));
     res.root.push(...direct.map((t) => posix(path.relative(proj, t))));
     return direct.length ? [] : cookTargets(c);
   });

@@ -30,7 +30,7 @@ import { VERSION_RE, WORKSPACE_PACKAGES, initPackage, locate, manifestAt, oldWor
 import type { WorkspaceManifest } from '../workspace.ts';
 import { folderKey, forgetScans, forgetScansOf, scanLibraryFolder, scanSingle, scanTree, unscanned } from '../scan.ts';
 import { engineTypeOf } from '../engines.ts';
-import { MANIFEST_EXT, graphFiles, readGraphFile } from '../session.ts';
+import { MANIFEST_EXT, graphFiles, isPortableFile, readGraphFile } from '../session.ts';
 import { packagesNamedIn } from '../graph/packages.ts';
 import type { BakeState, LibraryScan, Package, PlaceRef } from './library.ts';
 import type { LibraryRef, WebConfig } from '../config.ts';
@@ -762,7 +762,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     const opens = (at: string) => { try { fs.opendirSync(at).closeSync(); return true; } catch { return false; } };
     const folders = entries.filter((e) => (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(dir, e.name)) && opens(path.join(dir, e.name)))) && !hidden(e.name)).map((e) => e.name).sort(byName).slice(0, BROWSE_MAX)
       .map((name) => ({ name, path: path.join(dir, name) }));
-    const topo = files ? entries.filter((e) => e.isFile() && e.name.toLowerCase().endsWith(MANIFEST_EXT)).map((e) => e.name).sort(byName)
+    const topo = files ? entries.filter((e) => e.isFile() && e.name.toLowerCase().endsWith(MANIFEST_EXT) && !isPortableFile(path.join(dir, e.name))).map((e) => e.name).sort(byName)
       .map((name) => ({ name, path: path.join(dir, name) })) : [];
     return { dir, parent, places, folders, files: topo, ...(entries.length > BROWSE_MAX ? { cut: true } : {}), ...(error ? { error } : {}) };
   };

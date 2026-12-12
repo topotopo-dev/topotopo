@@ -89,7 +89,7 @@ export interface PackageData extends CardData {
   thumb: boolean;
   /** its default asset in the editor (a built-in package's in its try copy) */
   defaultOutputOpen?: string;
-  bake: { at: number; ok: boolean; error?: string; ms?: number; glb?: boolean; points?: number; prims?: number; warnings?: string[] } | null;
+  bake: { at: number; ok: boolean; error?: string; ms?: number; glb?: boolean; portable?: boolean; points?: number; prims?: number; warnings?: string[] } | null;
   created: string;
   /** absolute URLs for the copy boxes (the board pastes them) */
   share: { link: string; thumb: string; embed: string };
@@ -648,7 +648,7 @@ export function previewPlaceholder(status: CardData['status'], b: PackageData['b
 
 export function folderBakeWords(status: CardData['status'], b: PackageData['bake']) {
   const active = FOLDER_BAKE[status] ?? '';
-  const line = active || (!b ? 'Not baked yet.' : b.ok
+  const line = active || (!b ? 'Not baked yet.' : b.portable ? (b.glb ? 'Imported 3D preview' : 'Imported thumbnail') : b.ok
     ? `Baked ${when(b.at)} in ${((b.ms ?? 0) / 1000).toFixed(1)} s · ${(b.points ?? 0).toLocaleString('en')} points, ${(b.prims ?? 0).toLocaleString('en')} prims${b.glb ? '' : ' · no 3D preview (too large)'}`
     : `Bake failed ${when(b.at)}`);
   return { active, line };
