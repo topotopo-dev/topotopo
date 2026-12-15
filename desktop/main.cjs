@@ -1,14 +1,15 @@
 'use strict';
 
+const launchTime = Date.now();
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const {
   Engine, EngineLog, EngineResponseError, editRoute, fileArgument, droppedFile,
-  localUrl, folderKey, workspaceKey,
+  localUrl, folderKey, workspaceKey, canonicalDir,
 } = require('./engine.cjs');
-const { startUpdates } = require('./updates.cjs');
+const { Drafts } = require('./drafts.cjs');
 const { benchArgument, importBench } = require('./bench.cjs');
 
 function launchTarget(argv, cwd) {
@@ -16,7 +17,15 @@ function launchTarget(argv, cwd) {
   return bench === undefined ? fileArgument(argv, cwd) : bench;
 }
 
-const BACKGROUND = '#1f2124';
+// drain() keeps the active request at the head until its editor has loaded.
+// The next deliberate click after that still opens an independent draft.
+function enqueueOpen(queue, target) {
+  if (target?.kind === 'bench' && queue.some(item => item?.kind === 'bench' && item.key === target.key)) return false;
+  queue.push(target);
+  return true;
+}
+
+const BACKGROUND = '#fff6e9';
 const WINDOW_KINDS = ['home', 'workspace', 'package'];
 
 function readWindowState(file) {
@@ -85,14 +94,18 @@ function splashPage(mark, message) {
   const escape = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const content = message
     ? '<h1>TopoTopo could not start</h1><p>' + escape(message) + '</p><button onclick="window.close()">Close</button>'
-    : '<h1>Starting TopoTopo…</h1>';
+    : '<h1 class="brand">TopoTopo</h1><div class="track" role="progressbar" aria-labelledby="stage" aria-valuenow="5">' +
+      '<div id="fill"></div></div><div id="stage" role="status">Starting Studio…</div>';
   return 'data:text/html;charset=utf-8,' + encodeURIComponent(
     '<!doctype html><html lang="en"><meta charset="utf-8"><title>TopoTopo</title>' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
-    '<style>html{color-scheme:dark;background:' + BACKGROUND + ';color:#d6d9dd;font:14px "Segoe UI",sans-serif}' +
+    '<style>html{color-scheme:light;background:' + BACKGROUND + ';color:#191711;font:14px "Segoe UI",sans-serif}' +
     'body{min-height:100vh;margin:0;display:grid;place-items:center;text-align:center}' +
     'main{padding:16px;max-width:360px}h1{font-size:20px;margin:0}p{line-height:1.45;overflow-wrap:anywhere;white-space:pre-line}' +
-    'button{font:inherit;padding:5px 20px;cursor:pointer}</style>' +
+    '.brand{font:900 34px/1 "Segoe UI",sans-serif;letter-spacing:-1.6px}.track{width:218px;height:7px;margin:28px auto 12px;background:#eaded0;border-radius:4px;overflow:hidden}' +
+    '#fill{height:100%;width:5%;background:#f65b1b;border-radius:inherit;transition:width .23s ease-out;animation:breathe 1.4s ease-in-out infinite alternate}#stage{font-size:14px;color:#625c53}' +
+    '@keyframes breathe{to{background:#ff9850}}@media(prefers-reduced-motion:reduce){#fill{transition:none;animation:none}}' +
+    'button{font:inherit;padding:6px 20px;cursor:pointer;border:none;background:#191711;color:white;box-shadow:2px 2px #f65b1b}</style>' +
     '<main><img alt="" width="76" height="76" src="data:image/svg+xml;base64,' + mark + '">' + content + '</main>');
 }
 
@@ -105,7 +118,7 @@ function runDesktop() {
     return;
   }
   app.setAppUserModelId('dev.topotopo.desktop');
-  nativeTheme.themeSource = 'dark';
+  nativeTheme.themeSource = 'light';
   Menu.setApplicationMenu(null);
 
   const queue = [initial];
@@ -116,10 +129,12 @@ function runDesktop() {
     ? path.join(process.resourcesPath, 'mark.svg')
     : path.join(__dirname, '../docs/brand/mark.svg');
   let session;
+  let sessionStarted = false;
   let updates;
   let restartForUpdate = false;
   ipcMain.handle('topotopo:pick-folder', (event, title) => session?.pickFolder(event, title) ?? null);
   ipcMain.handle('topotopo:open-file', event => session?.openFile(event) ?? false);
+  ipcMain.handle('topotopo:document', (event, action) => session?.documentAction(event, action) ?? null);
   ipcMain.handle('topotopo:update-status', event => session?.isHome(event) ? updates?.status() ?? null : null);
   ipcMain.handle('topotopo:update-restart', event => {
     // A cached installer can disappear between the home window's click and this request.
@@ -129,13 +144,16 @@ function runDesktop() {
   });
 
   function enqueue(target) {
-    queue.push(target);
+    if (!enqueueOpen(queue, target)) return;
     session?.drain();
   }
 
   function startSession() {
+    const since = sessionStarted ? Date.now() : launchTime;
+    sessionStarted = true;
     const log = new EngineLog(userData);
     const engine = new Engine(process.resourcesPath, log);
+    const drafts = new Drafts(path.resolve(process.env.TOPOTOPO_HOME ?? path.join(os.homedir(), '.topotopo')), engine);
     const windows = new Map();
     const editors = new Map(); // editor origin -> window, folder and current route
     const pending = new Map();
@@ -157,17 +175,16 @@ function runDesktop() {
         throw new Error('The engine is closing');
       }
     }
-    function createWindow(options, engineOrigin) {
+    function createWindow(options, engineOrigin, editorOrigin) {
       const win = new BrowserWindow({
         ...options, show: false, backgroundColor: BACKGROUND,
         webPreferences: {
           sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: !app.isPackaged,
           // A file dropped where a page does not take it reaches the app as a file: URL, which it opens or ignores.
           navigateOnDragDrop: true,
-          ...(engineOrigin ? {
-            preload: path.join(__dirname, 'preload.cjs'),
-            additionalArguments: ['--topotopo-origin=' + engineOrigin],
-          } : {}),
+          preload: path.join(__dirname, 'preload.cjs'),
+          additionalArguments: [engineOrigin ? '--topotopo-origin=' + engineOrigin :
+            editorOrigin ? '--topotopo-editor=' + editorOrigin : '--topotopo-startup'],
         },
       });
       installShortcuts(win);
@@ -221,7 +238,7 @@ function runDesktop() {
       void droppedFile(file).then(target => { if (target) enqueue(target); }, err => log.error(err));
     }
 
-    const splash = createWindow({ width: 420, height: 320, resizable: false, maximizable: false, center: true });
+    const splash = createWindow({ width: 420, height: 320, resizable: false, maximizable: false, center: true, title: 'Starting TopoTopo…' });
     splash.webContents.setWindowOpenHandler(({ url }) => {
       if (isFileUrl(url)) openDropped(url);
       return { action: 'deny' };
@@ -231,11 +248,20 @@ function runDesktop() {
       if (event.isMainFrame && !event.initiator && isFileUrl(event.url)) openDropped(event.url);
     });
     splash.webContents.on('will-redirect', event => event.preventDefault());
-    const splashReady = new Promise(resolve => {
-      splash.once('ready-to-show', () => resolve(true));
-      splash.once('closed', () => resolve(false));
-    });
     let mark = '';
+    let lastStep = '', lastValue = -1;
+    function progress(step, value) {
+      if (phase === 'stopping' || (step === lastStep && value === lastValue)) return;
+      if (step !== lastStep) log.write('Launch +' + (Date.now() - since) + ' ms · ' + step + '\n');
+      lastStep = step;
+      lastValue = value;
+      if (!splash.isDestroyed()) {
+        splash.webContents.send('topotopo:startup', step, value);
+        splash.setProgressBar(value / 100);
+      } else if (draining) {
+        for (const { win } of windows.values()) if (!win.isDestroyed()) win.setProgressBar(value / 100);
+      }
+    }
 
     function focus(win) {
       if (!shown.has(win)) return;
@@ -244,13 +270,13 @@ function runDesktop() {
       win.focus();
     }
 
-    function windowFor(key, kind) {
+    function windowFor(key, kind, editorOrigin) {
       active();
       const existing = windows.get(key);
       if (existing && !existing.win.isDestroyed()) { focus(existing.win); return existing; }
       const saved = state[kind];
       const bounds = restoreBounds(saved, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
-      const win = createWindow(bounds, kind === 'package' ? undefined : engine.base.origin);
+      const win = createWindow(bounds, kind === 'package' ? undefined : engine.base.origin, editorOrigin);
       const entry = { win };
       windows.set(key, entry);
       let timer;
@@ -273,7 +299,16 @@ function runDesktop() {
         shown.add(win);
         if (saved?.maximized) win.maximize();
         win.show();
-        if (!splash.isDestroyed()) splash.destroy();
+        if (!splash.isDestroyed()) {
+          splash.destroy();
+          log.write('First window shown +' + (Date.now() - since) + ' ms\n');
+          // Don't load the updater and its dependency tree on the splash's critical path.
+          if (updates === undefined) setImmediate(() => {
+            if (phase !== 'running' || updates !== undefined) return;
+            try { updates = require('./updates.cjs').startUpdates({ app, notify: status => session?.updateStatus(status) }); }
+            catch (err) { log.error(err); }
+          });
+        }
       });
       win.on('closed', () => {
         clearTimeout(timer);
@@ -325,27 +360,129 @@ function runDesktop() {
       loads.set(win, { url, task });
       return task;
     }
-    // graph: the graph the editor shows first (an asset clicked in the web app), also in an editor window already open
-    async function showEditor(route, expectedDir, graph = null) {
-      active();
-      let task = pending.get(route);
-      if (!task) {
-        task = engine.editor(route).finally(() => pending.delete(route));
-        pending.set(route, task);
+    function findDocument(file) {
+      return [...editors.values()].find(record => record.draft.file && folderKey(record.draft.file) === folderKey(file));
+    }
+    async function saveDocument(record, saveAs) {
+      const { draft, win } = record;
+      let destination;
+      if (saveAs || !draft.file) {
+        const name = draft.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/\.topo$/i, '').trim() || 'Project';
+        const picked = await dialog.showSaveDialog(win, {
+          title: 'Save project as', defaultPath: path.join(app.getPath('documents'), name + '.topo'),
+          filters: [{ name: 'TopoTopo project', extensions: ['topo'] }],
+          properties: ['showOverwriteConfirmation'],
+        });
+        if (picked.canceled || !picked.filePath) return false;
+        destination = picked.filePath;
+        if (findDocument(destination)) throw new Error('That project is already open. Choose a different name.');
       }
-      const editor = await task;
+      await drafts.save(draft, destination);
+      app.addRecentDocument(draft.file);
+      return true;
+    }
+    const describe = async draft => ({
+      file: draft.file, title: draft.file ? path.parse(draft.file).name : draft.title, dirty: await drafts.dirty(draft),
+    });
+    async function documentAction(event, action) {
+      const frame = event.senderFrame;
+      const record = frame && editors.get(localUrl(frame.url)?.origin);
+      if (phase !== 'running' || !record || event.sender !== record.win.webContents ||
+          frame !== event.sender.mainFrame || new URL(frame.url).pathname !== '/') return null;
+      if (action === 'status') return describe(record.draft);
+      if (!['save', 'saveAs'].includes(action) || record.saving || record.closing) return null;
+      try {
+        record.saving = saveDocument(record, action === 'saveAs');
+        return await record.saving ? await describe(record.draft) : null;
+      } catch (err) {
+        log.error(err);
+        return { error: err.message };
+      } finally { record.saving = null; }
+    }
+    async function closeDocument(record) {
+      const { draft, win } = record;
+      if (record.saving && !await record.saving) return false;
+      if (win.isDestroyed()) return true;
+      // Flush the last slider drag, even if the user closed before its debounce expired.
+      const loaded = localUrl(win.webContents.getURL());
+      const error = loaded && editors.get(loaded.origin) === record && !win.webContents.isCrashed()
+        ? await win.webContents.executeJavaScript('window.flushStudioEdits?.()') : null;
+      if (error || await drafts.dirty(draft)) {
+        const choice = await dialog.showMessageBox(win, {
+          type: 'question', message: 'Save changes to ' + (draft.file ? path.basename(draft.file) : draft.title) + '?',
+          detail: error || '', buttons: ['Save', 'Discard', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
+        });
+        if (choice.response === 2) return false;
+        if (choice.response === 0) {
+          if (error) throw new Error(error);
+          if (!await saveDocument(record, false)) return false;
+          if (await drafts.dirty(draft)) throw new Error('The project changed again. Save before closing.');
+        }
+      }
+      if (!win.isDestroyed()) win.destroy();
+      await drafts.finish(draft).catch(err => log.error(err));
+      return true;
+    }
+    function requestClose(record) {
+      return record.closing ??= closeDocument(record).catch(err => {
+        log.error(err);
+        dialog.showErrorBox('TopoTopo', err.message);
+        return false;
+      }).finally(() => { record.closing = null; });
+    }
+    let quitting = false;
+    async function quit() {
+      if (quitting || phase === 'stopping') return;
+      quitting = true;
+      try {
+        for (const record of [...editors.values()]) {
+          if (!await requestClose(record)) { restartForUpdate = false; return; }
+        }
+        await shutdown();
+      } finally { quitting = false; }
+    }
+    async function openFolder(route, graph) {
+      const { dir, example } = await engine.source(route);
+      active();
+      const existing = [...editors.values()].find(({ draft }) =>
+        folderKey(draft.dir) === folderKey(dir) || (draft.folder && folderKey(path.dirname(draft.file)) === folderKey(dir)));
+      if (existing) {
+        focus(existing.win);
+        if (graph && !existing.closing) {
+          const target = new URL(existing.win.webContents.getURL());
+          target.searchParams.set('graph', graph);
+          await load(existing.entry, target.href);
+        }
+        return;
+      }
+      await showEditor(await drafts.create(dir, true, example), graph);
+    }
+    async function showEditor(draft, graph = null) {
+      active();
+      progress('Opening the project…', 72);
+      const opened = await engine.open({ kind: 'package', dir: draft.dir });
+      const route = editRoute(opened.url, engine.base);
+      if (!route) throw new Error('The engine did not return an editor route');
+      progress('Starting the editor…', 82);
+      const editor = await engine.editor(route);
       active();
       const dir = folderKey(editor.dir);
-      if (expectedDir && dir !== folderKey(expectedDir)) throw new Error('The editor opened a different package');
-      const entry = windowFor('package:' + dir, 'package');
+      if (dir !== folderKey(await fs.promises.realpath(draft.dir))) throw new Error('The editor opened a different package');
+      const entry = windowFor('package:' + dir, 'package', editor.url.origin);
       const { win } = entry;
       for (const [origin, record] of editors) {
         if (record.win === win && origin !== editor.url.origin) editors.delete(origin);
       }
-      editors.set(editor.url.origin, { entry, win, dir, route });
+      const record = { entry, win, dir, route, draft };
+      editors.set(editor.url.origin, record);
+      win.on('close', event => {
+        event.preventDefault();
+        void requestClose(record);
+      });
       const current = localUrl(win.webContents.getURL());
       const target = new URL(editor.url.href);
       if (graph) target.searchParams.set('graph', graph);
+      progress('Preparing the viewport…', 94);
       if (current?.origin !== editor.url.origin || graph) await load(entry, target.href);
     }
     async function routeLink(value) {
@@ -354,7 +491,10 @@ function runDesktop() {
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
       const route = editRoute(url, engine.base);
       if (route) {
-        try { await showEditor(route, undefined, url.searchParams.get('graph')); } catch (err) {
+        try {
+          if (!pending.has(route)) pending.set(route, openFolder(route, url.searchParams.get('graph')).finally(() => pending.delete(route)));
+          await pending.get(route);
+        } catch (err) {
           report(err, 'TopoTopo could not open the package editor. Try opening the package again.');
         }
         return;
@@ -380,23 +520,49 @@ function runDesktop() {
       await shell.openExternal(url.href);
     }
     async function openTarget(target) {
-      if (!target) return load(windowFor('home', 'home'), engine.base.href);
+      if (!target) {
+        progress('Opening your projects…', 80);
+        return load(windowFor('home', 'home'), engine.base.href);
+      }
+      if (target.kind === 'recovery') return showEditor(target.draft);
       if (target.kind === 'bench') {
         try {
-          const file = await importBench(target.key, archive => engine.unpackPortable(archive), shutdownSignal.signal);
-          active();
-          target = { kind: 'package', file };
+          const downloading = fraction => progress('Downloading from Bench…', 30 + Math.round(24 * fraction));
+          downloading(0);
+          const draft = await importBench(target.key, archive => {
+            progress('Preparing a fresh draft…', 56);
+            return drafts.create(archive, false, true);
+          }, shutdownSignal.signal, fetch, downloading);
+          await showEditor(draft);
         } catch (err) {
-          report(err, 'Could not open this Bench project. Try downloading it from the Bench instead.');
-          return;
+          if (err.status === 404 || err.status === 410) {
+            log.error(err);
+            if (phase === 'running') dialog.showErrorBox('TopoTopo', 'This version is unavailable on the public Bench. Download the .topo file from the page and open it directly.');
+          } else report(err, 'Could not open this Bench project. Try downloading it from the Bench instead.');
         }
+        return;
       }
-      let dir;
-      try { dir = await engine.editableDir(target.file); } catch (err) {
+      let dir, draft;
+      try {
+        progress('Reading your file…', 40);
+        const file = await fs.promises.realpath(target.file);
+        const existing = findDocument(file);
+        if (existing) { focus(existing.win); return; }
+        dir = await canonicalDir(file, async archive => {
+          progress('Preparing a draft…', 56);
+          draft = await drafts.create(archive);
+          return path.join(draft.dir, draft.manifest);
+        });
+      } catch (err) {
         report(err, 'TopoTopo could not read this file. Check that the file exists and you have permission to open it.');
         return;
       }
       active();
+      if (draft) {
+        await showEditor(draft);
+        if (draft.file) app.addRecentDocument(draft.file);
+        return;
+      }
       let result;
       try { result = await engine.open({ kind: target.kind, dir }); } catch (err) {
         if (!(err instanceof EngineResponseError) || err.status >= 500) throw err;
@@ -412,7 +578,7 @@ function runDesktop() {
       if (target.kind === 'package') {
         const route = editRoute(result.url, engine.base);
         if (!route) throw new Error('The engine did not return an editor route');
-        await showEditor(route, dir);
+        await openFolder(route);
       } else {
         const key = workspaceKey(result.url);
         if (!key) throw new Error('The engine did not return a workspace route');
@@ -444,6 +610,9 @@ function runDesktop() {
         }
       } finally {
         draining = false;
+        if (phase === 'running') {
+          for (const { win } of windows.values()) if (!win.isDestroyed()) win.setProgressBar(-1);
+        }
         if (queue.length && phase === 'running') void drain();
       }
     }
@@ -477,17 +646,30 @@ function runDesktop() {
       }
     };
     session = {
-      drain: () => void drain(), shutdown: () => void shutdown(), pickFolder, openFile,
+      drain: () => void drain(), shutdown: () => void shutdown(), quit: () => void quit(), pickFolder, openFile, documentAction,
       isHome: event => event.sender === homeContents() && event.senderFrame === event.sender.mainFrame,
       updateStatus: status => homeContents()?.send('topotopo:update-status', status),
     };
     void (async () => {
       try {
-        mark = fs.readFileSync(markFile).toString('base64');
-        await splash.loadURL(splashPage(mark));
-        if (!await splashReady || phase !== 'starting') return;
+        // Show the native window as soon as Electron permits. Loading its
+        // tiny inline page and starting the engine can happen together.
         splash.show();
-        await engine.start();
+        mark = fs.readFileSync(markFile).toString('base64');
+        const page = splash.loadURL(splashPage(mark));
+        const ready = engine.start();
+        log.write('Splash requested +' + (Date.now() - since) + ' ms\n');
+        await Promise.all([page, ready]);
+        if (phase !== 'starting' || splash.isDestroyed()) return;
+        progress('Checking recovery drafts…', 24);
+        for (const draft of await drafts.recover(log)) {
+          const { response } = await dialog.showMessageBox(splash, {
+            type: 'question', message: 'Recover changes to ' + draft.title + '?',
+            buttons: ['Recover', 'Later', 'Discard'], defaultId: 0, cancelId: 1, noLink: true,
+          });
+          if (response === 0) queue.push({ kind: 'recovery', draft });
+          else if (response === 2) await drafts.finish(draft);
+        }
         if (phase !== 'starting') return;
         phase = 'running';
         await drain();
@@ -513,7 +695,7 @@ function runDesktop() {
   app.on('before-quit', event => {
     if (!session) return;
     event.preventDefault();
-    session.shutdown();
+    session.quit();
   });
   app.on('will-quit', event => {
     if (queue.length) {
@@ -523,11 +705,8 @@ function runDesktop() {
       app.releaseSingleInstanceLock();
     }
   });
-  void app.whenReady().then(() => {
-    startSession();
-    updates = startUpdates({ app, notify: status => session?.updateStatus(status) });
-  });
+  void app.whenReady().then(startSession);
 }
 
 if (process.versions.electron) runDesktop();
-module.exports = { readWindowState, writeWindowState, restoreBounds, launchTarget };
+module.exports = { readWindowState, writeWindowState, restoreBounds, launchTarget, enqueueOpen, splashPage };

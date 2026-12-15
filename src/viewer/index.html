@@ -4,23 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TopoTopo</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/app/mark.svg">
 <!-- the viewer page: ES modules from /app/, three.js from /vendor/three/, no build step -->
 <link rel="stylesheet" href="/app/style.css">
 <link rel="stylesheet" href="/app/outputs.css">
+<link rel="stylesheet" href="/app/studio.css">
 <script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
 <script type="module" src="/app/main.js"></script>
 </head>
 <body>
 <div id="app">
   <header id="top">
-    <label class="tb" title="the graph shown">graph <select id="graph"></select></label>
+    <button class="studio-brand" id="home" title="Project menu" type="button"><img alt="" src="/app/mark.svg"><span>TopoTopo</span></button>
+    <button id="studio-file" type="button" popovertarget="file-actions" hidden>File</button>
+    <div id="file-actions" popover aria-label="File">
+      <button type="button" id="file-save">Save <kbd>Ctrl+S</kbd></button>
+      <button type="button" id="file-save-as">Save As… <kbd>Ctrl+Shift+S</kbd></button>
+      <button type="button" id="file-copy">Download a copy…</button>
+    </div>
+    <button type="button" id="project" aria-haspopup="dialog"><span>Project</span></button>
+    <label class="tb" id="graph-select" title="The graph shown"><select id="graph" aria-label="Graph"></select></label>
     <button class="tbtn" id="undo"></button>
     <button class="tbtn" id="redo"></button>
     <span class="grow"></span>
     <span id="try-bar" role="status" hidden><span id="try-text"></span><button type="button" id="try-save" class="primary">Save as…</button></span>
     <button class="tb" id="scene-view" title="back to the whole scene: the graph's output with the reference layers and guides">Scene</button>
     <button class="tbtn" id="help"></button>
+    <button id="save-portable" type="button" aria-haspopup="dialog" title="Save an editable .topo copy" hidden>Save</button>
+    <button id="export-current" type="button" disabled>Export</button>
   </header>
   <aside id="outliner" class="panel">
     <div class="phead tabs" role="tablist" aria-label="Scene, outputs, inputs and what this file uses">
@@ -37,6 +48,7 @@
       <div id="inputs-list"></div>
     </div>
     <div class="pscroll tabpane" id="packages-pane" data-pane="packages" role="tabpanel" aria-labelledby="tab-packages"><div id="packages"></div></div>
+    <button id="project-files" type="button" aria-haspopup="dialog">Project files</button>
     <div class="grip v" data-grip="left" title="drag to resize"></div>
   </aside>
   <main id="viewport">
@@ -54,22 +66,47 @@
   </main>
   <aside id="props" class="panel">
     <div class="grip v" data-grip="right" title="drag to resize"></div>
-    <div class="phead">Controls <span class="count" id="controls-count"></span></div>
+    <div class="phead">Controls <span class="count" id="controls-count"></span><button type="button" id="reset-controls" hidden>Reset</button></div>
     <div id="controls-bar">
       <div class="cookline" id="controls-cook"><span class="cdot"></span><span class="ctext"></span></div>
       <div class="sessionline" id="controls-session" hidden><span class="stext" role="status"></span><button id="vars-revert" type="button" disabled hidden>Revert</button><button id="vars-save" type="button">Save values</button><button id="vars-reset" type="button">Reset all</button></div>
     </div>
     <div class="pscroll" id="controls"></div>
     <div class="grip h" data-grip="split" title="drag to resize"></div>
-    <div class="phead">Properties</div>
+    <button class="phead" id="toggle-props" aria-expanded="true" aria-controls="props-scroll" type="button">Properties</button>
     <div class="pscroll" id="props-scroll"><div id="output-details" hidden></div><div id="props-body"></div></div>
   </aside>
   <footer id="status">
     <span class="cookline" id="status-cook"><span class="cdot"></span><span class="ctext"></span><button class="cstop" type="button" title="stop the cook at the next node">Stop</button></span>
     <span class="grow"></span>
     <span id="cook"></span>
+    <button id="perspective" type="button" aria-haspopup="menu">Perspective</button>
   </footer>
 </div>
+<dialog id="project-info" class="studio-dialog">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h2>Project files</h2>
+  <p id="project-name"></p>
+  <p id="project-path"></p>
+  <div class="project-links">
+    <button id="copy-folder" type="button">Copy path</button>
+    <button type="button" data-panel="scene">Scene</button>
+    <button type="button" data-panel="inputs">Inputs</button>
+    <button type="button" data-panel="outputs">Outputs</button>
+    <button type="button" data-panel="packages">Uses</button>
+    <button type="button" id="project-agent">Connect an agent</button>
+  </div>
+  <a id="project-home" hidden href="#" target="_blank" rel="noopener">Back to projects</a>
+</dialog>
+<dialog id="save-copy" class="studio-dialog">
+  <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+  <h2>Save a portable copy</h2>
+  <p>Download an editable copy with the graphs, referenced inputs, linked packages and any current thumbnail.</p>
+  <label><input id="save-bakes" type="checkbox"> Include exports and the cached 3D preview</label>
+  <p class="dim">Check your files for private information before sharing.</p>
+  <p role="status" id="save-message"></p>
+  <button type="button" id="save-submit" class="primary">Download .topo</button>
+</dialog>
 <div id="drop">drop files to add them to <span id="drop-where">inputs/</span><br><small>they show in the Inputs tab and as reference layers in the view</small></div>
 </body>
 </html>

@@ -10,6 +10,8 @@ import { EDITOR_NAMES } from './markers.js';
 import { fmtBytes } from './units.js';
 import { layerId, isInputImage, inputImageURL } from './layers.js';
 import { guideId } from './guides.js';
+import { icon } from './icons.js';
+import { outputLabel } from './studio.js';
 
 const EYE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle class="pupil" cx="8" cy="8" r="2"/><path class="slash" d="M3 13L13 3"/></svg>';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -18,7 +20,7 @@ export function createOutliner(ctx, panes) {
   // the tabs: one pane shown, remembered per browser; arrow keys move between tabs. A hidden tab (Packages, while the
   // package uses none) stays the one wanted: it shows again when its tab does.
   const tabs = [...document.querySelectorAll('#outliner [data-tab]')], paneEls = [...document.querySelectorAll('#outliner [data-pane]')];
-  let tab = ctx.store.get('outliner.tab', 'outputs'), wanted = tab;
+  let tab = ctx.store.get('outliner.tab', 'scene'), wanted = tab;
   const visibleTabs = () => tabs.filter((t) => !t.hidden);
   const showTab = (name, focus = false, chosen = true) => {
     if (!visibleTabs().some((t) => t.dataset.tab === name)) name = 'outputs';
@@ -28,7 +30,10 @@ export function createOutliner(ctx, panes) {
     for (const p of paneEls) p.hidden = p.dataset.pane !== name;
   };
   for (const t of tabs) {
-    t.onclick = () => showTab(t.dataset.tab);
+    t.onclick = () => {
+      if (t.dataset.tab === 'scene' && ctx.outputs?.active) ctx.outputs.scene();
+      showTab(t.dataset.tab);
+    };
     t.onkeydown = (e) => {
       if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       e.preventDefault();
@@ -66,14 +71,20 @@ export function createOutliner(ctx, panes) {
   };
   document.querySelector('.inputs-bar').append(ctx.thumbSizeButton());
   applySize();
-  const closed = new Set(ctx.store.get('outliner.closed', []));
+  const closed = new Set(ctx.store.get('outliner.closed', ['materials']));
   const sections = new Map();
   /** A collapsible section in a pane (the scene tree by default); a headless one is just rows (the Inputs tab). */
   const section = (key, title, pane = panes.scene, headless = false) => {
     let s = sections.get(key);
     if (s) return s;
     const box = el('div', 'sec' + (closed.has(key) && !headless ? ' closed' : '')), head = el('div', 'sh'), rows = el('div', 'rows'), count = el('span', 'count');
+    box.dataset.section = key;
     head.append(el('span', '', title), count);
+    head.tabIndex = 0;
+    head.setAttribute('role','button');
+    head.setAttribute('aria-expanded', String(!box.classList.contains('closed')));
+    head.onkeydown = e => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); e.stopPropagation(); head.click(); } };
+    head.addEventListener('click', () => head.setAttribute('aria-expanded', String(box.classList.contains('closed'))));
     head.onclick = () => { box.classList.toggle('closed'); if (box.classList.contains('closed')) closed.add(key); else closed.delete(key); ctx.store.set('outliner.closed', [...closed]); };
     head.hidden = headless;
     box.append(head, rows);
@@ -135,7 +146,9 @@ export function createOutliner(ctx, panes) {
       sync(s, g ? [{ key: 'out' }] : [], () => {
         const row = el('div', 'row'), ey = eye(() => ctx.output.setVisible(!ctx.output.visible)), nm = el('span', 'nm'), mt = el('span', 'mt');
         const ds = displaySelect(DISPLAY_MODES, (m) => ctx.output.setDisplay(m));
-        row.append(ey, ds, nm, mt);
+        const cube = el('span','mesh-icon');
+        cube.innerHTML = icon('volume');
+        row.append(cube, nm, mt, ds, ey);
         selectRow(row, 'out');
         return {
           el: row,
@@ -144,9 +157,9 @@ export function createOutliner(ctx, panes) {
             ey.title = ctx.output.visible ? 'hide (H)' : 'show';
             if (document.activeElement !== ds) ds.value = ctx.output.display;
             const node = ctx.graph.shownNode();
-            nm.textContent = node ?? '(none)';
+            nm.textContent = outputLabel(ctx);
             row.title = ctx.graph.node ? `Showing ${node}. Click “${ctx.graph.current()?.output ?? 'output'}” under Nodes to see the graph’s output.` : `Graph output (${node})`;
-            mt.textContent = ctx.output.loading ? 'Cooking…' : ctx.graph.node ? 'node' : 'output';
+            mt.textContent = ctx.output.loading ? 'Cooking…' : '';
             mark(row, 'out');
           },
         };
@@ -154,38 +167,48 @@ export function createOutliner(ctx, panes) {
     }
     // the graph's nodes: the square is the display flag
     {
-      const s = section('nodes', 'Nodes');
       const g = ctx.graph.current();
       const nodes = g?.nodes ?? [];
-      s.count.textContent = nodes.length || '';
-      sync(s, nodes.map((n) => ({ key: n.name, n })), ({ n: first }) => {
-        const row = el('div', 'row'), flag = el('span', 'flag'), nm = el('span', 'nm'), mt = el('span', 'mt'), pm = el('span', 'pmark');
-        row.append(flag, nm, mt, pm);
-        let name = first.name, marked = null;
-        row.addEventListener('pointerdown', (e) => { if (e.button === 0) ctx.graph.show(name); });
-        // the mark opens the package's card (and leaves the node shown as it is)
-        pm.addEventListener('pointerdown', (e) => e.stopPropagation());
-        pm.onclick = () => { if (marked) ctx.packages?.reveal(marked); };
-        return {
-          el: row,
-          update({ n }) {
-            name = n.name;
-            const shown = ctx.graph.shownNode() === n.name;
-            flag.classList.toggle('on', shown);
-            nm.textContent = n.name + (n.name === g.output ? '  ◂ output' : '');
-            mt.textContent = n.type + (n.ms != null ? ` · ${n.ms.toFixed(0)} ms` : '');
-            row.classList.toggle('err', !!n.error);
-            // a package with an update (or followed this session): the mark after its type
-            const mark = n.packages ? ctx.packages?.nodeMark(n) ?? null : null;
-            marked = mark?.package ?? null;
-            pm.hidden = !mark;
-            pm.className = `pmark ${mark?.kind ?? ''}`;
-            pm.textContent = mark?.text ?? '';
-            pm.title = mark?.title ?? '';
-            row.title = (n.error ?? `${n.type}${n.in?.length ? ' ← ' + n.in.filter(Boolean).join(', ') : ''}. Click to see its result.`) + (mark ? `\n${mark.title}` : '');
-          },
-        };
-      });
+      const renderNodes = (s, nodes) => {
+        s.count.textContent = nodes.length || '';
+        sync(s, nodes.map((n) => ({ key: n.name, n })), ({ n: first }) => {
+          const row = el('div', 'row'), flag = el('span', 'flag'), nm = el('span', 'nm'), mt = el('span', 'mt'), pm = el('span', 'pmark');
+          row.append(flag, nm, mt, pm);
+          let name = first.name, marked = null;
+          row.tabIndex = 0; row.setAttribute('role', 'button');
+          row.onkeydown = e => { if ([' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); ctx.graph.show(name); } };
+          row.addEventListener('pointerdown', (e) => { if (e.button === 0) ctx.graph.show(name); });
+          // the mark opens the package's card (and leaves the node shown as it is)
+          pm.addEventListener('pointerdown', (e) => e.stopPropagation());
+          pm.onclick = () => { if (marked) ctx.packages?.reveal(marked); };
+          return {
+            el: row,
+            update({ n }) {
+              name = n.name;
+              const shown = ctx.graph.shownNode() === n.name;
+              row.setAttribute('aria-pressed', String(shown));
+              flag.classList.toggle('on', shown);
+              nm.textContent = n.name;
+              row.classList.toggle('graph-output', n.name === ctx.graph.current()?.output);
+              mt.textContent = n.type + (n.ms >= 0.5 ? ` · ${n.ms.toFixed(0)} ms` : '');
+              row.classList.toggle('err', !!n.error);
+              // a package with an update (or followed this session): the mark after its type
+              const mark = n.packages ? ctx.packages?.nodeMark(n) ?? null : null;
+              marked = mark?.package ?? null;
+              pm.hidden = !mark;
+              pm.className = `pmark ${mark?.kind ?? ''}`;
+              pm.textContent = mark?.text ?? '';
+              pm.title = mark?.title ?? '';
+              row.title = (n.error ?? `${n.type}${n.in?.length ? ' ← ' + n.in.filter(Boolean).join(', ') : ''}. Click to see its result.`) + (mark ? `\n${mark.title}` : '');
+            },
+          };
+        });
+      };
+      const materials = nodes.filter(n => n.type === 'material');
+      renderNodes(section('nodes', 'Nodes'), nodes.filter(n => n.type !== 'material'));
+      const group = section('materials', 'Materials');
+      group.box.hidden = !materials.length;
+      renderNodes(group, materials);
     }
     // inputs: reference layers, in the Inputs tab. An export's sidecar (kind "metadata": a heightmap's .json,
     // <file>.source.json …) is listed on the card of the file it describes, not as a layer of its own.

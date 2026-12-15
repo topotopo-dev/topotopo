@@ -146,8 +146,6 @@ input:focus, select:focus { outline: 1px solid var(--faint); outline-offset: -1p
 .welcome-box p { margin: 8px 0; }
 .welcome-box > p code { font: var(--mono); color: var(--text); background: var(--bg); padding: 1px 4px; border-radius: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .welcome-box > p button { font-size: 11px; padding: 0 6px; }
-.agent-welcome { width: 100%; }
-.agent-welcome > div:has(.agent-panel) { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--line); }
 .agent-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px 24px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .agent-dialog::backdrop { background: #101113b3; }
 .agent-dialog > form { display: flex; justify-content: flex-end; margin-bottom: 4px; }

@@ -1,10 +1,17 @@
 # TopoTopo desktop
 
-The Windows app opens a `.topo` package in its editor and a `.topows` workspace in its browser. Double-click a file or drop it onto a TopoTopo window. Opening the same file again brings its window forward. Files opened this way appear in the taskbar icon's recent list. Starting the app without a file opens the home page. Closing the last window also closes its engine and editors.
+The Windows app opens a `.topo` package in its editor and a `.topows` workspace in its browser. Double-click a file or drop it onto a TopoTopo window. Opening the same saved file again brings its window forward. Saved files appear in the taskbar icon's recent list. Starting the app without a file opens the home page. Closing the last window also closes its engine and editors.
 
-A portable `.topo` opens an editable copy under `imports/` in the TopoTopo home folder. The app and command line
-share this copy, so reopening the same file resumes your edits. To use a portable file with TopoTopo 0.6.5 or
-earlier, change the download extension to `.zip`, extract it into a new folder and open the `.topo` file inside.
+Each Bench link and new download opens a fresh **Unsaved** project. **File → Save** (Ctrl+S) asks where
+to keep it. For a file saved on this computer or a working project folder, Ctrl+S updates the existing
+project. **Save As** (Ctrl+Shift+S) switches to a separate portable copy. A dot marks changes.
+On close, choose Save, Discard or Cancel. After an interruption Studio offers to recover changed
+drafts from the TopoTopo home folder. Recovery opens a new unsaved copy.
+
+Save As includes input media and linked projects. For a smaller file to share, choose **File → Download a copy**
+to include only referenced inputs and optionally include exports. Check the contents before sharing.
+
+These controls belong to the desktop editor. Command-line editing keeps its live folder workflow.
 
 Choose **Open in TopoTopo** on [TopoTopo Bench](https://bench.topotopo.dev/) to open an editable copy on Windows.
 Allow your browser to open the app when prompted. If the app does not open, download the project instead.
@@ -24,7 +31,7 @@ Uninstall TopoTopo from **Settings > Apps > Installed apps**. Uninstall removes 
 The Windows installer workflow tests installation and removal under a disposable standard user.
 For a release rehearsal, select **Open two public Bench projects** when starting the workflow manually.
 This additional check uses Windows to open a Lighthouse link, opens Worn pump in the running app,
-then verifies that returning to Lighthouse preserves the local edit. It needs access to bench.topotopo.dev.
+then verifies that reopening Lighthouse starts fresh while keeping the first draft intact. It needs access to bench.topotopo.dev.
 
 Install Node 22.18 or newer and extract the official Node Windows zip for your architecture. Run these commands from the repository root.
 

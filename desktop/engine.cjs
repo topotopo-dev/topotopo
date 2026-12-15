@@ -24,7 +24,7 @@ async function canonicalDir(file, importPackage) {
   const resolved = await fs.realpath(file);
   if (!(await fs.stat(resolved)).isFile()) throw new Error(`Not a file: ${file}`);
   // A portable .topo in Downloads names the archive itself. Sending that folder to /api/open could select
-  // a different manifest. Ask our own bundled engine to prepare the same editable copy as the CLI first.
+  // a different manifest. Let the caller extract the archive into a new draft.
   if (/\.topo$/i.test(file)) {
     const fd = await fs.open(resolved, 'r');
     const header = Buffer.alloc(4);
@@ -143,19 +143,20 @@ class Engine {
     this.base = base;
     return base;
   }
-  async editableDir(file) {
-    return canonicalDir(file, archive => this.unpackPortable(archive));
-  }
-  async unpackPortable(archive) {
+  async projectCommand(...args) {
     return new Promise((resolve, reject) => {
-      const args = [path.join(this.dir, 'dist', 'cli.js'), 'unpack', archive, '--reuse'];
-      execFile(path.join(this.dir, 'node.exe'), args, { cwd: this.dir, windowsHide: true, timeout: 75000 }, (error, stdout) => {
-        const manifest = stdout?.trimEnd();
-        if (error) reject(error);
-        else if (!manifest || !path.isAbsolute(manifest) || !manifest.endsWith('.topo')) reject(new Error('Invalid portable import response'));
-        else resolve(manifest);
+      execFile(path.join(this.dir, 'node.exe'), [path.join(this.dir, 'dist', 'cli.js'), ...args],
+        { cwd: this.dir, windowsHide: true, timeout: 75000 }, (error, stdout, stderr) => {
+        if (error) reject(new Error(stderr.trim() || 'The project could not be prepared.'));
+        else resolve(stdout.trimEnd());
       });
     });
+  }
+  async source(route) {
+    const url = new URL(route, this.base);
+    if (!editRoute(url, this.base)) throw new Error('Invalid project route');
+    url.searchParams.set('source', '1');
+    return json(await request(url));
   }
   async open(target) {
     const result = await json(await request(new URL('/api/open', this.base), { method: 'POST', headers: { 'content-type': 'application/json', 'x-topotopo-open': '1' }, body: JSON.stringify({ ...target, ...(target.kind === 'package' ? { edit: true } : {}) }) }));

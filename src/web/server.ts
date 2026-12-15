@@ -225,6 +225,10 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const port = o.session ? requestedPort : webPort(requestedPort);
   const log = o.log ?? (() => {});
   const bakeOn = o.bake ?? true;
+  // Studio renders these in its own viewport. A library preview can otherwise
+  // outlive the window, recreate a discarded directory and leave a stale card.
+  const draftRoot = o.session ? folderKey(realFolder(path.join(topotopoHome(), 'drafts'))) + path.sep : null;
+  const isDraft = (dir: string) => draftRoot !== null && folderKey(dir).startsWith(draftRoot);
   const idleOverride = Number(process.env.TOPOTOPO_WEB_IDLE_MS);
   const idleMs = !o.session && o.onStop && process.env.TOPOTOPO_WEB_IDLE === '1'
     ? (Number.isInteger(idleOverride) && idleOverride > 0 && idleOverride <= 2 ** 31 - 1 ? idleOverride : 120_000)
@@ -417,6 +421,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
   const clients = new Set<http.ServerResponse>();
   const broadcast = (ev: object) => { const m = `data: ${JSON.stringify(ev)}\n\n`; for (const c of clients) c.write(m); };
   const rememberRecent = (kind: RecentOpen['kind'], dir: string, edit = false) => safe('save recent opens', () => {
+    if (isDraft(dir)) return;
     if (recent.open({ kind, dir, edit })) broadcast({ recent: true });
   });
   type BakeLocation = Pick<PreviewItem, 'package' | 'title' | 'url'>;
@@ -482,7 +487,7 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
     if (error !== undefined) return `Its graph file ${path.relative(graphsAt(p), file).split(path.sep).join('/')} cannot be read: ${error}`;
   };
   const bakeIfStale = (p: Package) => {
-    if (!bakeOn || isBuiltin(p) || queue.pending(p.dir)) return;
+    if (!bakeOn || isDraft(p.dir) || isBuiltin(p) || queue.pending(p.dir)) return;
     const file = defaultFile(p);
     if (!file || unreadDefault(p, file)) return;
     try {
@@ -2024,6 +2029,11 @@ export async function startWeb(o: WebOptions = {}): Promise<WebServer> {
             if (stopRequested) throw new HttpError(503, 'TopoTopo is stopping.');
             // a built-in package: its try copy, made again unless an editor runs on it (the wait only reads it)
             if (isBuiltin(p)) { tried = p; p = wait ? scanSingle(TRY_LIBRARY, path.join(tryRoot(), p.id)).packages[0] ?? p : await tryCopy(p); }
+            // The desktop shell opens a private draft before starting an editable session.
+            if (o.session && u.searchParams.get('source') === '1') {
+              if (!tried) rememberRecent('package', p.dir, true);
+              return json(200, { dir: fs.realpathSync.native(p.dir), example: !!tried });
+            }
           } catch (e) {
             const code = e instanceof HttpError ? e.status : 500;
             const error = editorReason(e);

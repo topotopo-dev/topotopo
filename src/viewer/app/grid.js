@@ -85,7 +85,9 @@ export function createGrid(scene) {
     /**
      * Set up for one view: cam (a Cam of camera.js) and its metres per pixel at the target. Returns the grid step.
      */
-    prepare(cam, wpp) {
+    prepare(cam, wpp, show = true) {
+      plane.visible = show;
+      if (!show) { yAxis.visible = false; return gridStep(wpp); }
       const step = gridStep(wpp);
       const kind = cam.name === 'persp' ? 'persp' : cam.name;
       const f = kind === 'persp' ? null : AXIS_VIEWS[kind].f;
@@ -172,7 +174,7 @@ export function createOverlays(host, onAxis) {
     return {
       box, name, info, marks, labels, giz, ends,
       /** Place and fill for this frame. */
-      update({ rect, viewportWidth, visible, quad, active, cam, camera, step, cursor, selSize }) {
+      update({ rect, viewportWidth, visible, quad, active, cam, camera, step, cursor, selSize, grid = true }) {
         box.hidden = !visible;
         if (!visible) return;
         Object.assign(box.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
@@ -182,7 +184,7 @@ export function createOverlays(host, onAxis) {
         box.classList.toggle('by-view', rect.x + rect.w === viewportWidth && rect.y === 0);
         const label = viewLabel(cam);
         if (name.dataset.t !== label) { name.dataset.t = label; name.textContent = label; }
-        const lines = [`grid ${fmtStep(step)}`];
+        const lines = grid ? [`grid ${fmtStep(step)}`] : [];
         if (cursor && cam.ortho) lines.push(cursor);
         const text = lines.join('\n') + (selSize ? '\n' : '');
         const sel = selSize ? `sel ${selSize}` : '';

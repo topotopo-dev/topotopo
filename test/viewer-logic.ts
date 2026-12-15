@@ -34,6 +34,8 @@ import * as pkgs from '../src/viewer/app/packages.js';
 import { heightfieldPreviewStep } from '../src/core/heightfield.ts';
 import { HEIGHTFIELD_PREVIEW_RES, previewGLB } from '../src/render/preview.ts';
 import { MeshObject, parseGLB } from '../src/viewer/app/scene.js';
+import { previewStats } from '../src/viewer/app/studio.js';
+import { codexConfig } from '../src/viewer/app/connect-panel.js';
 import { Geometry, GeoBuilder } from '../src/core/geometry.ts';
 import { packedFromMatrices } from '../src/core/packed.ts';
 import { m4euler, m4fromQuat, m4translate } from '../src/core/math.ts';
@@ -49,6 +51,23 @@ const check = (cond: any, msg: string) => {
 };
 const section = (s: string) => console.log(`\n== ${s}`);
 const throws = (f: () => unknown) => { try { f(); return null; } catch (e: any) { return e; } };
+
+section('Studio statistics and connection settings');
+{
+  const mat = { color: new THREE.Color('#aabbcc'), name: 'Stone' };
+  const { triangles, colors } = previewStats([
+    { type: 'mesh', obj: { geometry: { index: { count: 6 } } }, orig: [mat, mat] },
+    { type: 'inst', obj: { geometry: { attributes: { position: { count: 9 } } }, isInstancedMesh: true, count: 5 }, orig: mat },
+    { type: 'points', obj: {}, orig: null },
+  ]);
+  check(triangles === 17 && colors.size === 1 && colors.get('#aabbcc') === 'Stone',
+    'Studio counts indexed and instanced triangles, skips points and shows each material colour once');
+  const server = { command: 'node', args: ['cli.js', 'mcp', '--package', 'a "quoted" path\\folder'] };
+  const toml = codexConfig(server).split('\n');
+  check(toml[0] === '[mcp_servers.topotopo]' && toml[1] === 'command = "node"'
+    && JSON.stringify(JSON.parse(toml[2].slice(7))) === JSON.stringify(server.args),
+    'Codex project configuration preserves the launcher and quoted arguments');
+}
 
 section('keys and mouse (section 9)');
 {

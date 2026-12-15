@@ -13,6 +13,7 @@ import { fmtLen, fmtNum, fmtSize, fmtCount } from './units.js';
 import { isNum, same, HEX3, fmt, short, kindOf, blank, menuOf, rangeOf, widenRange, pastDeclared, snapTo, controlList, controlSections, sectionClosed, baseValue, rowShape, sessionText, serverValueWins } from './vars.js';
 import { packageSaveText, finishPackageSave, rememberOpening, revertTitle, revertAsk, revertDiff, revertPackage, pastRangeText } from './vars.js';
 import { fmtDuration } from './cooking.js';
+import { sceneInfo } from './studio.js';
 import { kindLine, layerChoices, shownLayer, detailChoices, PREVIEW_RES, countsLine } from './output-info.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -259,9 +260,10 @@ export function createProps(ctx) {
     };
     let parts;
     if (!lead) {
-      const g = group('nothing selected');
+      const g = el('details', 'selection-help');
+      g.append(el('summary', '', 'Selection tips'));
       g.append(el('div', 'hint', 'Click a guide, CV or input in the view or scene list to select it. Shift-click a result to see its details. Shift adds to the selection. Ctrl removes from it. Shift-drag to select guides and CVs in a box. Press ? for shortcuts.'));
-      parts = [g];
+      parts = [sceneInfo(ctx), g];
     } else if (ids.length > 1) parts = [...many(ids), ...one(lead)];
     else parts = one(lead);
     body.replaceChildren(...parts);
@@ -341,15 +343,16 @@ function createControls(ctx) {
       const slider = el('input'), num = el('input');
       slider.type = 'range'; num.type = 'number'; num.step = int ? String(r.step) : 'any';
       const fit = () => { slider.min = r.lo; slider.max = r.hi; slider.step = r.step; };
+      const paint = () => slider.style.setProperty('--pos', 100 * (slider.valueAsNumber - r.lo) / (r.hi - r.lo || 1) + '%');
       const widen = (v) => { const [lo, hi, st] = [r.lo, r.hi, r.step]; widenRange(r, v); if (r.lo !== lo || r.hi !== hi || r.step !== st) fit(); };
       const show = () => {
-        slider.value = cur; num.value = fmt(cur);
+        slider.value = cur; num.value = fmt(cur); paint();
         const past = pastDeclared(vd, cur);
         num.classList.toggle('past', past);
         num.title = past ? `Kept outside the original range (${vd.min ?? '…'} to ${vd.max ?? '…'}). Click ↺ to restore the default and range.` : '';
       };
       slider.addEventListener('pointerdown', () => { ctl.active = name; });
-      slider.addEventListener('input', () => { cur = snapTo(r, Number(slider.value)); num.value = fmt(cur); queueVar(name, cur); });
+      slider.addEventListener('input', () => { cur = snapTo(r, Number(slider.value)); num.value = fmt(cur); paint(); queueVar(name, cur); });
       // a finished change gives the keys back to the viewport
       slider.addEventListener('change', () => { queueVar(name, cur, true); slider.blur(); });
       num.addEventListener('change', () => {
@@ -462,11 +465,17 @@ function createControls(ctx) {
     const declared = !!vd;
     vd = vd ?? {};
     if (value === undefined) value = declared && vd.default !== undefined ? vd.default : blank(vd);
-    const label = (typeof vd.label === 'string' && vd.label) || name;
+    const human = name.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
+    const shortDesc = typeof vd.desc === 'string' && vd.desc.length <= 32 && !/[.!?\n]/.test(vd.desc) && vd.desc;
+    const label = (typeof vd.label === 'string' && vd.label) || (shortDesc || human).replace(/^./, c => c.toUpperCase());
     const wrap = el('div', 'ctl'), cw = el('div', 'cw'), mark = el('span', 'cmark');
     wrap.title = [label !== name ? name : '', declared ? vd.desc : 'This value has no control settings in the graph.'].filter(Boolean).join(' — ');
     const w = WIDGETS[kindOf(declared ? vd : null, value)](name, vd, value, cw);
     const reset = el('button', 'ib', '↺');
+    reset.setAttribute('aria-label', 'Reset ' + label);
+    for (const field of cw.querySelectorAll('input,select,textarea')) {
+      if (!field.hasAttribute('aria-label')) field.setAttribute('aria-label', label);
+    }
     reset.onclick = () => { reset.blur(); resetVars([name]); };
     wrap.append(mark, el('span', 'cl', label), cw, reset);
     const r = {
@@ -512,6 +521,7 @@ function createControls(ctx) {
     ctl.graphVars = g?.graphVars ?? vars;
     const { declared, other } = controlList(params, vars);
     count.textContent = declared.length + other.length || '';
+    count.classList.toggle('many', declared.length + other.length > 3);
     let deferred = false;
     const wanted = new Set(), els = [];
     const place = (k, vd, closed) => {
@@ -528,6 +538,7 @@ function createControls(ctx) {
       }
       if (!r) { r = controlRow(k, vd, v, shape); ctl.rows.set(k, r); }
       r.base = baseValue(ctl.mode, vd, ctl.graphVars, k);
+      if (r.base === undefined && ctl.mode === 'package') r.base = ctx.packageEdits?.opening.graphs?.get(name)?.[k];
       r.el.hidden = closed;
       els.push(r.el);
     };
@@ -540,7 +551,7 @@ function createControls(ctx) {
       else if (sec.other) { ctl.sub.textContent = 'Values without control settings'; els.push(ctl.sub); }
       for (const k of sec.keys) place(k, sec.other ? null : params[k] ?? {}, closed);
     }
-    if (!els.length) { ctl.none.textContent = g ? 'This graph has no adjustable values.' : 'No graph selected.'; els.push(ctl.none); }
+    if (!els.length) { ctl.none.textContent = g ? 'This graph has no adjustable values.' : 'Adjustable values will appear here as the graph is built.'; els.push(ctl.none); }
     // in order, moving only what is out of place (the scroll position and an open menu stay)
     let prev = null;
     for (const e of els) { const at = prev ? prev.nextSibling : box.firstChild; if (e !== at) box.insertBefore(e, at); prev = e; }
@@ -610,10 +621,22 @@ function createControls(ctx) {
   const hasPending = (state) => state.varsPending || state.guidesPending || (ctl.edits === state && Object.keys(ctl.pending).length);
   function renderBar() {
     const file = ctl.mode === 'file', state = ctx.packageEdits;
+    // Saving a package begins during the drag. Keep the notification outside the slider column
+    // so the controls do not jump when it appears. Graph-file sessions have explicit Save controls.
+    const region = file ? $('controls-bar') : $('status');
+    if (bar.parentElement !== region) {
+      if (file) region.append(bar);
+      else $('status-cook').after(bar);
+    }
+    const rows = [...ctl.rows.values()].filter(r => r.base !== undefined);
+    $('reset-controls').hidden = file || !rows.length;
+    $('reset-controls').disabled = rows.every(r => same(r.get(), r.base));
+    $('save-portable').disabled = !globalThis.studioDocument && !!(state && hasPending(state));
     revertBtn.hidden = file || !state;
     barText.title = '';
     if (!revertBtn.hidden) {
-      const pending = hasPending(state), text = packageSaveText({ ...state, pending });
+      const pending = hasPending(state), text = globalThis.studioDocument
+        ? state.error || (pending ? 'Applying…' : '') : packageSaveText({ ...state, pending });
       const { values, guideCount } = revertDiff(state.opening, state.graphs, ctx.guides.list);
       bar.hidden = false;
       saveBtn.hidden = resetBtn.hidden = true;
@@ -670,6 +693,7 @@ function createControls(ctx) {
     flushVars();
   }
   resetBtn.onclick = () => { resetBtn.blur(); resetVars([...ctl.rows.values()].filter((r) => r.changed()).map((r) => r.name)); };
+  $('reset-controls').onclick = () => resetVars([...ctl.rows.keys()]);
   saveBtn.onclick = async () => {
     saveBtn.blur();
     const graph = ctl.graph, values = Object.fromEntries([...ctl.rows.values()].filter((r) => r.changed()).map((r) => [r.name, ctl.values.get(r.name)]));
@@ -760,8 +784,10 @@ function createControls(ctx) {
         const what = entries.map(([k, v]) => v === null ? `removing ${k}` : `${k} = ${short(v)}`).join(', ');
         ctx.message(`Could not save ${what}. ${reason}`, 'err');
       } else if (saved && !newer) {
-        const result = j.stopped ? `Saved ${saved}. The cook stopped.`
-          : j.ok ? `Saved ${saved}. Cooked in ${fmtDuration(j.ms)}.` : `Saved ${saved}. The cook failed: ${reason}`;
+        const action = (globalThis.studioDocument ? 'Applied ' : 'Saved ') + saved;
+        const result = j.stopped ? action + '. The cook stopped.'
+          : j.ok ? action + '. Cooked in ' + fmtDuration(j.ms) + '.' : action + '. The cook failed: ' + reason;
+        if (globalThis.studioDocument) ctx.emit('package-edits');
         const text = notes && j.ok ? notes : [result, notes].filter(Boolean).join('\n');
         ctx.message(text, notes || (!j.ok && !j.stopped) ? 'err' : j.stopped ? '' : 'ok');
       } else if (notes) ctx.message(notes, 'err');

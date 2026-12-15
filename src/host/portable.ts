@@ -87,7 +87,7 @@ function mediaReferences(rel: string, data: Uint8Array): string[] {
 }
 
 /** For inputs, bakes and the immutable copies, never accept a link in any path component. */
-function addData(out: Contents, root: string, rel: string, prefix: string, opts: { copy?: boolean; optional?: boolean } = {}) {
+function addData(out: Contents, root: string, rel: string, prefix: string, opts: { copy?: boolean; optional?: boolean; requiredMedia?: boolean } = {}) {
   const name = prefix + rel;
   if (out.has(name)) return;
   let file = root;
@@ -105,7 +105,10 @@ function addData(out: Contents, root: string, rel: string, prefix: string, opts:
     }
     return;
   }
-  if (!opts.copy && !isData(rel)) return;
+  if (!opts.copy && !isData(rel)) {
+    if (opts.requiredMedia) throw new Error('Cannot store ' + rel + ' in a portable project. Keep the file separately.');
+    return;
+  }
   const data = readFile(file, out, name);
   out.set(name, data);
   if (rel.startsWith('inputs/')) for (const ref of mediaReferences(rel, data)) addData(out, root, ref, prefix);
@@ -124,7 +127,7 @@ function addCopies(out: Contents, prefix: string, dir: string, uses: Record<stri
   out.set(prefix + 'packages/lock.json', json(subset));
 }
 
-function collect(out: Contents, root: string, prefix: string, parents: string[], bakes: boolean) {
+function collect(out: Contents, root: string, prefix: string, parents: string[], bakes: boolean, localSave: boolean) {
   const dir = fs.realpathSync(root);
   if (parents.includes(dir) || parents.length > 8) throw new Error('cyclic or deeply nested file dependencies');
   const m = readManifest(dir);
@@ -140,6 +143,9 @@ function collect(out: Contents, root: string, prefix: string, parents: string[],
     if (fs.lstatSync(path.join(dir, sub), { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('cannot pack a link: ' + sub);
   }
   for (const [name, file] of graphFiles(dir)) addGraph(file, 'graphs/' + name + '.json');
+  // A local document also owns dropped media and guide geometry that no graph
+  // references yet. Shareable downloads retain their narrower input selection.
+  if (localSave) addData(out, dir, 'inputs', prefix, { optional: true, requiredMedia: true });
   const assets = path.join(dir, 'assets');
   if (fs.existsSync(assets)) for (const item of fs.readdirSync(assets).sort()) {
     if (item.endsWith('.json') && !item.startsWith('.')) addGraph(path.join(assets, item), 'assets/' + item);
@@ -149,7 +155,7 @@ function collect(out: Contents, root: string, prefix: string, parents: string[],
   addCopies(out, prefix, dir, m.uses);
   for (const [alias, folder] of Object.entries(filesAt(dir, m))) {
     const rel = 'linked/' + alias;
-    collect(out, folder, prefix + rel + '/', [...parents, dir], false);
+    collect(out, folder, prefix + rel + '/', [...parents, dir], false, localSave);
     m.files![alias] = rel;
   }
   // No local board links, tickets, arbitrary extra manifest keys or cache diagnostic text.
@@ -213,13 +219,18 @@ function check(out: Contents) {
   return manifests.get('')!;
 }
 
-/** Build an offline snapshot. Existing files are never replaced. */
-export function packPortable(dir: string, file: string, bakes = false): number {
-  if (!file.endsWith('.topo')) throw new Error('choose an output file ending in .topo');
+/** Build the same offline snapshot for both the CLI and the local editor. */
+export function portableBytes(dir: string, bakes = false, localSave = false): Uint8Array {
   const out = new Contents();
-  collect(out, dir, '', [], bakes);
+  collect(out, dir, '', [], bakes, localSave);
   check(out);
-  const bytes = out.encode();
+  return out.encode();
+}
+
+/** Existing files are never replaced. */
+export function packPortable(dir: string, file: string, bakes = false, localSave = false): number {
+  if (!file.endsWith('.topo')) throw new Error('choose an output file ending in .topo');
+  const bytes = portableBytes(dir, bakes, localSave);
   fs.writeFileSync(file, bytes, { flag: 'wx' });
   return bytes.length;
 }

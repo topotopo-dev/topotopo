@@ -12,6 +12,7 @@ import { createSelect } from './select.js';
 import { createOutliner } from './outliner.js';
 import { createProps } from './props.js';
 import { createOutputPanel } from './outputs.js';
+import { initStudio } from './studio.js';
 import { createPackagesPanel } from './packages.js';
 import { createSelection, parseId } from './selection.js';
 import { createUndo } from './undo.js';
@@ -45,7 +46,7 @@ const local = store(`topotopo.viewer.${location.host}.`), browser = store('topot
 const listeners = new Map();
 let version = 0;
 const ctx = {
-  THREE, store: local, objects: new Map(), hover: null, tool: 'move', packageEdits: null,
+  THREE, store: local, objects: new Map(), hover: null, tool: 'select', packageEdits: null,
   on(type, f) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(f); },
   emit(type) { if (type !== 'hover' && type !== 'hint') version++; for (const f of listeners.get(type) ?? []) f(); for (const f of listeners.get('*') ?? []) f(type); },
   version: () => version,
@@ -99,9 +100,11 @@ function renderCook() {
   const pe = ctx.output?.previewError, preview = pe && pe.at === `${ctx.graph?.name}/${ctx.graph?.node ?? ''}` ? pe.message : null;
   const line = compare ? compareLine(compare, performance.now() - compare.at) : cookLine(c?.state, c ? performance.now() - c.at : 0, preview);
   for (const el of cookLines) {
-    el.className = `cookline ${line.kind}`;
+    const ready = el.id === 'status-cook' && line.kind === 'none' && ctx.output?.mesh && !ctx.output.loading && !preview;
+    el.className = `cookline ${ready ? 'ok' : line.kind}`;
     const t = el.querySelector('.ctext');
-    if (t.textContent !== line.text) t.textContent = line.text;
+    const text = ready ? 'Ready' : line.text;
+    if (t.textContent !== text) t.textContent = text;
     el.title = line.title;
   }
   $('props').classList.toggle('cooking', line.kind === 'running' || line.kind === 'stopping');
@@ -141,7 +144,7 @@ ctx.ask = (text, yes = 'Yes', no = 'No') => new Promise((resolve) => {
 // ------------------------------------------------------------------------------------------- three.js
 const viewport = $('viewport'), canvas = $('gl');
 // logarithmic depth: a 1 km terrain and a door handle in one view without near-plane clipping or z-fighting
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, logarithmicDepthBuffer: true });
 renderer.autoClear = false;
 const scene = new THREE.Scene();
 ctx.outputRoot = new THREE.Group(); ctx.outputRoot.name = 'output';
@@ -150,6 +153,8 @@ ctx.guidesRoot = new THREE.Group(); ctx.guidesRoot.name = 'guides';
 scene.add(ctx.outputRoot, ctx.layersRoot, ctx.guidesRoot);
 const lights = createLights(scene);
 const grid = createGrid(scene);
+let gridOn = browser.get('showGrid', false);
+const gridVisible = (cam) => !!(gridOn || cam.ortho || ctx.guides?.mode || ctx.snap?.mode() === 'grid');
 
 /** Bounds of everything drawn (the output, the shown layers, the guides). */
 ctx.sceneBounds = ({ pictures = true, guides = true } = {}) => {
@@ -283,10 +288,11 @@ const refreshGraphs = ctx.coalesce(async () => {
 // the package shown: the tab's title, the graph shown first, the welcome while there is no graph
 ctx.package = null;
 const connectButton = document.createElement('button'), connectDialog = document.createElement('dialog');
-const inlineConnection = document.createElement('div'), dialogConnection = document.createElement('div');
+const dialogConnection = document.createElement('div');
 connectButton.type = 'button';
 connectButton.id = 'connect-agent';
-connectButton.textContent = CONNECT_TITLE;
+connectButton.textContent = 'Connect agent';
+connectButton.title = CONNECT_TITLE;
 connectButton.hidden = true;
 connectButton.setAttribute('aria-haspopup', 'dialog');
 $('top').insertBefore(connectButton, $('help'));
@@ -302,7 +308,7 @@ connectButton.onclick = ctx.openConnection;
 let renderedConnection = '';
 function renderPackageNotice() {
   const hasGraphs = ctx.graph.list.length > 0;
-  renderWelcome($('welcome'), ctx.package, !hasGraphs && !!ctx.package && ctx.graph.fetched >= 0, ctx.package?.connect ? inlineConnection : null);
+  renderWelcome($('welcome'), ctx.package, !hasGraphs && !!ctx.package && ctx.graph.fetched >= 0, ctx.package?.connect ? ctx.openConnection : null);
   const note = $('unread-note'), text = hasGraphs ? unreadMessage(ctx.package?.unread, ctx.graph.list.map((g) => g.name)) : '';
   if (note.textContent !== text) note.textContent = note.title = text;
   note.hidden = !text;
@@ -312,7 +318,8 @@ function renderTryBar(info) {
   const bar = $('try-bar');
   bar.hidden = !info.tried;
   if (!info.tried) return;
-  $('try-text').textContent = `Trying TopoTopo's ${info.package?.title ?? 'built-in asset'}. Changes are not kept.`;
+  $('try-text').textContent = 'Example · Changes are temporary';
+  $('try-save').title = 'Save this example as a new project to keep your changes';
   $('try-save').onclick = () => {
     const u = new URL(info.tried.saveAs);
     if (ctx.graph.name) u.searchParams.set('graph', ctx.graph.name);
@@ -328,14 +335,13 @@ function showPackage(info) {
   if (signature !== renderedConnection) {
     renderedConnection = signature;
     const markup = info.connect ? connectionPanel(info.connect) : '';
-    for (const host of [inlineConnection, dialogConnection]) {
-      host.innerHTML = markup;
-      wireConnectionPanel(host, info.connect?.addKey);
-    }
+    dialogConnection.innerHTML = markup;
+    wireConnectionPanel(dialogConnection, info.connect?.addKey);
   }
   props.controls.openPackage(info);
   document.title = pageTitle(info);
   renderPackageNotice();
+  ctx.emit('project');
 }
 const refreshPackage = ctx.coalesce(async () => {
   const info = await api.package();
@@ -497,7 +503,7 @@ function drawViews() {
   if (`${W}x${H}@${dpr}` !== lastSize) { lastSize = `${W}x${H}@${dpr}`; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); }
   views.layout(W, H);
   renderer.setScissorTest(true);
-  renderer.setClearColor(BG, 1);
+  renderer.setClearColor(BG, 0);
   const entries = [...ctx.objects.values()].filter((e) => e.mesh);
   for (const e of entries) e.mesh.bboxMode = e.display === 'bbox';
   // highlights and guide states first, so this frame shows them
@@ -512,7 +518,7 @@ function drawViews() {
     for (const m of LINE_MATERIALS) m.resolution.set(r.w, r.h);
     for (const e of entries) { e.mesh.root.visible = e.id === 'out' && ctx.isolated ? !ctx.previewEmpty : !!e.visible; e.mesh.setMode(modeOf(e.display ?? 'view', s.shading)); }
     ctx.layersRoot.visible = ctx.guidesRoot.visible = !ctx.isolated;
-    steps[i] = grid.prepare(cam, views.worldPerPixel(i));
+    steps[i] = grid.prepare(cam, views.worldPerPixel(i), gridVisible(cam));
     lights.follow(camera, cam.target);
     renderer.render(scene, camera);
   }
@@ -607,7 +613,7 @@ function drawOverlays() {
       const p = cam.name === 'persp' ? ctx.select.planePoint(i, cursor.x, cursor.y, 0) : ctx.surfacePlane(i, cursor.x, cursor.y);
       cur = cursorText(cam, p, steps[i]);
     }
-    ov.update({ rect: s.rect, viewportWidth, visible, quad: views.quad, active: i === views.active, cam, camera, step: steps[i], cursor: cur, selSize });
+    ov.update({ rect: s.rect, viewportWidth, visible, quad: views.quad, active: i === views.active, cam, camera, step: steps[i], grid: gridVisible(cam), cursor: cur, selSize });
     // labels of hovered / selected guides
     const seen = new Set();
     for (const l of labels) {
@@ -646,6 +652,10 @@ function drawOverlays() {
     canvas.style.cursor = h ? (h.part === 'body' ? 'move' : 'crosshair') : '';
   }
   const st = $('step');
+  const active = views.cam(views.active);
+  st.hidden = !gridVisible(active);
+  const camera = active.name === 'persp' ? active.ortho ? 'Orthographic' : 'Perspective' : active.name[0].toUpperCase() + active.name.slice(1);
+  if ($('perspective').textContent !== camera) $('perspective').textContent = camera;
   const t = fmtStep(steps[views.active]);
   if (st.textContent !== t) st.textContent = t;
 }
@@ -672,7 +682,8 @@ function setViewCamera(name) {
 const menuItems = {
   create: createItems,
   camera: () => cameraItems({ cam: views.slots[views.active].cam, ortho: views.cam(views.active).ortho }),
-  shading: () => shadingItems({ shading: views.slots[views.active].shading, edgeCheck: MeshObject.edgeCheck }),
+  shading: () => [...shadingItems({ shading: views.slots[views.active].shading, edgeCheck: MeshObject.edgeCheck }),
+    { label: 'Always show grid', check: true, checked: gridOn, toggle: 'grid' }],
   snap: () => snapItems(ctx.snap),
 };
 for (const [host, buttons] of [[null, TOP_BUTTONS], [$('tool-strip'), TOOL_BUTTONS], [$('view-strip'), VIEW_BUTTONS]]) {
@@ -696,6 +707,7 @@ for (const [host, buttons] of [[null, TOP_BUTTONS], [$('tool-strip'), TOOL_BUTTO
         onPick(item) {
           if (item.cam) setViewCamera(item.cam);
           else if (item.toggle === 'edgeCheck') toggleEdgeCheck();
+          else if (item.toggle === 'grid') { gridOn = !gridOn; browser.set('showGrid', gridOn); ctx.requestRender(); }
           else if (item.toggle === 'snap' || item.snapTarget) {
             if (item.snapTarget) ctx.snap.target = item.snapTarget;
             else ctx.snap.on = !ctx.snap.on;
@@ -713,6 +725,9 @@ for (const [host, buttons] of [[null, TOP_BUTTONS], [$('tool-strip'), TOOL_BUTTO
     }
   }
 }
+$('perspective').onclick = () => openMenu($('perspective'), menuItems.camera(), {
+  place: 'below', onPick(item) { if (item.cam) setViewCamera(item.cam); else run(item.action); },
+});
 function syncUndo() {
   $('undo').disabled = !ctx.undo.canUndo;
   $('redo').disabled = !ctx.undo.canRedo;
@@ -1106,7 +1121,7 @@ ctx.on('*', (type) => {
   outliner.render();
   props.render();
   if (type === 'mode') { viewport.classList.toggle('placing', !!ctx.guides.mode); ctx.setHover(null); syncTop(); renderHint(); }
-  if (type === 'output' || type === 'graphs') updateCook();
+  if (type === 'output' || type === 'graphs') { updateCook(); renderCook(); }
   ctx.requestRender();
 });
 ctx.selection.onChange(() => ctx.emit('selection'));
@@ -1153,6 +1168,7 @@ ctx.showNode = (graph, node) => {
 };
 ctx.outputs = createOutputPanel(ctx);
 ctx.packages = createPackagesPanel(ctx, $('packages'));
+initStudio(ctx, props.controls.flush);
 
 function showConnectionNotice({ text, links }) {
   connectionNotice = false;

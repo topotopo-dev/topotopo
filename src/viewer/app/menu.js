@@ -12,7 +12,7 @@ export function openMenu(anchor, items, { onPick, place }) {
   }
   open?.close();
 
-  const viewport = anchor ? anchor.closest('#viewport') : document.getElementById('viewport');
+  const viewport = anchor?.closest('#viewport') ?? document.getElementById('viewport');
   const doc = viewport.ownerDocument, win = doc.defaultView;
   const menu = doc.createElement('div');
   menu.className = 'menu';

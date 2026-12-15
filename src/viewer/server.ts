@@ -29,6 +29,7 @@ import { GeoBuilder } from '../core/geometry.ts';
 import type { Geometry } from '../core/geometry.ts';
 import type { GraphSpec } from '../graph/types.ts';
 import { exportGeometry } from '../io/export.ts';
+import { portableBytes } from '../host/portable.ts';
 import { geoFromJSON } from '../io/json.ts';
 import { previewGLB, heightfieldRes } from '../render/preview.ts';
 import { summarize } from '../inspect.ts';
@@ -61,7 +62,10 @@ export const threeDir = (() => {
   catch { return path.resolve(here, '..', '..', 'node_modules', 'three'); }
 })();
 
-export const MIME: Record<string, string> = { '.js': 'text/javascript', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.glb': 'model/gltf-binary' };
+export const MIME: Record<string, string> = {
+  '.js': 'text/javascript', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.json': 'application/json',
+  '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
 /** largest file POST /api/inputs accepts */
 export const MAX_UPLOAD = 512 * 1024 * 1024;
 /** uploads in progress are written next to their target as `.<name>.<n>.part`, then renamed */
@@ -503,7 +507,8 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
         return { markers: list };
       }
       const list = parseMarkers({ markers: markersFromGeometry(geoFromJSON(j)) });
-      if (list.length) writeAtomic(markersListFile(), JSON.stringify({ markers: list }, null, 1));
+      // Reading guide geometry must not dirty a newly opened desktop document.
+      if (list.length && process.env.TOPOTOPO_EDITOR_SESSION !== '1') writeAtomic(markersListFile(), JSON.stringify({ markers: list }, null, 1));
       return { markers: list };
     } catch (e: any) { return { markers: [], error: `inputs/markers.json holds no guides the viewer can read (${e.message}); saving markers replaces it` }; }
   };
@@ -705,6 +710,19 @@ export async function startViewer(ws: Session, port = Number(process.env.TOPOTOP
         return;
       }
       if (u.pathname === '/api/package') return json(200, packageInfo());
+      if (u.pathname === '/api/portable') {
+        if (req.method !== 'POST') return json(405, { error: 'Use Save in the editor.' });
+        if (origin !== `http://${host}` || req.headers['x-topotopo-copy'] !== connectKey) {
+          return json(403, { error: 'Reload this project to save a copy.' });
+        }
+        const pkg = packageOf(true);
+        if (!pkg || opts.source || tried) return json(400, { error: 'Open a local .topo project to save a copy.' });
+        try {
+          const archive = portableBytes(pkg.dir, u.searchParams.get('bakes') === '1');
+          res.setHeader('content-disposition', 'attachment; filename="project.topo"');
+          return send(200, archive, 'application/zip');
+        } catch (e) { return json(400, { error: (e as Error).message }); }
+      }
       if (u.pathname === '/api/connect/claude') {
         if (req.method !== 'POST') return json(405, { message: 'Use Add to Claude Code in the editor.' });
         if (origin !== `http://${host}` || req.headers['x-topotopo-connect'] !== connectKey) {

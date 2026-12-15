@@ -221,7 +221,7 @@ export function createGuides(ctx) {
     if (state) finishPackageSave(state, r.savedAt, r.error);
     if (r.ok) {
       G.saved = body;
-      if (announce && !G.mode && M.markersBody(G.list) === body) {
+      if (!globalThis.studioDocument && announce && !G.mode && M.markersBody(G.list) === body) {
         const file = `inputs/markers.json${ctx.layers.where ? ' ' + ctx.layers.where : ''}`;
         ctx.message(r.count ? `Saved ${r.count} guide${r.count === 1 ? '' : 's'} to ${file} (${r.points} points, ${r.prims} primitives)` : `Removed ${file} after the last guide was deleted.`, 'ok');
       }

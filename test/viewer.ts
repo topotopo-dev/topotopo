@@ -35,6 +35,7 @@ import { importGeometryAsync } from '../src/io/import.ts';
 import { MeshObject, parseGLB } from '../src/viewer/app/scene.js';
 import { CLI_PATH } from '../src/host/godot.ts';
 import { connectionPanel } from '../src/viewer/app/connect-panel.js';
+import { decode } from '../src/host/portable-zip.ts';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-viewer-'));
@@ -104,6 +105,8 @@ section('topotopo view: exposed vars, POST /api/vars, inputs');
       check(page.status === 200 && /text\/html/.test(page.headers.get('content-type') ?? '') && /<script type="module" src="\/app\/main\.js">/.test(shell) && /href="\/app\/style\.css"/.test(shell),
         'GET / serves the shell, which loads /app/main.js and /app/style.css');
       check(!shell.includes('id="preset"'), 'the viewer shell has no keymap menu');
+      check(shell.includes('/app/studio.css') && ['project-files', 'save-portable', 'export-current', 'perspective'].every(id => shell.includes(`id="${id}"`)),
+        'the editor shell includes Studio navigation, real save and export actions and camera controls');
       check(shell.includes('id="hint"'), 'the viewer shell has the placement hint line');
       check(['tool-strip', 'view-strip', 'undo', 'redo'].every((id) => shell.includes(`id="${id}"`))
         && ['guide-tools', 'view-cam', 'edge-check', 'mode'].every((id) => !shell.includes(`id="${id}"`)),
@@ -1098,6 +1101,38 @@ section('a package\'s graph files beside its manifest (examples/ keeps its graph
   } catch (e: any) {
     check(false, stopped(e));
   } finally { a.unwatch(); b.unwatch(); }
+}
+
+section('saving an editable .topo copy from Studio');
+{
+  const dir = path.join(tmp, 'studio');
+  fs.mkdirSync(path.join(dir, 'graphs'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'exports'));
+  fs.writeFileSync(path.join(dir, 'studio.topo'), JSON.stringify({ title: 'Studio', graph: 'main' }));
+  fs.writeFileSync(path.join(dir, 'graphs', 'main.json'), JSON.stringify({ nodes: { box: { type: 'box' } }, output: 'box' }));
+  fs.writeFileSync(path.join(dir, 'exports', 'box.glb'), 'baked');
+  const e = new Engine(createNodeHost({ baseDir: dir }));
+  await e.init();
+  const ws = new Session(dir, e);
+  ws.load();
+  const browser = await startViewer(ws, 0);
+  try {
+    const url = browser.url + 'api/portable', origin = new URL(browser.url).origin;
+    const key = (await (await fetch(browser.url + 'api/package')).json() as any).connect.addKey;
+    const headers = { origin, 'x-topotopo-copy': key };
+    check((await fetch(url)).status === 405
+      && (await fetch(url, { method: 'POST', headers: { origin } })).status === 403
+      && (await fetch(url, { method: 'POST', headers: { 'x-topotopo-copy': key } })).status === 403
+      && (await fetch(url, { method: 'POST', headers: { ...headers, origin: 'https://other.invalid' } })).status === 403,
+      'only a same-origin POST with the editor token can download a project');
+    const read = async (suffix: string) => {
+      const response = await fetch(url + suffix, { method: 'POST', headers });
+      return decode(Buffer.from(await response.arrayBuffer()));
+    };
+    const regular = await read(''), baked = await read('?bakes=1');
+    check(regular.has('studio.topo') && regular.has('graphs/main.json') && !regular.has('exports/box.glb')
+      && baked.has('exports/box.glb'), 'Save includes editable graphs and leaves exports out unless requested');
+  } finally { browser.close(); }
 }
 
 section('connecting Claude Code from a package');

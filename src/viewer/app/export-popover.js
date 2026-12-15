@@ -155,7 +155,11 @@ export function exportPopover({ anchor, item, formats, directory, mode = 'export
     };
     format.onchange = () => { file.value = swapExtension(file.value.trim(), previous, format.value, formats); previous = format.value; sync(); };
     file.oninput = sync;
-    const close = (value) => { box.remove(); removeEventListener('pointerdown', outside, true); anchor?.focus?.(); resolve(value); };
+    const close = (value) => {
+      observer.disconnect();
+      removeEventListener('resize', position);
+      box.remove(); removeEventListener('pointerdown', outside, true); anchor?.focus?.(); resolve(value);
+    };
     const outside = (e) => { if (!box.contains(e.target)) close(null); };
     box.addEventListener('cancel', () => close(null));
     cancel.onclick = () => close(null);
@@ -172,9 +176,15 @@ export function exportPopover({ anchor, item, formats, directory, mode = 'export
     };
     sync();
     document.body.append(box);
-    const r = anchor.getBoundingClientRect();
-    box.style.left = Math.max(6, Math.min(r.left, innerWidth - box.offsetWidth - 6)) + 'px';
-    box.style.top = (r.bottom + 4 + box.offsetHeight < innerHeight ? r.bottom + 4 : Math.max(6, r.top - box.offsetHeight - 4)) + 'px';
+    const position = () => {
+      const r = anchor.getBoundingClientRect();
+      box.style.left = Math.max(6, Math.min(r.left, innerWidth - box.offsetWidth - 6)) + 'px';
+      box.style.top = (r.bottom + 4 + box.offsetHeight < innerHeight ? r.bottom + 4 : Math.max(6, r.top - box.offsetHeight - 4)) + 'px';
+    };
+    const observer = new ResizeObserver(position);
+    observer.observe(box);
+    addEventListener('resize', position);
+    position();
     addEventListener('pointerdown', outside, true);
     (download && offered.length ? go : offered.length ? format : cancel).focus();
   });

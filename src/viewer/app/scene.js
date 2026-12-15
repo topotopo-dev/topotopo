@@ -580,9 +580,11 @@ export function isPicture(root) {
 
 /** Lights for a matte look: a sky / ground fill and a key light that follows each view's camera. */
 export function createLights(scene) {
-  const hemi = new THREE.HemisphereLight(0xdfe6f0, 0x3b342c, 1.5);
-  const key = new THREE.DirectionalLight(0xffffff, 2.0);
-  scene.add(hemi, key, key.target);
+  const hemi = new THREE.HemisphereLight(0xf1f6ff, 0x887965, 1.8);
+  const key = new THREE.DirectionalLight(0xfff9f2, 2.65);
+  const rim = new THREE.DirectionalLight(0xb9d7ff, 1.2);
+  rim.position.set(-2, 2, -3);
+  scene.add(hemi, key, key.target, rim);
   return {
     /** from above the camera's left shoulder, at the view's target */
     follow(camera, target) {

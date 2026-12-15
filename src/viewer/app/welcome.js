@@ -60,7 +60,7 @@ export function welcomeOf(info) {
 }
 
 /** The welcome panel in the viewport: shown while `show`, built from `info` (GET /api/package). */
-export function renderWelcome(host, info, show, connection) {
+export function renderWelcome(host, info, show, openConnection) {
   host.hidden = !show;
   if (!show) { host.replaceChildren(); return; }
   const w = welcomeOf(info), box = el('div', 'welcome-box');
@@ -91,9 +91,31 @@ export function renderWelcome(host, info, show, connection) {
     }
     box.append(p);
   }
-  if (connection) {
-    box.classList.add('agent-welcome');
-    box.append(connection);
+  if (openConnection) {
+    if (!info.unread?.length) {
+      const mark = el('img');
+      mark.src = '/app/mark.svg'; mark.alt = ''; mark.width = mark.height = 52;
+      box.classList.add('studio-welcome');
+      const prompt = el('p', 'first-prompt', 'Use TopoTopo to build a red and white lighthouse on a rocky island. Give me controls for the height, stripe count and lantern colour.');
+      const copy = el('button', '', 'Copy prompt');
+      copy.type = 'button';
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(prompt.textContent); copy.textContent = 'Copied'; }
+        catch { copy.textContent = 'Select the prompt above to copy'; }
+      };
+      box.replaceChildren(mark, el('h1', '', w.title),
+        el('p', '', 'Connect an agent and tell it what to build in this project. The model will appear here as it takes shape.'),
+        el('h2', '', 'Try this prompt'), prompt, copy);
+    }
+    const setup = el('button', 'primary', 'Connect an agent');
+    setup.type = 'button'; setup.setAttribute('aria-haspopup', 'dialog'); setup.onclick = openConnection;
+    box.append(setup);
+    if (info.reopen && w.builtin.length) {
+      const link = el('a', '', 'Explore built-in examples');
+      link.href = new URL('/#builtin-assets', info.reopen).href;
+      link.target = '_blank'; link.rel = 'noopener';
+      box.append(link);
+    }
   } else if (w.builtin.length) {
     box.append(el('h2', '', 'TopoTopo’s built-in parts'));
     const list = el('ul', 'welcome-builtin');

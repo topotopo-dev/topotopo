@@ -319,6 +319,20 @@ if (argv[0] === 'refresh') {
   process.exit(0);
 }
 
+if (argv[0] === 'studio-pack' && argv.length === 3) {
+  const { packPortable } = await import('./host/portable.ts');
+  try { packPortable(argv[1], argv[2], false, true); }
+  catch (e) { fail((e as Error).message); }
+  process.exit(0);
+}
+
+if (argv[0] === 'studio-draft' && argv.length === 3) {
+  const { studioDraft } = await import('./host/studio.ts');
+  try { console.log(studioDraft(argv[1], argv[2])); }
+  catch (e) { fail((e as Error).message); }
+  process.exit(0);
+}
+
 if (argv[0] === 'pack' || argv[0] === 'unpack') {
   const [cmd, from, to, flag] = argv;
   const pack = cmd === 'pack';

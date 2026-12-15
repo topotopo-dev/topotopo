@@ -318,7 +318,10 @@ const clip = (s: string, n = 160) => (s.length <= n ? s : s.slice(0, s.lastIndex
 // ---------------------------------------------------------------------------------------------------------------------
 // layout
 
+const BENCH_URL = 'https://bench.topotopo.dev/';
 const NAV = [
+  { key: 'compare', label: 'Bench', to: BENCH_URL },
+  { key: 'library', label: 'Library', to: BENCH_URL + '#/library' },
   { key: 'nodes', label: 'Nodes', to: 'nodes/index.html' },
   { key: 'packages', label: 'Packages', to: 'packages/index.html' },
   { key: 'examples', label: 'Examples', to: 'examples/index.html' },
@@ -341,7 +344,7 @@ function homeFooter(): string {
 <div><h3>Community</h3><p><a href="https://discord.gg/cDdEsMjEyN">Join the TopoTopo Discord</a></p><p>Questions, work in progress and feedback.</p></div>
 <div><h3>Source</h3><p><a href="${esc(REPO)}">GitHub</a></p><p>Open source, ${esc(pkg.license ?? 'Apache-2.0')}.</p></div>
 </div>
-<p>TopoTopo is made by MB Faxcorp.</p>
+<p>TopoTopo is made by MB FAXCORP.</p>
 </div></footer>`;
 }
 
@@ -368,14 +371,24 @@ ${p.abs ? '' : `<link rel="canonical" href="${esc(canonical)}">
 <meta property="og:image" content="${esc(`${SITE_URL}/${useFile(OG_IMAGE)}`)}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${u('favicon.svg')}" type="image/svg+xml">
+<link rel="preload" href="${u(useFile('src/viewer/app/Outfit.woff2','Outfit.woff2'))}" as="font" type="font/woff2" crossorigin>
+<link rel="license" href="${u(useFile('src/viewer/app/Outfit-OFL.txt','Outfit-OFL.txt'))}">
 <link rel="stylesheet" href="${u(useFile('scripts/site/style.css', 'style.css'))}">
-${CF_BEACON_TOKEN ? `<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${esc(JSON.stringify({ token: CF_BEACON_TOKEN }))}'></script>
+${CF_BEACON_TOKEN ? `<script>
+if (location.origin === 'https://topotopo.dev') {
+  const beacon = document.createElement('script');
+  beacon.dataset.cfBeacon = JSON.stringify({ token: ${JSON.stringify(CF_BEACON_TOKEN)} });
+  beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  document.head.appendChild(beacon);
+}
+</script>
 ` : ''}</head>
-<body>
+<body class="${p.nav==='home' ? 'home' : 'reference'}">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header"><div class="wrap">
 <a class="brand" href="${u('index.html')}"><img src="${u('favicon.svg')}" alt="" width="26" height="26">TopoTopo</a>
-<nav class="site-nav" aria-label="Main"><ul>${nav}<li class="ext"><a href="${esc(REPO)}">GitHub</a></li><li class="ext"><a href="${YOUTUBE}">YouTube</a></li></ul></nav>
+<nav class="site-nav" aria-label="Main"><ul>${nav}<li class="ext"><a href="${esc(REPO)}">GitHub</a></li></ul></nav>
+<a class="get-app" href="${esc(DOWNLOAD)}">Get TopoTopo ↗</a>
 </div></header>
 <main id="main" class="wrap">
 ${body.trim()}
@@ -423,26 +436,26 @@ const builtinJson = findCode(section(readme, "TopoTopo's own packages"), /"type"
 // ---------------------------------------------------------------------------------------------------------------------
 // the front page
 
-const HOME_DESCRIPTION = 'TopoTopo is a procedural 3D engine for game developers. Describe a model, a scene or a terrain in plain words and it appears live in the app, with sliders to change it. Free for Windows.';
+const HOME_DESCRIPTION = 'Build editable 3D assets with your AI agent. Explore free models, adjust their controls in TopoTopo and export to Blender, Unreal or Godot.';
 
-/** The trailer. Until there is one the front page shows a still. To add it, put the video in scripts/site/img (for example
- * trailer.mp4) and set `video` to that file name: the page then plays it inline, with the still as its poster. */
-const TRAILER = {
-  video: null as string | null,
-  still: 'town_from_lots.jpg',
-  alt: 'A town quarter built by TopoTopo: irregular lots along streets, a house on every lot.',
-  label: 'The trailer',
-};
-
-/** How it works: one screenshot of the app per step, taken from the app itself (scripts/site/img). */
-const STEPS = [
-  { file: 'how-1-start.jpg', alt: 'The start screen of the TopoTopo app, with its built-in assets.', title: 'Install the app',
-    text: 'One download for Windows. It opens straight away and keeps itself up to date.' },
-  { file: 'how-2-connect.jpg', alt: 'The Build with an AI agent panel in the app, with the Add to Claude Code button.', title: 'Connect your agent',
-    text: 'Click <strong>Build with an AI agent</strong>, then <strong>Add to Claude Code</strong>. One click, done once.' },
-  { file: 'how-3-editor.jpg', alt: 'A stone arch in the app\'s 3D view, with width, height and thickness sliders beside it.', title: 'Ask, and watch it appear',
-    quote: 'Put a stone arch from topotopo/architecture at the center.', text: 'The arch shows up in the app. Change it with the sliders, or ask for more.' },
-];
+function showcase() {
+  const modules = [
+    'build/three.module.js','build/three.core.js','examples/jsm/loaders/GLTFLoader.js',
+    'examples/jsm/libs/meshopt_decoder.module.js','examples/jsm/utils/BufferGeometryUtils.js',
+    'examples/jsm/utils/SkeletonUtils.js','examples/jsm/environments/RoomEnvironment.js',
+  ];
+  const preload = modules.map(file => `<link rel="modulepreload" href="${u(useFile('node_modules/three/'+file, 'three/'+file))}">`).join('\n');
+  return `<figure class="showcase">
+  <div class="orbit">${homeImg('lighthouse.png','A red and white lighthouse on a rocky islet.',{lazy:false})}</div>
+  <figcaption><span class="drag-hint">Lighthouse</span>
+  <a href="${u(useFile('scripts/site/img/lighthouse.glb','img/lighthouse.glb'))}" download="lighthouse.glb">Download .glb ↓</a></figcaption>
+  </figure>
+  <script type="importmap">{"imports":{"three":"./three/build/three.module.js"}}</script>
+  ${preload}
+  <link rel="license" href="${u(useFile('node_modules/three/LICENSE','three-LICENSE.txt'))}">
+  <link rel="license" href="${u(useFile('node_modules/meshoptimizer/LICENSE.md','meshoptimizer-LICENSE.txt'))}">
+  <script type="module" src="${u(useFile('scripts/site/showcase.js','showcase.js'))}"></script>`;
+}
 
 /** The examples on the front page: each links to its page in examples/. The first picture of a pair is the one shown. */
 const FRONT_EXAMPLES = [
@@ -501,37 +514,32 @@ document.querySelectorAll('.bench .toggle button').forEach((b) => b.addEventList
 
 page({
   out: 'index.html',
-  title: 'TopoTopo · ask for a 3D world, watch it get built',
+  title: 'TopoTopo · Editable 3D assets with AI',
   nav: 'home',
   description: HOME_DESCRIPTION,
 }, () => {
-  const trailer = TRAILER.video
-    ? `<video class="stage" controls preload="metadata" poster="${u(useFile(`scripts/site/img/${TRAILER.still}`, `img/${TRAILER.still}`))}" src="${u(useFile(`scripts/site/img/${TRAILER.video}`, `img/${TRAILER.video}`))}" aria-label="${esc(TRAILER.label)}"></video>`
-    : `<div class="stage">${homeImg(TRAILER.still, TRAILER.alt, { lazy: false })}</div>`;
-  const steps = STEPS.map((st, i) => `<article class="step">
-<div class="pic">${homeImg(st.file, st.alt, { lazy: i > 0 })}</div>
-<div class="body"><span class="num">${i + 1}</span><h3>${esc(st.title)}</h3>${st.quote ? `<p class="q">&ldquo;${esc(st.quote)}&rdquo;</p>` : ''}<p>${st.text}</p></div>
-</article>`).join('\n');
   const cards = FRONT_EXAMPLES.map((e, i) => `<figure class="card">
 <a class="thumb" href="${u(`examples/index.html#${e.name}`)}">${homeImg(e.file, e.alt, { lazy: i > 2 })}</a>
 <figcaption><strong><a href="${u(`examples/index.html#${e.name}`)}">${esc(e.title)}</a></strong><span>${esc(e.text)}</span></figcaption>
 </figure>`).join('\n');
   return `<div class="hero">
-<div>
-<h1>Ask for a 3D world. Watch it get built.</h1>
-<p class="sub">TopoTopo is a procedural 3D engine for game developers. Describe a model, a scene or a terrain in plain words. It appears live in the app, with sliders to change it.</p>
-<a class="button primary big" href="${esc(DOWNLOAD)}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 4.5 10.5 3.4v7.1H3zM11.5 3.3 21 2v8.5h-9.5zM3 11.5h7.5v7.1L3 17.5zM11.5 11.5H21V20l-9.5-1.3z"/></svg>Download for Windows</a>
-<p class="fine">Free · signed by MB Faxcorp · updates itself</p>
-<p class="fine">Windows only for now. Exports to Unreal, Godot and Blender.</p>
+<div class="intro">
+<h1>Describe it.<br>Make it <em>3D.</em></h1>
+<p class="sub">Your AI agent builds the model in TopoTopo. Adjust the details, then take it into Blender, Unreal or Godot.</p>
+<div class="hero-actions"><a class="button primary big" href="${esc(DOWNLOAD)}">Get TopoTopo free ↗</a>
+<a href="${BENCH_URL}#/library">Browse assets →</a></div>
+<p class="fine">Windows · Free and open source</p>
 </div>
-${trailer}
+${showcase()}
 </div>
+<section class="invitation"><div><h2>Which lighthouse would you keep?</h2><p>See how different AI models tackle the same brief.</p></div>
+<a class="button" href="${BENCH_URL}#/bench/lighthouse">Compare on Bench →</a></section>
 <section id="how">
-<p class="eyebrow">How it works</p>
-<h2>Three steps, no node graph to learn</h2>
-<p class="section-sub">Your AI agent does the building. TopoTopo cooks it and shows it to you.</p>
+<h2>From a prompt to a project</h2>
 <div class="steps">
-${steps}
+<article class="step"><span>01</span><h3>Connect your agent</h3><p>Open TopoTopo on Windows and connect Claude Code or Codex. Your agent uses its own account.</p></article>
+<article class="step"><span>02</span><h3>Describe the asset</h3><p>Ask for a red and white lighthouse on a rocky islet. Watch it take shape in the editor.</p></article>
+<article class="step"><span>03</span><h3>Make it yours</h3><p>Change a parameter or ask for another detail. Save the editable project and export the mesh.</p></article>
 </div>
 </section>
 <section id="examples">

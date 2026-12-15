@@ -160,9 +160,10 @@ export function shell(title: string, u: Urls, body: string, opts: { page: string
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="${esc(u.app('mark.svg'))}">
 <link rel="stylesheet" href="${esc(u.asset('web.css'))}">
 ${opts.page === 'connect' ? `<link rel="stylesheet" href="${esc(u.app('connect.css'))}">` : ''}
+<link rel="stylesheet" href="${esc(u.asset('studio.css'))}">
 <script type="module" src="${esc(u.asset('web.js'))}"></script>
 </head>
 <body data-page="${opts.page}"${opts.data ? ` data-json="${esc(JSON.stringify(opts.data))}"` : ''}>
@@ -460,10 +461,16 @@ export function frontPage(d: WebData, u: Urls): string {
   <button class="btn" type="button" data-open-file title="Open a .topo file in the editor">Open…</button>
   <button class="btn" type="button" data-open-folder title="See every .topo file in a folder">Open folder…</button>
   <a class="btn" href="/connect">${CONNECT_TITLE}</a>
-  <a href="/previews">Previews</a>
-  <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
 </header>
 <main class="wrap front">
+<div class="project-heading">
+  <h1>Projects</h1>
+  <nav aria-label="Project sections">
+    ${assetCount ? '<a href="#builtin-assets" data-clear>Examples</a>' : ''}
+    <a href="/previews">Previews</a>
+    <a class="news" href="https://topotopo.kit.com/54b6b32c3f" target="_blank" rel="noopener" title="releases and new packs, about once a month">Get TopoTopo news</a>
+  </nav>
+</div>
 <p class="open-error notice" role="alert" hidden></p>
 <dialog class="browse" id="browse" aria-labelledby="browse-title">
   <div class="browse-box">
@@ -477,16 +484,18 @@ export function frontPage(d: WebData, u: Urls): string {
 </dialog>
 ${files.length ? '' : `<div class="roots"><a class="connect-card" href="/connect">
   <strong>${CONNECT_TITLE}</strong>
-  <span>Connect your agent and watch it build in TopoTopo.</span>
+  <span>Connect an agent, describe a shape and watch it take form in the editor.</span>
 </a></div>`}
+<div class="project-lists">
 <section class="roots" id="recent"${d.recent?.length ? '' : ' hidden'}>
   <h2>Recent</h2>
   <div id="recent-cards">${recentCards(d.recent ?? [])}</div>
 </section>
 <section class="roots" id="files">
   <h2>Your files <span class="count">${files.length}</span></h2>
-  ${files.length ? `<div class="grid">${files.map(cardFor).join('\n')}</div>` : '<p class="empty">No files yet. Choose New or Open folder…, or try a built-in asset below and Save as.</p>'}
+  ${files.length ? `<div class="grid">${files.map(cardFor).join('\n')}</div>` : '<p class="empty">Choose New to start a project, or open a .topo file or folder from this computer.</p>'}
 </section>
+</div>
 ${assetCount ? `<section class="roots" id="builtin-assets">
   <h2>Built-in assets <span class="count">${assetCount}</span></h2>
   <p class="dim small">Click one to try it in the editor with its sliders. Nothing is kept until you choose Save as.</p>
@@ -545,12 +554,12 @@ export interface SaveAsData { try: string; graph: string; title: string; name: s
 export function newPackagePage(u: Urls, target: { parent: string; use?: PackageParts; saveAs?: SaveAsData; back?: string } | { dir: string; token: string }) {
   const existing = 'dir' in target;
   const saveAs = existing ? undefined : target.saveAs;
-  const title = existing ? 'This folder is not a TopoTopo package yet' : saveAs ? `Save ${saveAs.name} as your own` : 'New package';
+  const title = existing ? 'This folder is not a TopoTopo package yet' : saveAs ? `Save ${saveAs.name} as your own` : 'New project';
   const use = existing || saveAs ? undefined : target.use;
   const parts = use ? (use.count === 1 ? use.first : `${use.first} and ${count(use.count - 1, 'more part')}`) : '';
   return shell(`${title} · TopoTopo`, u, `<header class="bar"><a class="brand" href="${esc(u.home)}"><b>TopoTopo</b></a></header>
 <main class="wrap folder"><div class="head"><h1>${title}</h1>
-${existing ? `<p class="hstats">${esc(target.dir)}</p>` : ''}</div>
+${existing ? `<p class="hstats">${esc(target.dir)}</p>` : saveAs ? '' : '<p class="hstats">TopoTopo creates a project folder for your .topo file, graphs and inputs.</p>'}</div>
 ${use ? `<div class="package-parts"><img src="${esc(use.thumb)}" alt="" width="96" height="96">
   <p><strong>${esc(use.title)}:</strong> ${esc(parts)} will be ready to use in your new package.</p></div>` : ''}
 ${saveAs ? `<div class="package-parts"><img src="${esc(saveAs.thumb)}" alt="" width="96" height="96">
@@ -560,7 +569,7 @@ ${saveAs ? `<div class="package-parts"><img src="${esc(saveAs.thumb)}" alt="" wi
   <label>Name <input name="name" required${saveAs ? ` value="${esc(saveAs.name)}"` : ''}></label>
   ${saveAs ? `<input type="hidden" name="try" value="${esc(saveAs.try)}"><input type="hidden" name="graph" value="${esc(saveAs.graph)}">` : ''}
   ${folderField('parent', 'Parent folder', target.parent, 'Choose a parent folder')}`}
-  ${formActions(existing ? 'Make it a package' : saveAs ? 'Save' : 'Create package', existing ? u.home : target.back ?? u.home)}
+  ${formActions(existing ? 'Make it a package' : saveAs ? 'Save' : 'Create project', existing ? u.home : target.back ?? u.home)}
 </form></main>`, { page: 'new-package' });
 }
 

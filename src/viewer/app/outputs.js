@@ -78,7 +78,7 @@ export function createFolds(store, key = 'outputs.open') {
 export function createOutputPanel(ctx) {
   const host = document.getElementById('outputs'), details = document.getElementById('output-details');
   const image = createImageView(document.getElementById('viewport'), ctx.message);
-  let list = [], formats = [], selected = null, directory = '', sequence = 0, lastSnapshot = '', initial = true, refreshing = null, refreshAgain = false, busy = false;
+  let list = [], formats = [], selected = null, directory = '', sequence = 0, lastSnapshot = '', initial = ctx.store.get('outliner.tab', 'scene') === 'outputs', refreshing = null, refreshAgain = false, busy = false;
   let progress = progressLine();
   // a result shown alone that is no card of this tab (a place of an update's before/after, packages.js)
   let other = null;
@@ -400,6 +400,18 @@ export function createOutputPanel(ctx) {
   P.isolate = (item, update = false) => { other = item; return P.select(item.id, update); };
   /** The outputs and saved files as last read (/api/outputs items). */
   P.list = () => list;
+  // The header uses the same export picker, targets and overwrite safeguards as a result card.
+  const exportButton = document.getElementById('export-current');
+  const currentResult = () => P.active || list.find(v => v.exportable && v.graph === ctx.graph.name && v.node === ctx.graph.shownNode())
+    || (!ctx.graph.node && list.find(v => v.exportable && v.graph === ctx.graph.name && v.output === null));
+  const updateExport = () => {
+    document.getElementById('scene-view').hidden = !P.active && !ctx.graph.node;
+    const item = currentResult();
+    exportButton.disabled = !item?.exportable;
+    exportButton.title = item?.exportable ? 'Export ' + item.label : 'Select a published result to export';
+  };
+  exportButton.onclick = () => { const item = currentResult(); if (item?.exportable) void exportItem(item, exportButton, true); };
+  for (const event of ['graphs', 'outputs', 'output']) ctx.on(event, updateExport);
   P.scene = () => {
     sequence++; initial = false; ctx.rememberOutputView?.(selected); selected = null; P.active = null;
     image.hide(); ctx.isolated = false; showDetails(null); render(); ctx.restoreScene(); ctx.emit('output');

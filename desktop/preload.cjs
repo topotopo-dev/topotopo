@@ -31,6 +31,21 @@ function renderUpdateNotice(document, state, restart) {
 
 if (process.versions.electron) {
   const { contextBridge, ipcRenderer } = require('electron');
+  if (process.isMainFrame && location.protocol === 'data:' && process.argv.includes('--topotopo-startup')) {
+    ipcRenderer.on('topotopo:startup', (_event, step, value) => {
+      const fill = document.getElementById('fill');
+      if (!fill) return;
+      document.getElementById('stage').textContent = step;
+      fill.parentElement.setAttribute('aria-valuenow', String(value));
+      fill.style.width = value + '%';
+    });
+  }
+  if (process.isMainFrame && location.pathname === '/' && process.argv.includes('--topotopo-editor=' + location.origin)) {
+    contextBridge.exposeInMainWorld('studioDocument', {
+      status: () => ipcRenderer.invoke('topotopo:document', 'status'),
+      save: as => ipcRenderer.invoke('topotopo:document', as ? 'saveAs' : 'save'),
+    });
+  }
   if (process.isMainFrame && process.argv.includes('--topotopo-origin=' + location.origin)) {
     contextBridge.exposeInMainWorld('topotopoDesktop', {
       pickFolder: title => ipcRenderer.invoke('topotopo:pick-folder', title),

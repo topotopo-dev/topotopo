@@ -63,19 +63,19 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
         [void][Diagnostics.Process]::Start($start)
     }
 
-    function Wait-BenchProject([string]$title, [int]$count) {
+    function Wait-BenchProject([string]$title, [int]$count, [string]$skip = '') {
         $until = [DateTime]::UtcNow.AddSeconds(100)
         do {
             if ($engine.HasExited) { throw "Engine stopped while opening $title" }
-            if (Test-Path -LiteralPath $recent) {
-                $entry = @(Get-Content -LiteralPath $recent -Raw | ConvertFrom-Json)[0]
-                if ($entry.kind -eq 'package' -and $entry.edit -and
-                    (Split-Path $entry.dir -Parent) -ieq (Join-Path $shared 'imports')) {
-                    $manifest = @(Get-ChildItem -LiteralPath $entry.dir -Filter '*.topo' -File)
+            foreach ($entry in Get-ChildItem -LiteralPath (Join-Path $shared 'drafts') -Directory -ErrorAction SilentlyContinue) {
+                if (Test-Path -LiteralPath (Join-Path $entry.FullName 'draft.json')) {
+                    $dir = Join-Path $entry.FullName 'project'
+                    if ($dir -ieq $skip) { continue }
+                    $manifest = @(Get-ChildItem -LiteralPath $dir -Filter '*.topo' -File)
                     if ($manifest.Count -eq 1 -and (Get-Content -LiteralPath $manifest[0].FullName -Raw | ConvertFrom-Json).title -ceq $title) {
                         $status = Invoke-RestMethod "$base/api/status" -TimeoutSec 5
                         if ($status.editors.Count -eq $count -and $status.editors.package -ccontains $title) {
-                            return $entry.dir
+                            return $dir
                         }
                     }
                 }
@@ -108,6 +108,7 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
         $engine = $candidate
         $dirA = Wait-BenchProject 'Lighthouse' 1
         $file = Join-Path $dirA 'graphs\main.json'
+        $original = (Get-FileHash -LiteralPath $file).Hash
         # Edit only the disposable user's copy, leaving the geometry unchanged.
         $graph = [System.Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($file))
         $graph['description'] = [System.Text.Json.Nodes.JsonValue]::Create('Local Bench edit')
@@ -117,8 +118,10 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
         $dirB = Wait-BenchProject 'Worn pump' 2
         Check ($dirA -ine $dirB) 'warm Bench activation opened a second project'
         Open-BenchLink $first
-        $again = Wait-BenchProject 'Lighthouse' 2
-        Check ($again -ieq $dirA -and (Get-FileHash -LiteralPath $file).Hash -eq $edited) 'repeated Bench activation preserved the editable copy'
+        $again = Wait-BenchProject 'Lighthouse' 3 $dirA
+        Check ($again -ine $dirA -and (Get-FileHash -LiteralPath $file).Hash -eq $edited) 'another activation left the first draft alone'
+        Check ((Get-FileHash -LiteralPath (Join-Path $again 'graphs\main.json')).Hash -eq $original) 'another activation opened the original'
+        Check (!(Test-Path -LiteralPath $recent) -or !(Get-Content -LiteralPath $recent -Raw).Contains('drafts')) 'drafts excluded from recent projects'
     } finally {
         if ($engine -and !$engine.HasExited) {
             $health = Invoke-RestMethod "$base/api/health" -TimeoutSec 5
