@@ -96,6 +96,11 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
                 if ($line) { $base = ($line | ConvertFrom-Json).url.TrimEnd('/') }
             }
         } while (!$base -and [DateTime]::UtcNow -lt $until)
+        if (!$base) {
+            $running = @(Get-Process TopoTopo -ErrorAction SilentlyContinue).Count
+            $hasLog = Test-Path -LiteralPath $log
+            throw "Bench launch timed out after 75 seconds (TopoTopo processes $running, engine log present $hasLog)"
+        }
         Check ($base -match '^http://127\.0\.0\.1:\d+$') 'cold Bench activation started a local engine'
         $health = Invoke-RestMethod "$base/api/health" -TimeoutSec 5
         $candidate = Get-Process -Id $health.pid
@@ -230,11 +235,13 @@ try {
     Check ($LASTEXITCODE -eq 0 -and (Get-Content -Raw $report | ConvertFrom-Json).ok) 'installed engine cooked Unreal fixture'
     Check (@(Get-ChildItem -LiteralPath (Join-Path $project 'Saved\TopoTopo') -Recurse -Filter '*.glb').Count -gt 0) 'cooked meshes on disk'
     $appDataDir = Join-Path $env:APPDATA 'TopoTopo'
-    if ($CheckBench) { Test-BenchLinks $appDataDir $shared $paths.Node }
+    # Electron uses the packaged name for userData. The installer also cleans the product-name folder.
+    $desktopDataDir = Join-Path $env:APPDATA 'topotopo-desktop'
+    if ($CheckBench) { Test-BenchLinks $desktopDataDir $shared $paths.Node }
     [void][IO.Directory]::CreateDirectory($appDataDir)
     Set-Content -LiteralPath (Join-Path $appDataDir 'window-state') -Value 'example'
     Uninstall $dir
-    foreach ($removed in @($key,$shortcut,$appDataDir,$apps[0].PSPath,(Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater'))) {
+    foreach ($removed in @($key,$shortcut,$appDataDir,$desktopDataDir,$apps[0].PSPath,(Join-Path $env:LOCALAPPDATA 'topotopo-desktop-updater'))) {
         Check (!(Test-Path -LiteralPath $removed)) "removed $removed"
     }
     foreach ($removed in '.topo','.topows','TopoTopo.Desktop.Package','TopoTopo.Desktop.Workspace','topotopo') {
