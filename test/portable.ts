@@ -1,4 +1,5 @@
 // Frozen .topo downloads. No network, editor server, user config, or heavy cooks.
+import './cache-guard.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
