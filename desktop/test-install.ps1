@@ -55,6 +55,7 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
     Check (!(Test-Path -LiteralPath $log) -and !(Test-Path -LiteralPath $recent)) 'clean desktop session'
     $base = $null
     $engine = $null
+    Add-Type -AssemblyName UIAutomationClient
 
     function Open-BenchLink([string]$id) {
         $start = [Diagnostics.ProcessStartInfo]::new("topotopo://bench/$id")
@@ -63,7 +64,21 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
         [void][Diagnostics.Process]::Start($start)
     }
 
+    # /api/status lists editors before their windows finish opening. Studio
+    # sets the Unsaved title once it has loaded the draft's document state.
+    function Get-BenchDraftTitles {
+        $owner = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$engine.Parent.Id)
+        $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
+            [System.Windows.Automation.TreeScope]::Children, $owner)
+        foreach ($window in $windows) {
+            try { $caption = $window.Current.Name } catch [System.Windows.Automation.ElementNotAvailableException] { continue }
+            if ($caption -cmatch '^(?:● )?(.+) · Unsaved · TopoTopo$') { $Matches[1] }
+        }
+    }
+
     function Wait-BenchProject([string]$title, [int]$count, [string]$skip = '') {
+        $loaded = 0
         $until = [DateTime]::UtcNow.AddSeconds(100)
         do {
             if ($engine.HasExited) { throw "Engine stopped while opening $title" }
@@ -75,14 +90,18 @@ function Test-BenchLinks([string]$appDataDir, [string]$shared, [string]$nodeExe)
                     if ($manifest.Count -eq 1 -and (Get-Content -LiteralPath $manifest[0].FullName -Raw | ConvertFrom-Json).title -ceq $title) {
                         $status = Invoke-RestMethod "$base/api/status" -TimeoutSec 5
                         if ($status.editors.Count -eq $count -and $status.editors.package -ccontains $title) {
-                            return $dir
+                            $titles = @(Get-BenchDraftTitles)
+                            $loaded = $titles.Count
+                            if ($loaded -eq $count -and !(Compare-Object $status.editors.package $titles -CaseSensitive)) {
+                                return $dir
+                            }
                         }
                     }
                 }
             }
             Start-Sleep -Milliseconds 300
         } while ([DateTime]::UtcNow -lt $until)
-        throw "Timed out waiting for $title in the installed editor"
+        throw "Timed out waiting for $title in the installed editor ($loaded of $count draft windows ready)"
     }
 
     try {
