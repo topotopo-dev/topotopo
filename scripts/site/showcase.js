@@ -83,6 +83,63 @@ async function start() {
     stage.classList.remove('ready');
     hint.textContent='Lighthouse';
   };
+  // Load only the requested TopoTopo export. Keep the existing pose and the previous mesh.
+  const meshLink=stage.querySelector('[data-mesh]');
+  const editLink=stage.querySelector('[data-project]');
+  const firstURL=meshLink.href, firstEdit=editLink.href, firstCaption=editLink.textContent;
+  const example=stage.querySelector('.excerpt');
+  const label=example.querySelector('.ink');
+  const next=example.querySelector('.ready-text');
+  const note=example.querySelector('.result-msg');
+  const choices=[
+    ['Scarlet','#ff9989'],
+    ['Teal','#8de9df'],
+    ['Brass','#ffd47d'],
+    ['Iron','#c1ccdf'],
+  ];
+  const files=stage.querySelector('.alternates').content;
+  const url=(shade,format)=>files.querySelector(`[data-shade="${shade}"][data-format="${format}"]`).href;
+  let current=0, shown=model, lost=false, waiting=false;
+  const seen=new Map([[0,model]]);
+  function show(index,object){
+    const [shade,ink]=choices[index];
+    if(shown!==object){world.remove(shown);world.add(object);shown=object;}
+    current=index;
+    label.textContent="'"+shade+"'";
+    label.style.setProperty('--ink',ink);
+    label.setAttribute('aria-label','Stripe material is '+shade+'. Change color.');
+    label.title='Try '+choices[(current+1)%choices.length][0];
+    meshLink.href=index?url(shade,'glb'):firstURL;
+    meshLink.download=index?'lighthouse-'+shade.toLowerCase()+'.glb':'lighthouse.glb';
+    if(index){
+      editLink.href=url(shade,'topo');
+      editLink.download='lighthouse-'+shade.toLowerCase()+'.topo';
+      editLink.textContent='Download .topo ↓';
+    }else{
+      editLink.href=firstEdit;editLink.removeAttribute('download');
+      editLink.textContent=firstCaption;
+    }
+  }
+  async function change(){
+    if(waiting||lost)return;
+    const target=(current+1)%choices.length;
+    try{
+      note.textContent='';waiting=true;example.setAttribute('aria-busy','true');
+      if(!seen.has(target)){
+        const asset=await loader.loadAsync(url(choices[target][0],'glb'));
+        seen.set(target,asset.scene);
+      }
+      if(!lost){show(target,seen.get(target));paint();}
+    } catch {note.textContent='Color unavailable. Try again.';}
+    finally{waiting=false;example.removeAttribute('aria-busy');}
+  }
+  show(0,model);
+  next.addEventListener('click',change);
+  label.addEventListener('click',change);
+  label.disabled=false;
+  renderer.domElement.addEventListener('webglcontextlost',()=>{
+    lost=true;show(0,model);label.disabled=true;note.textContent='';
+  });
   if(!reduced.matches) {
     const start=performance.now();
     const settle=now=>{
