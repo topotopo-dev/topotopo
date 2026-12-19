@@ -265,6 +265,11 @@ export function unpackPortable(file: string, dest: string): string {
   return install(readFile(file), path.resolve(dest));
 }
 
+/** A verified download can be opened directly from its bytes, without creating an intermediate archive. */
+export function unpackPortableBytes(bytes: Buffer, dest: string): string {
+  return install(bytes, path.resolve(dest));
+}
+
 /** The same download opens the same editable copy even if it was moved. A revised download gets a new directory. */
 export function openPortable(file: string, home: string): string {
   const bytes = readFile(file);

@@ -8,7 +8,34 @@ import { graphLines } from './graphlines.ts';
 import { examplesIndexText } from './examples.ts';
 import { recipesText } from './recipes.ts';
 
-export const INSTRUCTIONS = `TopoTopo: a procedural geometry engine (Houdini-SOP style) you drive with JSON node graphs.
+export const PUBLIC_LIBRARY_ENABLED = process.env.TOPOTOPO_BENCH !== '1';
+
+const PUBLIC_LIBRARY_GUIDE = `OFFICIAL LIBRARY (the library tool)
+Search published editable 3D assets with library {action:"search", query:"park", limit:5}. Search uses the public
+Library's local catalogue and the same ranking as the Library website. It does not change the open package or
+download projects. Each match has a specific version key, links, why it matched and control names and values.
+Filter by tags, category, model, effort or tunable:true. All filters match one edition. A valid cached catalogue
+works offline. Use library {action:"refresh"} to check for a new catalogue release.
+
+library {action:"import", key} opens a fresh, verified local copy of that exact version, with its saved values.
+The regular build, edit, render and export tools work in it now. An unavailable or damaged download leaves
+the current package open.
+
+When asked to build a scene, choose matching versions and call library {action:"assemble", title,
+placements:[{id:"bench_left", key, position:[-2,0,0], rotation:[0,0,0], controls:{width:2.1}},
+{id:"bench_right", key, position:[2,0,0]}]}. Use the same version key for both benches. The tool opens a new
+editable scene. A version is stored once in linked/ and each placement has its own graph node, transform and
+vars derived from the asset's actual saved controls. The asset's source values stay in its bundled copy.
+Position is in metres (Y up), rotation in degrees, scale is a number or XYZ vector. The reply lists the exact
+variable names for later edits: edit {ops:[{op:"vars", vars:{"bench_left__control_width":2.4}}]}.
+In Studio these controls appear grouped by placement.
+
+library {action:"save", path:"park.topo"} makes a portable archive including the scene and all its linked copies.
+It refuses an existing file. Move or share the archive, and use library {action:"open", path} to open a fresh
+editable copy offline. It also opens in Studio. A normal export of the assembled scene gives a mesh or other
+geometry format. Local built-in and registered package search stays available via workspace {action:"search"}.`;
+
+const INSTRUCTIONS_BASE = `TopoTopo: a procedural geometry engine (Houdini-SOP style) you drive with JSON node graphs.
 
 WORKFLOW
 Start a scene, an asset or a pipeline from the closest complete example: help {topic:"examples"} lists them, each with a card (the request, what goes in, what comes out, what it promises) and today's graph; help {examples:["name"]} gives one to build and adapt.
@@ -37,6 +64,9 @@ TERRAIN: heightfield → heightfield_noise → heightfield_erode → masks / hei
 PHYSICS: rbd_settle drops pieces (packed instances) onto a terrain/container/ground until they rest, so scattered rocks and props sit in contact; rbd_stack drops them one at a time into piles. See help topic "rbd".
 WORKSPACE, PACKAGE, LIBRARY: a package is a folder of graphs and the models they make, marked by one <id>.topo file; every tool works in the open package. A workspace is a folder tree with one <name>.topows file at its root (the file's name is the workspace's name), best inside the engine's content folder (the Godot project, Unreal's Content/): every folder in it with a .topo file is a package, its packages find each other by themselves, use the shared libraries its file lists and share one copy of each package version, and their exports stay in each package's exports/, where the engine imports them. A library is a registered folder of packages, shared across workspaces; outside a workspace a package finds packages in every registered library. The web app (topotopo web) shows the workspaces and libraries (the person's board links to them), and TopoTopo ships one library built in. The workspace tool works on all three: workspace {action:"list"} finds a package, {action:"open"} makes it the folder every tool works in, {action:"create"} starts one, {action:"show"} says what the open package's workspace holds, {action:"check"} cooks what it relies on and lists what broke (after a TopoTopo update). See help topic "workspace".
 PACKAGES: a package uses the published outputs of other packages as node types, {"type": "owner/name/output"} (help {nodes:[...]} gives their params and version); a build that names one adds it to the package once the graph validates. TopoTopo's own packages are four packages built into TopoTopo, used the same way: topotopo/architecture (walls, windows, doors, houses, roofs, stairs, railings, floors), topotopo/nature (rocks, cliffs, trees, bushes, logs, forests, grass), topotopo/props (barrels, crates, pallets, sandbags, pipes) and topotopo/street (roads, lamp posts, bollards, benches, signs, fences, cables), e.g. {"type": "topotopo/nature/rock", "params": {"size": 2}}. Only a package's graphs use packages: when the server starts it makes its folder a package if the folder holds nothing but a package's own folders (its first reply says so), and workspace {action:"init"} makes any other folder one when the person says so. workspace {action:"packages"} lists them, {action:"search", query?, kind?, tag?} finds outputs in the places the package looks in ("a conifer", every terrain) and says whether the package can use each, {action:"libraries", add} lists a shared library the person names for the workspace, {action:"publish", dry_run:true} says what publishing would do (show it to the person; publish {note} only when they say so), {action:"outdated"} lists newer versions, {action:"update", package} shows the before/after of an update, which you apply (from, to, apply:true) only when the person says so. See help topic "packages".`;
+export const INSTRUCTIONS = INSTRUCTIONS_BASE + (PUBLIC_LIBRARY_ENABLED
+  ? '\nOFFICIAL LIBRARY: library {action:"search", query:"park"} finds published editable 3D assets, with local cached search offline. import {key} opens an exact version. assemble {title, placements} opens a new editable scene with independent placement controls. Use the library tool when asked to find existing assets or build a scene from them. See help topic "library".'
+  : '');
 
 /**
  * The complete example of help topic "inputs": guides.glb's path.* curves cut roads into a heightfield and its zone.*
@@ -72,6 +102,7 @@ export const INPUTS_EXAMPLE: GraphSpec = {
 export { graphLines };
 
 export const TOPICS: Record<string, string> = {
+  ...(PUBLIC_LIBRARY_ENABLED ? { library: PUBLIC_LIBRARY_GUIDE } : {}),
   workspace: `WORKSPACE, PACKAGE, LIBRARY (the three words, and the workspace tool)
 - A WORKSPACE is a folder tree: one production, a game, an archviz job, with one <name>.topows file at its root. Its
   best place is inside the engine's content folder (Godot: the project folder or a folder in it; Unreal: Content/ or a

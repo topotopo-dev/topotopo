@@ -3,7 +3,8 @@
 //   node src/mcp/server.ts [--package <dir>] [--viewer]
 //   topotopo mcp [--package <dir>] [--viewer]   (installed package: src/cli.ts dispatches here)
 // Env: TOPOTOPO_PACKAGE, TOPOTOPO_VIEWER=1, TOPOTOPO_PORT, TOPOTOPO_SCRIPT_TIMEOUT_MS, TOPOTOPO_SIM_TIMEOUT_MS, TOPOTOPO_WORKERS,
-//      TOPOTOPO_NODE_CACHE_DIR (the folder of the disk cook cache), TOPOTOPO_NODE_CACHE=off (no disk cache)
+//      TOPOTOPO_NODE_CACHE_DIR (the folder of the disk cook cache), TOPOTOPO_NODE_CACHE=off (no disk cache),
+//      TOPOTOPO_BENCH=1 (no official Library tool for a scored run)
 // stdout carries the MCP protocol — log only to stderr.
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -17,7 +18,9 @@ import type { Session } from '../session.ts';
 import { makeTools } from './tools.ts';
 import type { ToolDef } from './tools.ts';
 import { workspaceTool } from './workspace.ts';
-import { INSTRUCTIONS } from './docs.ts';
+import { INSTRUCTIONS, PUBLIC_LIBRARY_ENABLED } from './docs.ts';
+import { libraryTool } from './library.ts';
+import type { OpenLibraryOptions } from './library.ts';
 import { startViewer } from '../viewer/server.ts';
 import type { Viewer } from '../viewer/server.ts';
 import { startPackage, setProgram } from '../package.ts';
@@ -57,22 +60,41 @@ const ensureViewer = async () => {
   return viewer.url;
 };
 const workspaceTools = workspaceTool({ session: () => ws, packages: () => packages, open: (dir) => openSession(dir) });
-async function openSession(dir: string) {
+const publicLibrary = PUBLIC_LIBRARY_ENABLED ? libraryTool({ session: () => ws, open: (dir, options) => openSession(dir, options) }) : null;
+async function openSession(dir: string, options?: OpenLibraryOptions) {
+  const ready = () => {
+    if (options?.signal?.aborted) throw new Error('Library request cancelled.');
+    if (options && ws !== options.expected) throw new Error('The open package changed during the Library request.');
+  };
+  ready();
   // slow node results are kept on disk between runs (TOPOTOPO_NODE_CACHE=off switches it off, TOPOTOPO_NODE_CACHE_DIR moves it)
   const e = new Engine(createNodeHost({ baseDir: dir, nodeCache: true }));
   await e.init();
-  const { session: w, packages: pk, loaded } = openPackage(e, dir, { watch: true });
-  log(`session ${dir}: ${loaded.graphs} graphs, ${loaded.assets} assets${pk.dir ? `; package ${pk.dir}, ${Object.keys(pk.uses()).length} packages used` : '; in no package'}`);
-  for (const x of loaded.assetErrors) log('asset error:', x);
-  for (const x of loaded.graphErrors) log('graph not read:', x);
-  for (const x of pk.check()) log('package problem:', x);
+  ready();
+  const { session: w, packages: pk, loaded } = openPackage(e, dir, { watch: true, restore: !options });
+  let newTools: ToolDef[];
+  try {
+    log(`session ${dir}: ${loaded.graphs} graphs, ${loaded.assets} assets${pk.dir ? `; package ${pk.dir}, ${Object.keys(pk.uses()).length} packages used` : '; in no package'}`);
+    const problems = pk.check();
+    for (const x of loaded.assetErrors) log('asset error:', x);
+    for (const x of loaded.graphErrors) log('graph not read:', x);
+    for (const x of problems) log('package problem:', x);
+    if (options && (loaded.assetErrors.length || loaded.graphErrors.length || problems.length))
+      throw new Error([...loaded.assetErrors, ...loaded.graphErrors, ...problems].join('\n'));
+    newTools = [...makeTools(w, { onPreview: ensureViewer }), workspaceTools, ...(publicLibrary ? [publicLibrary] : [])];
+    ready();
+    viewer?.setSession(w);
+  } catch (e) {
+    w.unwatch();
+    if (options) try { viewer?.setSession(ws); } catch { /* the previous session remains the active MCP package */ }
+    throw e;
+  }
   const prev = ws as Session | undefined;
   engine = e;
   ws = w;
   packages = pk;
-  tools = [...makeTools(w, { onPreview: ensureViewer }), workspaceTools];
-  viewer?.setSession(w);
-  prev?.unwatch();
+  tools = newTools;
+  try { prev?.unwatch(); } catch (e: any) { log('could not stop watching the previous package:', e.message); }
   return loaded;
 }
 await openSession(wsDir);

@@ -883,13 +883,26 @@ section('CLI arguments');
   check(hn.status === 0 && /footprint/.test(hn.stdout) && /floors/.test(hn.stdout) && /\nin this folder: run node src\/cli\.ts init <folder> first: only a package can use packages \(this graph needs topotopo\/architecture\)/.test(hn.stdout),
     '--help-node documents one, and says what naming it does in a folder that is in no package');
   check(/unknown node "nope_node"/.test(cli('--help-node', 'nope_node').stdout), '--help-node names an unknown type');
-  check(/--help-node <type or alias> for a node's params; --help-topic <name> for a topic: overview, examples, workspace, graph.*; --help-example <name> for an example's card and graph/.test(cat.stdout) && !/Use help \{nodes/.test(cat.stdout),
+  const topicNames = ['overview', 'examples', ...Object.keys(TOPICS)].join(', ');
+  check(cat.stdout.includes(`--help-node <type or alias> for a node's params; --help-topic <name> for a topic: ${topicNames}; --help-example <name> for an example's card and graph`) && !/Use help \{nodes/.test(cat.stdout),
     '--catalog ends with the command line\'s help flags and the topic names');
   const topic = cli('--help-topic', 'export');
   check(topic.status === 0 && topic.stdout.trim() === TOPICS.export.trim(), '--help-topic prints an MCP help topic');
   check(/^TopoTopo: .*\n\nWORKFLOW/.test(cli('--help-topic', 'overview').stdout), '--help-topic overview prints the operating guide');
+  for (const bench of ['0', '1']) {
+    const guide = spawnSync(process.execPath, [path.join(root, 'src', 'cli.ts'), '--help-topic', 'library'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, TOPOTOPO_BENCH: bench },
+    });
+    if (bench === '1') {
+      check(guide.status === 1 && /unknown topic "library"/.test(guide.stderr) && !guide.stdout,
+        '--help-topic hides the official Library guide in scored Bench sessions');
+    } else {
+      check(guide.status === 0 && /OFFICIAL LIBRARY/.test(guide.stdout) && /editable scene/.test(guide.stdout),
+        '--help-topic documents the official Library outside scored Bench sessions');
+    }
+  }
   const badTopic = cli('--help-topic', 'exprt');
-  check(badTopic.status === 1 && /unknown topic "exprt" \(did you mean export\?\); topics: overview, examples, workspace, graph, /.test(badTopic.stderr) && !badTopic.stdout,
+  check(badTopic.status === 1 && badTopic.stderr.includes(`unknown topic "exprt" (did you mean export?); topics: ${topicNames}`) && !badTopic.stdout,
     '--help-topic: an unknown name fails and lists the topics');
 }
 

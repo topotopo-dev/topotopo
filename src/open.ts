@@ -13,6 +13,8 @@ export interface OpenOptions extends SessionOptions {
   follow?: string[];
   /** the folder of TopoTopo's built-in library (default: the one TopoTopo ships) */
   builtin?: string;
+  /** allow restoring missing dependency copies from registered libraries (default true) */
+  restore?: boolean;
   /** follow what other processes write into the folder (Session.watch) */
   watch?: boolean;
 }
@@ -21,7 +23,7 @@ export interface Opened { session: Session; packages: PackageUses; loaded: Retur
 
 /** A session on `dir`, with the packages its package uses, its graphs and its assets. */
 export function openPackage(engine: Engine, dir: string, o: OpenOptions = {}): Opened {
-  const packages = openPackages(engine, dir, { follow: o.follow, builtin: o.builtin });
+  const packages = openPackages(engine, dir, { follow: o.follow, builtin: o.builtin, restore: o.restore });
   const session = new Session(dir, engine, o);
   session.packages = packages;
   const loaded = session.load();
