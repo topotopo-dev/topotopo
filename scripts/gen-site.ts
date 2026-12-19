@@ -52,7 +52,7 @@ const NEWS_FORM = 'https://app.kit.com/forms/10119525/subscriptions';
 /** The mailing list's own page (the front page's footer links to it; the other pages carry the NEWS_FORM). */
 const NEWS_PAGE = 'https://topotopo.kit.com/54b6b32c3f';
 // Pin the verified public installer. Development versions need not be available on GitHub yet.
-const WINDOWS_VERSION = '0.7.0';
+const WINDOWS_VERSION = '0.8.0';
 const DOWNLOAD = `${REPO}/releases/download/v${WINDOWS_VERSION}/TopoTopo-Setup-${WINDOWS_VERSION}-x64.exe`;
 const YOUTUBE = 'https://www.youtube.com/@topotopodev';
 const SOCIAL = [
