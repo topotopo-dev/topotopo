@@ -349,9 +349,9 @@ const OG_IMAGE = 'scripts/site/img/share.png';
 function homeFooter(): string {
   return `<footer class="site-footer home-footer"><div class="wrap">
 <div class="fgrid">
-<div><h3>Get TopoTopo news</h3><p>Releases and new packs, about once a month.</p><p><a class="button primary" href="${esc(NEWS_PAGE)}">Get TopoTopo news</a></p></div>
+<div><h3>New packs in your inbox</h3><p>Free assets and release notes, about once a month.</p><p><a class="button primary" href="${esc(NEWS_PAGE)}">Get TopoTopo news</a></p></div>
 <div><h3>Community</h3><div class="community">${communityLinks()}</div><p>Ask a question, share a build or watch a model take shape.</p></div>
-<div><h3>Source</h3><p><a href="${esc(REPO)}">GitHub</a></p><p>Open source, ${esc(pkg.license ?? 'Apache-2.0')}.</p></div>
+<div><h3>Open source</h3><p><a data-stars href="${esc(REPO)}">Star on GitHub</a></p><p><a href="https://github.com/sponsors/faxlab?frequency=one-time">Support TopoTopo</a></p><p>${esc(pkg.license ?? 'Apache-2.0')}</p></div>
 </div>
 <p>TopoTopo is made by MB FAXCORP.</p>
 </div></footer>`;
@@ -558,14 +558,32 @@ page({
 <div class="hero-actions"><a class="primary paper-button" href="${u('get/index.html')}">${paperLinkContent('Get TopoTopo free')}</a>
 <a href="${LIBRARY}">Browse assets →</a></div>
 <p class="fine">Windows · Free and open source</p>
+<a class="film-jump" href="#floor-86">▶ &nbsp;Watch Floor 86 · 55s</a>
 </div>
 ${showcase()}
 </div>
+<section class="film" id="floor-86" aria-labelledby="film-title">
+<div class="film-player">
+<video playsinline preload="none" controls poster="${u(useFile('scripts/site/img/floor-86.jpg', 'img/floor-86.jpg'))}"
+  aria-label="Floor 86, a 55-second TopoTopo film with music" src="${BENCH_URL}films/floor-86.mp4">
+  <track kind="captions" label="English" srclang="en" src="${u(useFile('scripts/site/floor-86.vtt','floor-86.vtt'))}">
+  <a href="${BENCH_URL}films/floor-86.mp4">Watch Floor 86</a>
+</video>
+<button type="button" class="play-film" hidden aria-label="Play Floor 86"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17L21 12Z"/></svg></button>
+</div>
+<div class="film-info">
+<p class="film-label">Floor 86 <span>· 55s</span></p>
+<h2 id="film-title">From props to skylines.</h2>
+<p>Open the tower, step into the rooftop greenhouse or take home a single prop. Explore 25 editable projects from the film.</p>
+<a class="primary paper-button" href="${BENCH_URL}library/floor-86/">${paperLinkContent('Edit Floor 86')}</a>
+</div>
+</section>
+<script type="module" src="${u(useFile('scripts/site/film.js','film.js'))}"></script>
 <section class="invitation"><div><h2>Which lighthouse would you keep?</h2><p>See how different AI models tackle the same brief.</p></div>
 <a class="button" href="${BENCH_URL}#/bench/lighthouse">Compare on Bench →</a></section>
 <section id="examples">
 <div class="section-title"><h2>Made with TopoTopo</h2><a href="${LIBRARY}">Browse the Library →</a></div>
-<p class="section-sub">Pick a model to explore in 3D. Download the mesh or open the editable project in TopoTopo.</p>
+<p class="section-sub">Explore over 1,000 free 3D assets. Download a mesh or open the editable project in TopoTopo.</p>
 <div class="asset-grid">${cards}</div>
 </section>
 <section id="how">

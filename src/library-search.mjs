@@ -53,12 +53,6 @@ function parseQuery(query){
   return {positive,words:[...new Set(positive)],term:positive.join(' '),excluded,valid};
 }
 
-function wordScore(row,w){
-  if(row.words.some(token=>comparable(token,w)))return row.n;
-  return row.prefix&&w.length>=3&&row.words.some(token=>token.startsWith(w))?row.n*.56:0;
-}
-function best(rows,w){return rows.reduce((v,row)=>Math.max(v,wordScore(row,w)),0);}
-
 // Match compound synonyms as a unit. Searching for "coffee" alone
 // must never find an empty cup through the shared synonym "coffee cup".
 function aliasMatches(row,query){
@@ -135,6 +129,14 @@ export function versionTags(asset, run) {
 // Related terms describe a plausible setting, use, style or mood. They can
 // help a search but must never override an object's measured or reviewed facts.
 export function makeSearch(challenges, directory = {}) {
+  function wordScore(row,w){
+    if(row.words.some(token=>comparable(token,w)))return row.n;
+    // A complete setting has meaning of its own. "park" should not
+    // match "parking", even when it occurs in a multi-word query.
+    if(directory[w]?.facet === 'Setting')return 0;
+    return row.prefix&&w.length>=3&&row.words.some(token=>token.startsWith(w))?row.n*.56:0;
+  }
+  function best(rows,w){return rows.reduce((v,row)=>Math.max(v,wordScore(row,w)),0);}
   const index = new Map(), totals = new Map();
   for (const asset of challenges) {
     const siblings = [], identities = [asset.id, asset.subject,

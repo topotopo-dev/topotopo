@@ -1,6 +1,7 @@
 // Official Library tool with a strictly offline static fixture. Run against the development CLI or --cli <dist/cli.js>.
 // Optionally add --public <built Library folder> to exercise its actual park bench, café and fountain downloads.
 import './cache-guard.ts';
+import { makeSearch } from '../src/library-search.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,13 @@ import { initPackage, readManifest, writeManifest } from '../src/package.ts';
 import { fingerprint } from './fingerprint.ts';
 import '../src/nodes/index.ts';
 
+{
+  const run = { key: 'meter', tags: { 'parking meter': 100 }, fields: [] };
+  const match = makeSearch([{ id: 'parking-meter', title: 'Parking meter', category: 'Street', runs: [run] }],
+    { park: { facet: 'Setting', aliases: [] } });
+  assert(match.query('park')(run) < 0 && match.query('park meter')(run) < 0);
+  assert(match.query('par')(run) >= 0 && match.query('parking meter')(run) >= 0);
+}
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'topotopo-public-library-'));
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const shaFile = (file: string) => sha(fs.readFileSync(file));
@@ -257,7 +265,12 @@ async function actualMcp(publicDir: string, real: boolean) {
     fs.writeFileSync(control, '');
     const first = await library({ action: 'search', query: 'park' });
     assert.equal(first.matches.length, 5);
-    assert.equal(first.matches[0].asset, 'park-bench');
+    if (real) {
+      // Other park structures may outrank the bench as the Library grows.
+      const ids = first.matches.map((match: { asset: string }) => match.asset);
+      assert.ok(ids.includes('park-bench'), JSON.stringify(ids));
+      assert.ok(!ids.includes('parking-meter'), JSON.stringify(ids));
+    } else assert.equal(first.matches[0].asset, 'park-bench');
     assert.equal(first.catalogueSource, 'network');
     assert.equal(first.matches[0].links.download, 'https://bench.topotopo.dev/run/' + first.matches[0].key + '/project.topo');
     assert.ok(first.matches[0].reason);

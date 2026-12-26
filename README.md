@@ -1,9 +1,17 @@
 # <img src="https://raw.githubusercontent.com/topotopo-dev/topotopo/main/docs/brand/mark.svg" alt="" width="44" height="44" align="top"> TopoTopo
 
-TopoTopo is an open-source procedural geometry engine. You describe geometry as a node graph in JSON; the engine
-cooks it headless and deterministic, and exports it to Unreal, Blender and Houdini. Built for LLM agents through MCP,
-and for people through the CLI. It runs on Node and WebAssembly with no GPU, every cook is reproducible from the
-graph and its seeds, and the core is browser-ready.
+TopoTopo is an open-source procedural 3D engine. Start with an editable model from the
+[Library](https://bench.topotopo.dev/library/) or ask your AI agent to build a project.
+Adjust the controls in the Windows editor, save your own copy and export the mesh.
+
+[Get TopoTopo for Windows](https://topotopo.dev/get/) · [First steps](https://topotopo.dev/docs/) · [Connect an agent](https://topotopo.dev/docs/#agent)
+
+[![A greenhouse high above the city in the Floor 86 film](scripts/site/img/floor-86.jpg)](https://topotopo.dev/#floor-86)
+
+[Watch Floor 86](https://topotopo.dev/#floor-86) · [Open the editable tower](https://bench.topotopo.dev/library/floor-86/)
+
+Each project describes its geometry as a JSON node graph. The same graph and seeds reproduce the same
+model. The engine runs on Node and WebAssembly without a GPU, with a CLI for people and an MCP server for agents.
 
 - **200+ node types**: generators, curves and splines (Bezier/NURBS), sweeps, deformers, attributes and groups, polygon
   modelling (bevel, knife, bridge, quad fill), UVs (xatlas unwrap, LSCM), remeshing (isotropic, quad, voxel) and LOD,

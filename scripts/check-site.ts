@@ -32,13 +32,13 @@ const decodeEntities = (s: string) =>
 
 interface Ref { attr: string; url: string; line: number }
 
-/** The URLs a page refers to: href, src and the content of og:image / og:url meta tags. */
+/** Page links, media sources, video posters and the content of og:image / og:url meta tags. */
 function refsOf(html: string): Ref[] {
   const out: Ref[] = [];
   const lineAt = (i: number) => html.slice(0, i).split('\n').length;
   for (const m of html.matchAll(/<[a-zA-Z][^>]*>/g)) {
     const tag = m[0];
-    for (const a of tag.matchAll(/\s(href|src)\s*=\s*"([^"]*)"/g)) out.push({ attr: a[1], url: decodeEntities(a[2]), line: lineAt(m.index!) });
+    for (const a of tag.matchAll(/\s(href|src|poster)\s*=\s*"([^"]*)"/g)) out.push({ attr: a[1], url: decodeEntities(a[2]), line: lineAt(m.index!) });
     if (/^<meta\s/i.test(tag) && /property="og:(image|url)"/.test(tag)) {
       const c = /\scontent="([^"]*)"/.exec(tag);
       if (c) out.push({ attr: 'content', url: decodeEntities(c[1]), line: lineAt(m.index!) });

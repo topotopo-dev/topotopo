@@ -549,3 +549,23 @@ a:focus-visible, button:focus-visible, summary:focus-visible {outline:3px solid 
 @media(max-width:60rem) and (min-width:34.01rem){
  .hero .showcase{height:clamp(24rem,54vw,34rem)}
 }
+.film-jump {display:inline-flex; margin-top:.8rem; font-weight:600; color:var(--fg); text-decoration:none}
+.film-jump:hover {text-decoration:underline}
+.film {scroll-margin-top:6rem; border-top:1px solid var(--fg); display:grid; grid-template-columns:1.55fr 1fr; align-items:center; gap:4.5%; padding:2.5rem 0; margin:0}
+.film-player {aspect-ratio:16/9; overflow:hidden; background:#141311; position:relative; border-radius:6px}
+.film-player video {display:block; width:100%; height:100%}
+.play-film {position:absolute; inset:0; border:0; padding:0; display:grid; place-items:center; cursor:pointer; background:transparent}
+.play-film[hidden] {display:none}
+.play-film svg {width:clamp(3.2rem,6vw,4.35rem); padding:1rem; box-sizing:border-box; background:var(--bg); fill:var(--fg); border-radius:50%; box-shadow:0 2px 12px #2413083b}
+.play-film:is(:hover,:focus-visible) svg {background:#ff8a4c}
+.play-film:focus-visible {outline:3px solid white; outline-offset:-5px}
+.film-info .film-label {font-size:1.05rem; font-weight:700; margin:0; color:#a53809}
+.film-label span {font-weight:500; color:var(--muted)}
+.film-info h2 {line-height:1.03; font-size:clamp(2rem,3.8vw,3rem); max-width:13ch; margin:.48rem 0 .85rem}
+.film-info p {font-size:1.13rem; line-height:1.4; max-width:39ch; margin:0 0 1.35rem}
+.film-info .paper-button {padding:.52em 1.1em}
+@media(max-width:49rem) {
+ .film {grid-template-columns:1fr; gap:1.3rem; padding:1.7rem 0 2.2rem}
+ .film-info h2 {max-width:none}
+ .film-info p {max-width:48ch}
+}
