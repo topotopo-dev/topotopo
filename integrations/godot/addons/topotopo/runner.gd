@@ -424,7 +424,7 @@ func start(jobs: Array, force := false) -> Dictionary:
 	var dir := project.path_join(".godot/topotopo")
 	DirAccess.make_dir_recursive_absolute(dir)
 	_seq += 1
-	var jobs_file := dir.path_join("jobs-%d-%d.json" % [OS.get_process_id(), _seq])
+	var jobs_file := dir.path_join("jobs-%d-%d-%d.json" % [OS.get_process_id(), get_instance_id(), _seq])
 	var f := FileAccess.open(jobs_file, FileAccess.WRITE)
 	if f == null:
 		return {"error": "the jobs file %s cannot be written (error %d)" % [jobs_file, FileAccess.get_open_error()]}

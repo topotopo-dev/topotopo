@@ -1,0 +1,154 @@
+{
+  "description": "Canal house. Fit modular bays to a closed outline. The front entrance faces local +Z.",
+  "vars": {
+    "footprint": [
+      [
+        -3.5,
+        0,
+        2.5
+      ],
+      [
+        3.5,
+        0,
+        2.5
+      ],
+      [
+        3.5,
+        0,
+        -2.5
+      ],
+      [
+        -3.5,
+        0,
+        -2.5
+      ]
+    ],
+    "floors": [
+      {
+        "height": 3.65,
+        "repeat": 1,
+        "color": "#b9573d",
+        "bay_width": 2.4,
+        "wall_mesh": "",
+        "balconies": false
+      },
+      {
+        "height": 3.15,
+        "repeat": 2,
+        "color": "#dc8f59",
+        "bay_width": 2.4,
+        "wall_mesh": "",
+        "balconies": true
+      }
+    ],
+    "roof_color": "#38665f",
+    "trim_color": "#ffdeaa",
+    "roof_style": "Mansard",
+    "window_mesh": "",
+    "shutters": true,
+    "seed": 14
+  },
+  "meta": {
+    "generator": {
+      "version": 1,
+      "inputs": {
+        "footprint": {
+          "type": "curve",
+          "closed": true,
+          "label": "Footprint"
+        },
+        "floors": {
+          "type": "list",
+          "min": 1,
+          "max": 10,
+          "label": "Floors",
+          "fields": {
+            "height": {
+              "type": "float",
+              "label": "Height (m)",
+              "desc": "Height per storey. The floors and roof above move with it.",
+              "min": 2,
+              "max": 6,
+              "step": 0.05,
+              "default": 3.2
+            },
+            "repeat": {
+              "type": "int",
+              "label": "Repeat",
+              "desc": "Build this many consecutive storeys with these settings.",
+              "min": 1,
+              "max": 8,
+              "default": 1
+            },
+            "color": {
+              "type": "color",
+              "label": "Wall color",
+              "default": "#dc8f59"
+            },
+            "bay_width": {
+              "type": "float",
+              "label": "Bay width (m)",
+              "desc": "Target width. Each wall fits a whole number of equally spaced modules.",
+              "min": 1.4,
+              "max": 5,
+              "step": 0.1,
+              "default": 2.4
+            },
+            "wall_mesh": {
+              "type": "mesh",
+              "label": "Wall module",
+              "desc": "Replace each full bay in this row. Try arcade.glb or atelier.glb.",
+              "default": ""
+            },
+            "balconies": {
+              "type": "bool",
+              "label": "Balconies",
+              "desc": "Add balconies on eligible upper storeys. Custom walls supply their own details.",
+              "default": true
+            }
+          }
+        },
+        "roof_color": {
+          "type": "color",
+          "label": "Roof color"
+        },
+        "trim_color": {
+          "type": "color",
+          "label": "Trim color"
+        },
+        "roof_style": {
+          "type": "enum",
+          "label": "Roof",
+          "options": [
+            "Mansard",
+            "Terrace"
+          ]
+        },
+        "window_mesh": {
+          "type": "mesh",
+          "label": "Window module",
+          "desc": "Replace the windows on procedural walls. Try lantern.glb or oriel.glb."
+        },
+        "shutters": {
+          "type": "bool",
+          "label": "Shutters"
+        },
+        "seed": {
+          "type": "int",
+          "label": "Seed",
+          "min": 0,
+          "max": 9999
+        }
+      }
+    }
+  },
+  "nodes": {
+    "architecture": {
+      "type": "script",
+      "params": {
+        "code": "// Wall-local X goes along the bay, Y up, Z out. Keep one builder per finish.\nconst PI = Math.PI;\nconst finishes = {\n  stone: '#ba8b67', cream: trim_color, glaze: '#234053', reflection: '#467480',\n  glow: '#ffc05c', ash: '#412d2c', iron: '#21383c', enamel: '#236e66',\n  brass: '#f0a94d', pot: '#a3422e', cherry: '#dd4033', moss: '#497536',\n  leaf: '#799d42', copper: roof_color, slate: '#243c45'\n};\nconst batches = new Map(), modules = [];\nfunction point(x,y,z) { return [ax + ux*x - uz*z, y, az + uz*x + ux*z]; }\nlet ax=0, az=0, ux=1, uz=0;\nfunction frame(e) { ax=e.x; az=e.z; ux=e.tx; uz=e.tz; }\nfunction face(mat, coords) {\n  if (!batches.has(mat)) batches.set(mat, new lib.GeoBuilder());\n  const b=batches.get(mat);\n  b.addPrim(coords.map(p=>b.addPoint(...p)));\n}\n// Each contour is counterclockwise in its front plane.\nfunction prism(mat, outline, front, back) {\n  const a=outline.map(([x,y])=>point(x,y,front)), b=outline.map(([x,y])=>point(x,y,back));\n  face(mat,a);\n  for (let i=0;i<a.length;i++) {\n    const j=(i+1)%a.length;\n    face(mat,[b[i],b[j],a[j],a[i]]);\n  }\n  face(mat,b.reverse());\n}\nfunction box(mat,x,y,z,w,h,d) {\n  const l=x-w/2,r=x+w/2,b=y-h/2,t=y+h/2;\n  prism(mat,[[l,b],[r,b],[r,t],[l,t]],z+d/2,z-d/2);\n}\nfunction reed(mat,x,y,u,v,z,w,d) {\n  const k=w/2/Math.hypot(u-x,v-y), a=(y-v)*k, b=(u-x)*k;\n  prism(mat,[[x-a,y-b],[u-a,v-b],[u+a,v+b],[x+a,y+b]],z+d/2,z-d/2);\n}\nfunction brooch(mat,x,y,z,r,h=r) {\n  prism(mat,[[x-r,y],[x,y-h],[x+r,y],[x,y+h]],z,z-0.045);\n}\nfunction arch(mat,x,y,depth,r,h) {\n  const path=[];\n  for(let i=0;i<=12;i++) path.push([x+r*Math.cos(i*PI/12),y+h*Math.sin(i*PI/12)]);\n  prism(mat,path,depth,depth-0.045);\n}\nfunction crown(x,y,z,r,h) {\n  arch('cream',x,y,z,r,h);\n  arch('iron',x,y,z+0.009,r*0.86,h*0.84);\n  for(let i=1;i<6;i++) {\n    const a=PI*i/6;\n    reed('brass',x,y,x+r*0.91*Math.cos(a),y+h*0.87*Math.sin(a),z+0.019,0.023,0.025);\n  }\n  box('stone',x,y,z+0.014,2*r+0.035,0.062,0.085);\n  brooch('brass',x,y+h*0.88,z+0.043,0.069,0.096);\n}\nfunction lamp(x,y,z) {\n  box('iron',x,y+0.23,z-0.05,0.063,0.068,0.3);\n  box('iron',x,y+0.163,z+0.07,0.085,0.17,0.086);\n  box('glow',x,y,z+0.07,0.16,0.235,0.16);\n  for(const s of [-1,1]) box('brass',x,y+s*0.123,z+0.07,0.19,0.04,0.19);\n  for(const s of [-1,1]) box('iron',x+s*0.075,y,z+0.144,0.018,0.217,0.018);\n}\nfunction ledge(x,y,w,d) {\n  box('stone',x,y-0.045,d*0.46,w-0.12,0.11,d*0.91);\n  box('cream',x,y+0.016,d/2,w,0.083,d);\n}\nfunction flowers(x,y,z,w,key) {\n  box('pot',x,y,z,w,0.136,0.165);\n  box('stone',x,y+0.063,z,w+0.035,0.038,0.196);\n  const n=Math.max(2,Math.round(w/0.125));\n  for(let j=0;j<n;j++){\n    const a=x+w*((j+0.5)/n-0.5), h=0.15+0.074*random(key+j);\n    brooch(j%2?'leaf':'moss',a,y+0.09,z+0.083,0.09,h*0.82);\n    if(j%3!==1) brooch(j%3?'cherry':'glow',a,y+h,z+0.10,0.061);\n  }\n}\nfunction terrace(x,y,w) {\n  ledge(x,y,w,0.52);\n  for(const side of [-1,1]) {\n    const edge=x+side*(w/2-0.047);\n    box('iron',edge,y+0.393,0.451,0.067,0.708,0.067);\n    box('brass',edge,y+0.765,0.451,0.09,0.071,0.09);\n    box('iron',edge,y+0.694,0.212,0.042,0.049,0.433);\n    reed('stone',edge-0.08*side,y-0.27,edge-0.08*side,y-0.08,0.097,0.14,0.225);\n  }\n  for(const r of [0.19,0.606,0.719]) box(r>0.71?'brass':'iron',x,y+r,0.448,w-0.06,0.037,0.048);\n  const n=Math.ceil(w/0.157);\n  for(let j=1;j<n;j++) {\n    const a=x+w*(j/n-0.5);\n    box('iron',a,y+0.391,0.445,0.024,0.683,0.026);\n    if(j%2) brooch('brass',a,y+0.38,0.471,0.042,0.094);\n  }\n}\nfunction welcome(x,y,w,h,slot) {\n  ledge(x,y+0.103,w+0.2,0.40);\n  box('ash',x,y+0.053,0.304,w+0.37,0.098,0.684);\n  const t=y+h, b=y+0.143;\n  box('iron',x,(b+t)/2,0.060,w+0.13,t-b,0.13);\n  for(const s of [-1,1]) {\n    const a=x+w*s*0.214;\n    box('enamel',a,(b+t)/2,0.14,w*0.41,t-b-0.04,0.049);\n    box('ash',a,y+h*0.68,0.166,w*0.325,h*0.51,0.03);\n    box('glow',a,y+h*0.68,0.18,w*0.278,h*0.464,0.014);\n    box('iron',a,y+h*0.68,0.195,0.027,h*0.475,0.019);\n    box('iron',a,y+h*0.68,0.196,w*0.288,0.028,0.02);\n    box('iron',a,y+h*0.263,0.166,w*0.315,h*0.265,0.041);\n    brooch('brass',a,y+h*0.27,0.207,w*0.089,h*0.088);\n    box('brass',x+0.068*s,y+h*0.43,0.211,0.034,0.27,0.061);\n    box('cream',x+s*(w/2+0.044),(b+t)/2,0.072,0.112,t-b,0.174);\n    if(slot>w+0.82) lamp(x+s*(w/2+0.271),y+h*0.81,0.117);\n  }\n  crown(x,t,0.156,w/2+0.134,h*0.198);\n}\n// Each imported GLB is normalized once around its own bounds and reused per bay.\nconst library = new Map();\nasync function asset(path) {\n  if(!path) return null;\n  if(!library.has(path)){\n    const model = await lib.run('file',{path,instancing:'expand'});\n    const {min,max,empty}=model.bbox();\n    const span=max.map((a,i)=>a-min[i]);\n    if(empty || span[0]<0.001 || span[1]<0.001 || !model.numPrims) throw Error('A module needs width on X and height on Y.');\n    const piece=await lib.run('transform',{translate:[-(max[0]+min[0])/2,-min[1],-min[2]]},model);\n    library.set(path,{piece,span});\n  }\n  return library.get(path);\n}\nlet modulePrims=0;\nasync function fit(model,x,y,z,w,h,d) {\n  modulePrims+=model.piece.numPrims;\n  if(modulePrims>450000)throw Error('Use a simpler module or fewer bays. This facade exceeds 450,000 imported faces.');\n  const [a,b,c]=model.span;\n  const scale=[w/a,h/b,c<0.0001?1:d/c];\n  modules.push(await lib.run('transform',{scale,rotate:[0,-Math.atan2(uz,ux)*180/PI,0],translate:point(x,y,z)},model.piece));\n}\nfunction random(k) {let r=Math.imul(seed+811+k,0x45d9f3b);r=Math.imul(r^(r>>>16),0x45d9f3b);return ((r^(r>>>16))>>>0)/4294967296;}\n\nfunction sash(x,y,w,h,top,key,width) {\n  const b=y+h/2;\n  box('ash',x,b,0.036,w+0.135,h+0.132,0.104);\n  box('iron',x,b,0.092,w-0.017,h-0.012,0.032);\n  const lit=random(key)<0.28;\n  for(const s of [-1,1]) {\n    const a=x+s*w*0.232;\n    box(lit?'glow':'glaze',a,b,0.108,w*0.426,h-0.104,0.027);\n    box(lit?'glow':'reflection',a,b+h*0.332,0.124,w*0.418,h*0.218,0.018);\n    box('cream',x+s*(w/2+0.049),b,0.081,0.076,h+0.081,0.145);\n    if(shutters && width>1.38*w+0.578) {\n      const sx=x+s*(w/2+0.104+w*0.094);\n      box('iron',sx,b,0.034,w*0.181,h+0.013,0.085);\n      box('enamel',sx,b,0.083,w*0.157,h-0.078,0.027);\n      for(const row of [-1,0,1]) box('iron',sx,b+h*0.381*row,0.098,w*0.172,0.041,0.016);\n      box('brass',sx,b,0.109,w*0.088,0.021,0.014);\n    }\n  }\n  box('cream',x,b,0.131,0.046,h,0.04);\n  for(const r of [-0.102,0.218]) box('cream',x,b+h*r,0.135,w,0.043,0.038);\n  if(top) crown(x,y+h+0.017,0.161,w*0.59,0.296);\n  else {\n    box('stone',x,y+h+0.046,0.069,w+0.22,0.131,0.184);\n    box('cream',x,y+h+0.138,0.085,w+0.29,0.064,0.231);\n    brooch('brass',x,y+h+0.076,0.205,0.073,0.106);\n  }\n  ledge(x,y-0.054,w+0.25,0.239);\n}\nfunction awning(x,y,w) {\n  for(let i=0;i<7;i++){\n    const a=x+w*((i+0.5)/7-0.5), m=i%2?'cream':'cherry', r=w/14;\n    const quad=[[a-r,y,0.598],[a+r,y,0.598],[a+r,y+0.24,0.078],[a-r,y+0.24,0.078]];\n    const upper=quad.map(p=>point(...p)), lower=quad.map(([x,y,z])=>point(x,y-0.024,z));\n    face(m,upper);\n    for(const j of [0,1,2,3]){\n      if((j===1&&i<6)||(j===3&&i>0))continue;\n      const k=(j+1)%4;\n      face(m,[lower[j],lower[k],upper[k],upper[j]]);\n    }\n    face(m,lower.reverse());\n    prism(m,[[a-r,y-0.076],[a,y-0.129],[a+r,y-0.076],[a+r,y+0.008],[a-r,y+0.008]],0.604,0.568);\n  }\n  box('iron',x,y-0.044,0.541,w,0.05,0.062);\n}\nfunction coping(mat, y, d, h) {\n  // Miter the cornices so the stonework meets at each turn.\n  const a=edge.i, b=(a+1)%edges.length, t=y+h/2, u=y-h/2, f=d*0.81, g=-d*0.19;\n  function corner(i,z,height) {\n    const [x,v]=miters[i], offset=z*(x*ux+v*uz), limit=edge.len*0.44;\n    return point((i===a?0:edge.len)-Math.max(-limit,Math.min(limit,offset)),height,z);\n  }\n  const al=corner(a,f,u),ar=corner(b,f,u),bl=corner(a,g,u),br=corner(b,g,u);\n  const cl=corner(a,f,t),cr=corner(b,f,t),dl=corner(a,g,t),dr=corner(b,g,t);\n  face(mat,[al,ar,cr,cl]);\n  face(mat,[br,bl,dl,dr]);\n  face(mat,[cl,cr,dr,dl]);\n  face(mat,[bl,br,ar,al]);\n}\nconst contour = footprint.map(p=>[p[0],p[2]]);\nif(contour.length>1&&contour[0].every((v,i)=>v===contour.at(-1)[i])) contour.pop();\nfunction area(a) { return a.reduce((s,[x,z],i)=>{const [u,v]=a[(i+1)%a.length];return s+x*v-z*u;},0)/2; }\nif(contour.length<3||Math.abs(area(contour))<0.24) throw Error('Draw a closed outline with at least three corners and some interior area.');\nif(contour.length>980)throw Error('Use fewer corners for this outline.');\nfunction simple(ring) {\n  function cross(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}\n  for(let i=0;i<ring.length;i++){\n    const a=ring[i], b=ring[(i+1)%ring.length];\n    for(let j=i+2;j<ring.length;j++){\n      if((j+1)%ring.length===i)continue;\n      const c=ring[j],d=ring[(j+1)%ring.length];\n      if([0,1].some(t=>Math.max(a[t],b[t])<Math.min(c[t],d[t])||Math.max(c[t],d[t])<Math.min(a[t],b[t])))continue;\n      if(cross(a,b,c)*cross(a,b,d)<=0 && cross(c,d,a)*cross(c,d,b)<=0) return false;\n    }\n  }\n  return true;\n}\nif(!simple(contour))throw Error('The outline crosses itself. Separate the overlapping edges.');\nif(area(contour)>0)contour.reverse();\nconst edges=contour.map(([x,z],i)=>{\n  const [a,b]=contour[(i+1)%contour.length], len=Math.hypot(a-x,b-z);\n  if(len<0.005)throw Error('Two corners are on top of each other.');\n  return {x,z,tx:(a-x)/len,tz:(b-z)/len,len,i};\n});\nconst miters=edges.map((e,i)=>{\n  const prev=edges[(i+edges.length-1)%edges.length];\n  const d=1+e.tx*prev.tx+e.tz*prev.tz;\n  return d<0.08 ? [0,0] : [(prev.tz+e.tz)/d,-(prev.tx+e.tx)/d];\n});\nconst entry=edges.reduce((best,e)=>e.tx*Math.min(e.len,4)+e.len*0.012>best.tx*Math.min(best.len,4)+best.len*0.012?e:best);\nlet edge, total=0, level=0;\nconst glass=await asset(window_mesh);\nconst numFloors=floors.reduce((n,f)=>n+f.repeat,0);\nif(numFloors<1||numFloors>80) throw Error('Set between 1 and 80 floors.');\nlet budget=0;\nfor(const f of floors) for(const e of edges) budget+=Math.max(1,Math.round(e.len/f.bay_width))*f.repeat;\nif(budget>980)throw Error('Too many bays. Increase the bay width or use fewer corners or floors.');\nfor(const [row,f] of floors.entries()){\n  const core='render_'+row;\n  finishes[core]=f.color;\n  const wall=await asset(f.wall_mesh);\n  for(let n=0;n<f.repeat;n++){\n    const h=f.height, base=total, end=base+h;\n    for(edge of edges){\n      frame(edge);\n      const len=edge.len;\n      const bays=Math.max(1,Math.round(len/f.bay_width)), width=len/bays;\n      if(!wall || width<0.48) face(core,[[0,base,0],[len,base,0],[len,end,0],[0,end,0]].map(p=>point(...p)));\n      if(width>=0.48) for(let j=0;j<bays;j++){\n        const x=(j+0.5)*width;\n        if(wall){\n          await fit(wall,x,base,-0.13,width,h,0.235);\n          continue;\n        }\n        if(width<0.91)continue;\n        const key=level*271+edge.i*583+j*17;\n        const w=Math.min((width-0.28)/1.44,width*0.536,1.66);\n        const lobby=level===0, final=level===numFloors-1;\n        if(lobby && edge===entry && j===Math.floor((bays-1)/2)){\n          welcome(x,base,Math.min(w,1.55),Math.min(3.12,h*0.72),width);\n          continue;\n        }\n        // Only project a balcony or canopy if its side clears the next wall.\n        const along=([x,z])=>x*ux+z*uz;\n        const turn=Math.max(0,j===0?-along(miters[edge.i]):0,j===bays-1?along(miters[(edge.i+1)%edges.length]):0);\n        const deckWidth=Math.min(width*0.874,w+0.55);\n        const balcony=(width-deckWidth)/2>0.54*turn && !lobby && f.balconies && width>=1.6 && (bays<3 || j%2===(level-1)%2);\n        const y=base+h*(lobby?0.192:balcony?0.121:0.235);\n        const t=end-(final?0.64:0.455);\n        if(glass) await fit(glass,x,y,0.008,w,t-y,0.151);\n        else sash(x,y,w,t-y,final,key,width);\n        if(balcony) terrace(x,base+0.159,deckWidth);\n        else if(lobby && (width-w-0.42)/2>0.62*turn && width>1.5 && h>=2.7) awning(x,t+0.011,w+0.42);\n        else if(!glass && random(key+33)<0.69) flowers(x,y+0.061,0.182,w*0.87,key+6);\n      }\n      if(level===0) {\n        coping('stone',base+0.075,0.237,0.15);\n        coping('cream',base+0.179,0.167,0.069);\n      }\n      coping('stone',end-0.149,0.176,0.127);\n      coping('cream',end-0.057,0.245,0.088);\n      coping('ash',end+0.005,0.235,0.033);\n      if(len>0.42) for(const side of [-1,1]) {\n        const a=side<0 ? 0.091 : len-0.091;\n        box('stone',a,base+h/2-0.054,0.022,0.163,h-0.114,0.124);\n        const stones=Math.round(h/0.393), rise=(h-0.206)/stones;\n        for(let i=0;i<stones;i++)\n          box('cream',a,base+rise*(i+0.5),0.076,0.139+0.076*(i%2),rise-0.024,0.096);\n      }\n    }\n    total=end;\n    level++;\n  }\n}\nface('stone',contour.map(([x,z])=>[x,0,z]).reverse());\n// A capped ring follows the same footprint, including its inside corners.\n// Reduce the inset if a tight court would pinch the roof or reverse an edge.\nfunction inside(a,b) {\n  let yes=false;\n  for(let i=0,j=contour.length-1;i<contour.length;j=i++) {\n    const [x,z]=contour[i], [u,v]=contour[j];\n    if((z>b)!==(v>b) && a<(u-x)*(b-z)/(v-z)+x) yes=!yes;\n  }\n  return yes;\n}\nfunction insetAt(dist) {\n  return contour.map(([x,z],i)=>[x+dist*miters[i][0],z+dist*miters[i][1]]);\n}\nfunction sensible(ring) {\n  if(area(ring)>-0.35*Math.abs(area(contour)))return false;\n  for(let i=0;i<ring.length;i++){\n    const a=ring[i], b=ring[(i+1)%ring.length], e=edges[i];\n    if(!inside(...a)||!inside((a[0]+b[0])/2,(a[1]+b[1])/2))return false;\n    if((b[0]-a[0])*e.tx+(b[1]-a[1])*e.tz<0.3*e.len)return false;\n  }\n  return simple(ring);\n}\nlet depth=roof_style==='Mansard'?1.04:0;\nwhile(depth>0.08 && !sensible(insetAt(depth))) depth*=0.67;\nif(depth<=0.08) depth=0;\nconst cap=insetAt(depth), rise=depth?Math.min(1.62,depth*2.35):0;\nconst top=total+rise;\nface('slate',cap.map(([x,z])=>[x,top,z]));\nfor(edge of edges) {\n  frame(edge);\n  const {i,len}=edge, j=(i+1)%edges.length;\n  const [a,c]=cap[i], [b,d]=cap[j];\n  const topL=[a,top,c], topR=[b,top,d];\n  coping('cream',total+0.069,0.313,0.11);\n  coping('copper',total+0.152,0.362,0.06);\n  if(rise){\n    face('copper',[point(0,total,0),point(len,total,0),topR,topL]);\n    const L=(a-ax)*ux+(c-az)*uz, R=(b-ax)*ux+(d-az)*uz;\n    box('iron',(L+R)/2,top+0.011,-depth,R-L+0.022,0.086,0.089);\n    const ribs=Math.max(1,Math.round(len/0.61));\n    for(let k=1;k<ribs;k++){\n      const left=q=>point(q,total,0.01);\n      const x=k*len/ribs, t=L+(R-L)*k/ribs, s=Math.min(0.018,len*0.06);\n      const outer=[left(x-s),left(x+s),point(t+s,top,-depth+0.01),point(t-s,top,-depth+0.01)];\n      const inner=outer.map(([x,y,z])=>[x+uz*0.02,y,z-ux*0.02]);\n      face('slate',outer);\n      for(let i=0;i<4;i++){\n        const j=(i+1)%4;\n        face('slate',[inner[i],inner[j],outer[j],outer[i]]);\n      }\n      face('slate',inner.reverse());\n    }\n    if(depth>0.55){\n      const left=Math.max(0,L), right=Math.min(len,R);\n      const count=Math.floor((right-left+0.28)/2.12);\n      for(let k=0;k<count;k++){\n        const x=left+(right-left)*(k+0.5)/count;\n        const h=total+0.691;\n        box('slate',x,h,-0.356,0.89,0.984,0.816);\n        box('cream',x,h,0.063,0.851,0.912,0.083);\n        box('iron',x,h,0.109,0.721,0.806,0.049);\n        box((i+k)%3===0?'glow':'reflection',x,h,0.138,0.635,0.72,0.024);\n        box('cream',x,h,0.152,0.043,0.747,0.024);\n        box('cream',x,h+0.102,0.16,0.642,0.043,0.023);\n        for(const [tx,drop,reach,mat] of [[0.56,0.01,0.143,'iron'],[0.51,0.04,0.17,'cream'],[0.39,0.08,0.187,'copper']]){\n          const y=h+0.51-drop;\n          prism(mat,[[x-tx,y-0.038],[x+tx,y-0.038],[x+tx,y+0.017],[x,y+0.307],[x-tx,y+0.017]],reach,mat==='iron'?-0.774:0.091);\n        }\n        brooch('brass',x,h+0.547,0.205,0.065,0.081);\n      }\n    }\n  } else {\n    coping('copper',total+0.272,0.148,0.229);\n    coping('cream',total+0.399,0.178,0.066);\n    coping('iron',total+0.738,0.071,0.052);\n    const posts=Math.max(1,Math.round(len/0.22));\n    for(let k=0;k<posts;k++)box('iron',(k+0.5)*len/posts,total+0.561,0.018,0.027,0.324,0.026);\n  }\n  if(len>1.3) {\n    const n=Math.floor(len/0.45);\n    for(let k=0;k<n;k++){\n      const x=len*(k+0.5)/n;\n      box('cream',x,total-0.077,0.127,0.128,0.186,0.172);\n      box('stone',x,total-0.027,0.161,0.152,0.131,0.112);\n    }\n  }\n}\nfunction chimney(x,z) {\n  frame({x:0,z:0,tx:1,tz:0});\n  box('pot',x,top+0.113,z,0.606,1.523,0.701);\n  box('stone',x,top+0.674,z,0.644,0.105,0.733);\n  box('cream',x,top+0.902,z,0.76,0.123,0.856);\n  box('iron',x,top+0.965,z,0.791,0.044,0.881);\n  for(const s of [-1,1]){\n    box('pot',x,top+1.106,z+s*0.182,0.249,0.278,0.241);\n    box('stone',x,top+1.235,z+s*0.182,0.274,0.066,0.265);\n    box('ash',x,top+1.268,z+s*0.182,0.171,0.014,0.181);\n  }\n}\nfor(const shift of [0.193,0.806]){\n  frame(entry);\n  const [x,_,z]=point(entry.len*shift,top,-depth-(shift>0.5?1.09:2.41));\n  if(entry.len>4.9 && [-0.397,0.397].every(dx=>[-0.484,0.484].every(dz=>inside(x+dx,z+dz))))\n    chimney(x,z);\n}\nconst surfaces=[];\nfor(const [name,b] of batches){\n  const params={name,base_color:finishes[name],roughness:0.79};\n  if(name==='brass'){params.metallic=0.46;params.roughness=0.34;}\n  if(name==='glow')params.emissive=[0.35,0.11,0.018];\n  if(name==='glaze'||name==='reflection')params.roughness=0.24;\n  surfaces.push(await lib.run('material',params,b.build()));\n}\nconst assembly=lib.merge(surfaces);\nif(!modules.length)return assembly;\nconst shell=await lib.run('normal',{class:'vertex',cusp_angle:15},assembly);\nreturn lib.merge([shell,...modules]);"
+      }
+    }
+  },
+  "output": "architecture"
+}

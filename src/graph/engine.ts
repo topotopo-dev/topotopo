@@ -56,6 +56,7 @@ import {
 } from './params.ts';
 import type { ExprRefs, ResolvedParams, TimeState } from './params.ts';
 import { outputFieldIssues } from './outputs.ts';
+import { resolveGeneratorInputs } from './generator.ts';
 import { parallelMap as runKernel } from './parallel.ts';
 import type { PoolStats } from './parallel.ts';
 import { parsePackageName, scopeSig } from './scope.ts';
@@ -851,6 +852,10 @@ export class Engine {
             hint: `put the expression in the node param that needs it, e.g. "height": "=bbox('base').size.y"`,
           });
       }
+    }
+    if (graph.meta?.generator !== undefined) {
+      try { resolveGeneratorInputs(graph); }
+      catch (e) { errors.push({ node: path + '(generator)', message: (e as Error).message }); }
     }
     // var names: expressions and code read vars by their bare name
     const declared = new Set<string>();

@@ -1,10 +1,35 @@
 # TopoTopo for Godot 4.7
 
-This addon imports TopoTopo packages. A package inside the project (a folder holding `<id>.topo`) imports as a
-status resource, and each of its published outputs is cooked into a plain GLB (textures outputs: PNGs) that Godot
-imports itself. Levels and code use the GLBs, never the `.topo`; an output's own Advanced Import Settings survive every
-recook. While the package's graphs change (in TopoTopo's viewer, by an agent over MCP, by hand), the outputs follow:
-only outputs whose sources changed cook again, in the background, and only files whose bytes changed are written.
+Each TopoTopo package lives in a folder with an `<id>.topo` file. For ordinary packages, use the generated GLBs
+and PNGs in your levels. The `.topo` shows their status. The add-on keeps these outputs current when the graphs
+change and preserves Godot's Advanced Import Settings.
+
+A package whose entry graph declares generator inputs can also be placed directly in a 3D scene.
+Drag its **.topo** file into the viewport. Each copy gets its own settings in the Inspector.
+
+## Placing a generator
+
+- Select the placed node to change its inputs. Once you finish an edit, Godot keeps the previous model visible
+  until its replacement is ready. Wait for **Up to date** before saving. Enable **Live Cook** in the TopoTopo
+  editor settings for updates.
+- For a curve input, use **Edit Path**. Move a point with Godot's own path tools and release the mouse.
+  A generator under an existing `Path3D` follows the nearest such ancestor. Elsewhere it creates a local
+  editable path from its defaults. The generator keeps your local path when you temporarily reparent it.
+- A list exposes a **Count** followed by one section per entry. Increasing it creates editable rows.
+  Shrinking it keeps your edits to hidden rows for later. Drag a self-contained GLB or a PNG/JPEG from the
+  FileSystem dock into a matching module or texture slot.
+- **Save Preset** stores your overrides in a `.topopreset` file. **Apply Preset** replaces the overrides on a
+  placement of the same generator. The curve and transform stay with the placement. Edits are independent
+  after applying. Fields you leave at their defaults continue to follow the source.
+- The level stores the last successful model. Unchanged placements reopen without a cook. Export converts them
+  into ordinary Godot nodes. After changing shared sources, open each affected level, let it refresh and save
+  before exporting. Use **Set up project** to keep editor code out of the export presets.
+
+See the Canal House and Quayside Promenade examples in `integrations/godot/generators` in the TopoTopo
+repository. This version supports single, self-contained entry graphs with one mesh or instance output and
+up to one curve. All external models and images for a placement must use declared inputs. Keep the package
+and assigned files at their project paths. Generated placement files in `.godot/topotopo/placements` are
+a local cache. They can be rebuilt from the package and your saved scene.
 
 ## Install
 

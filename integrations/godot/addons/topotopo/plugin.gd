@@ -12,6 +12,9 @@ const PROTOCOL := 1
 const Record := preload("record.gd")
 const Runner := preload("runner.gd")
 const Importer := preload("package_importer.gd")
+const GeneratorImporter := preload("generator_importer.gd")
+const Definition := preload("generator_definition.gd")
+const GeneratorService := preload("generator_service.gd")
 const Instancing := preload("gltf_instancing.gd")
 const PostImport := preload("instances_post_import.gd")
 const ExportFilter := preload("export_filter.gd")
@@ -42,6 +45,8 @@ var setup := {"state": "", "text": ""}
 var presets_stale := false
 
 var _importer: Importer
+var _generator_importer: GeneratorImporter
+var generators: GeneratorService
 var _instancing: Instancing
 var _post_import: PostImport
 var _export_filter: ExportFilter
@@ -88,6 +93,12 @@ func _enter_tree() -> void:
 	_importer = Importer.new()
 	_importer.host = self
 	add_import_plugin(_importer)
+	_generator_importer = GeneratorImporter.new()
+	_generator_importer.host = self
+	add_import_plugin(_generator_importer)
+	generators = GeneratorService.new()
+	generators.host = self
+	add_child(generators)
 	_instancing = Instancing.new()
 	GLTFDocument.register_gltf_document_extension(_instancing)
 	_post_import = PostImport.new()
@@ -162,6 +173,10 @@ func _exit_tree() -> void:
 	_export_filter.host = null
 	remove_scene_post_import_plugin(_post_import)
 	GLTFDocument.unregister_gltf_document_extension(_instancing)
+	generators.stop()
+	generators.queue_free()
+	remove_import_plugin(_generator_importer)
+	_generator_importer.host = null
 	remove_import_plugin(_importer)
 	_importer.host = null
 	if _watcher:
@@ -203,9 +218,13 @@ func _on_settings_changed() -> void:
 	if es.check_changed_settings_in_group(SETTING.trim_suffix("/")):
 		var s := editor_settings()
 		var where_changed: bool = s.topotopo_path != runner.settings.topotopo_path or s.node_path != runner.settings.node_path
+		var live_changed: bool = s.live_cook != runner.settings.live_cook
 		runner.settings = s
+		generators.runner.settings = s
 		if where_changed:
 			_look_again()
+		elif live_changed:
+			generators.reset()
 		packages_changed.emit()
 	elif es.check_changed_settings_in_group(UNFOCUSED):
 		packages_changed.emit()
@@ -215,6 +234,7 @@ func _on_settings_changed() -> void:
 ## Look for TopoTopo again (where it is was set): check every package, and cook the stale ones once it is found.
 func _look_again() -> void:
 	runner.reset()
+	generators.reset()
 	_said_missing = false
 	check_all()
 	if runner.found() and bool(runner.settings.get("live_cook", true)) and _watcher:
@@ -733,6 +753,7 @@ func _startup() -> void:
 		if st.root:
 			_error("TopoTopo: %s: a package at the project's root is not supported (its assets/ would hide the game's art): move it into a folder" % topo)
 			continue
+		Definition.select_importer(topo)
 		if is_stale(check(topo)):
 			stale.append(topo)
 	if stale.size() and not runner.found():

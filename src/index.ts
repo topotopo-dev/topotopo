@@ -5,6 +5,8 @@ import './nodes/index.ts';
 export { Engine, STOPPED } from './graph/engine.ts';
 export type { CookOptions, CookReport, NodeProgress, NodeResult, Issue, StopSignal } from './graph/engine.ts';
 export type { GraphSpec, NodeSpec, NodeDef, ParamDef } from './graph/types.ts';
+export { resolveGeneratorInputs } from './graph/generator.ts';
+export type { GeneratorSpec, GeneratorInput, GeneratorField } from './graph/generator.ts';
 export { allNodeDefs, getNodeDef, CATEGORY_ORDER } from './graph/registry.ts';
 export { Geometry, GeoBuilder } from './core/geometry.ts';
 export { renderGeometry, renderGeometryAsync } from './render/raster.ts';

@@ -99,7 +99,7 @@ func _import(source_file: String, save_path: String, options: Dictionary, _platf
 		# every output file is a file of this import: one deleted by hand imports the .topo again, which restores it
 		for f in Record.output_files(rec):
 			gen_files.append(f)
-	var err := ResourceSaver.save(res, save_path + "." + _get_save_extension())
+	var err := _save_package(source_file, save_path + "." + _get_save_extension(), res)
 	if err != OK:
 		push_error("TopoTopo: %s: the import could not be saved (error %d)" % [source_file, err])
 		return err
@@ -107,6 +107,10 @@ func _import(source_file: String, save_path: String, options: Dictionary, _platf
 		host.imported(source_file)
 		host.packages_changed.emit()
 	return code
+
+
+func _save_package(_source: String, path: String, package: Resource) -> Error:
+	return ResourceSaver.save(package, path)
 
 
 func _manifest(res: Package, abs_topo: String) -> void:

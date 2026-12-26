@@ -1,5 +1,6 @@
 import type { Geometry } from '../core/geometry.ts';
 import type { CookOptions, CookReport, Engine, StopSignal } from './engine.ts';
+import type { GeneratorSpec } from './generator.ts';
 import type { PackageOutput } from './packages.ts';
 import type { Kind } from './outputs.ts';
 import type { KernelJob, ParallelOptions, ParallelRun } from './parallel.ts';
@@ -144,6 +145,8 @@ export interface VarDef {
 
 /** Free-form graph metadata (showcase render presets, editor layout, …). */
 export interface GraphMeta {
+  /** Optional, portable declarations for exposing selected graph vars in other editors. */
+  generator?: GeneratorSpec;
   [key: string]: any;
 }
 
