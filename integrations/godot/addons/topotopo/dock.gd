@@ -4,6 +4,7 @@ extends EditorDock
 ## package (its state, last cook, outputs with thumbnails, errors, skipped outputs, orphans) and the actions on a
 ## package. Drag an output from here into a scene or the 3D view like a file from the FileSystem dock.
 
+const Examples := preload("examples.gd")
 const Record := preload("record.gd")
 const Runner := preload("runner.gd")
 
@@ -40,6 +41,8 @@ func _ready() -> void:
 		if img.load_svg_from_string(svg, EditorInterface.get_editor_scale()) == OK:
 			dock_icon = ImageTexture.create_from_image(img)
 	_locate.pressed.connect(_on_locate)
+	$Box/Actions/Examples.visible = Examples.bundled()
+	$Box/Actions/Examples.pressed.connect(_on_examples)
 	_setup.pressed.connect(func(): if host: host.setup_project())
 	_reload_dialog = ConfirmationDialog.new()
 	_reload_dialog.title = "Reload project"
@@ -143,6 +146,53 @@ func _on_cook_stale() -> void:
 		host.cook_now(host.packages.keys(), false)
 
 
+func _on_examples() -> void:
+	if not host:
+		return
+	if DirAccess.dir_exists_absolute(Examples.DEST):
+		EditorInterface.get_file_system_dock().navigate_to_path(Examples.DEST + "/")
+		return
+	var button: Button = $Box/Actions/Examples
+	button.disabled = true
+	var fs := EditorInterface.get_resource_filesystem()
+	await _scan_settled(fs)
+	if not host:
+		return
+	var problem := Examples.install()
+	if problem != "":
+		button.disabled = false
+		EditorInterface.get_editor_toaster().push_toast(problem, EditorToaster.SEVERITY_ERROR)
+		return
+	# Incremental scans may miss a new directory in the same timestamp tick.
+	# Check the actual editor index before inviting the user to drag a scene.
+	var house := Examples.DEST + "/house/house.topo"
+	var walk := Examples.DEST + "/promenade/promenade.topo"
+	for attempt in 3:
+		fs.scan()
+		await _scan_settled(fs)
+		if not host:
+			return
+		if host._efs_knows(house) and host._efs_knows(walk):
+			break
+	button.disabled = false
+	_dirty = true
+	if not host._efs_knows(house) or not host._efs_knows(walk):
+		EditorInterface.get_editor_toaster().push_toast("Examples copied. Choose Rescan in the FileSystem dock.", EditorToaster.SEVERITY_WARNING)
+		return
+	EditorInterface.get_editor_toaster().push_toast("Examples added. After import, drag house.topo from topotopo-examples/house into a 3D scene.")
+
+
+func _scan_settled(fs: EditorFileSystem) -> void:
+	# A completed scan can still be waiting for the editor to install its
+	# results. Allow an idle frame for that handoff before requesting a scan.
+	while host:
+		await get_tree().process_frame
+		if host and host.setup.state != "running" and not fs.is_scanning() and not fs.is_importing():
+			await get_tree().process_frame
+			if not fs.is_scanning() and not fs.is_importing():
+				return
+
+
 func _on_locate() -> void:
 	_dialog.popup_file_dialog()
 
@@ -171,12 +221,17 @@ func _drag(at: Vector2) -> Variant:
 	if it == null:
 		return null
 	var m = it.get_metadata(0)
-	if typeof(m) != TYPE_DICTIONARY or String(m.get("file", "")) == "" or not FileAccess.file_exists(m.file):
+	if typeof(m) != TYPE_DICTIONARY:
+		return null
+	var file := String(m.get("file", ""))
+	if file == "" and ResourceLoader.exists(m.topo, "PackedScene"):
+		file = m.topo
+	if file == "" or not FileAccess.file_exists(file):
 		return null
 	var l := Label.new()
-	l.text = m.file.get_file()
+	l.text = file.get_file()
 	set_drag_preview(l)
-	return {"type": "files", "files": PackedStringArray([m.file]), "from": self}
+	return {"type": "files", "files": PackedStringArray([file]), "from": self}
 
 
 func _state_text(st: Dictionary) -> String:
@@ -210,6 +265,8 @@ func _state_color(st: Dictionary) -> Color:
 func refresh() -> void:
 	_status.text = host.runner.describe()
 	_status.tooltip_text = _status.text
+	if $Box/Actions/Examples.visible:
+		$Box/Actions/Examples.text = "Show examples" if DirAccess.dir_exists_absolute(Examples.DEST) else "Add examples"
 	_locate.visible = true
 	_update_setup()
 	_unfocused.set_pressed_no_signal(host.import_when_unfocused())

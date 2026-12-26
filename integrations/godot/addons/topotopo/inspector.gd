@@ -23,7 +23,7 @@ func _parse_begin(object: Object) -> void:
 		var update := func():
 			if is_instance_valid(label) and is_instance_valid(object):
 				outline.visible = is_instance_valid(object.path_node)
-				label.text = object.status()
+				label.text = "TopoTopo   ·   " + object.status()
 		object.status_changed.connect(update)
 		label.tree_exiting.connect(func():
 			if is_instance_valid(object) and object.status_changed.is_connected(update):

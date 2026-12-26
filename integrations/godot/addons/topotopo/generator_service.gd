@@ -164,7 +164,7 @@ func _tick(n: Generator, root: Node, check: bool, now: int) -> void:
 
 ## Resolve only explicitly declared file inputs. Pass private package-relative
 ## copies to the portable graph, never absolute machine paths or Godot objects.
-func _files(fields: Dictionary, values: Dictionary, base: String, files: Dictionary) -> String:
+static func _files(fields: Dictionary, values: Dictionary, base: String, files: Dictionary) -> String:
 	for name in fields:
 		var field: Dictionary = fields[name]
 		if field.type == "list" or field.type == "struct":
@@ -282,7 +282,7 @@ func pack_model(path: String) -> PackedScene:
 		child.replace_by(draw)
 		draw.owner = scene
 		child.free()
-	host._post_import._post_process(scene)
+	host._post_import.convert_instances(scene)
 	var output := PackedScene.new()
 	var err := output.pack(scene)
 	scene.free()

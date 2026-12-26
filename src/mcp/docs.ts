@@ -42,6 +42,7 @@ Start a scene, an asset or a pipeline from the closest complete example: help {t
 0. inputs {action:"list"} → the person's own files in the package inputs/ folder (guide curves, sites, zones, blockouts, PNG masks). Building a landscape or scene: look there first and build on them (help topic "inputs").
 1. catalog → see node types (100+, Houdini names work as aliases: copytopoints, attribwrangle, polyextrude, mountain…) and TopoTopo's own packages, ready-made generators by full name (topotopo/architecture/house, topotopo/nature/tree_lowpoly, topotopo/street/road_strip …).
 2. help {nodes:[...]} for exact params before using unfamiliar nodes; help {topic:"wrangle"|"graph"|"recipes"…} for concepts.
+   For a .topo the person can drag into Godot and edit per placement, read help {topic:"generators"} before building.
 3. build {graph} the WHOLE network in one call (dry_run:true validates without cooking). Every response reports errors per node with did-you-mean hints.
 4. render to SEE it (quad view: persp/front/right/top; backfaces are tinted blue = flipped normals; views "quad_uv" + checker:true for UVs; overlays for specific questions: wireframe "hard"/"boundary", views "section", glyphs "N", label_groups, shading "matcap", see help topic "render"). inspect for numbers (bbox, attributes, watertightness).
 5. edit {ops} for incremental changes (set params, insert nodes, rewire) — only downstream nodes re-cook.
@@ -247,6 +248,8 @@ talk to the person about files and folders.`,
   min/max are the slider's range, not a limit on the person: a value typed past them is kept (the slider widens to it;
   ↺ brings back the declared value and range), and a refresh keeps it. They do limit a caller: a graph that uses this
   one as an asset or package output has a value outside them clamped (below), except the graph's own value.
+- For editable placements in Godot, expose vars through meta.generator on the entry graph.
+  See help topic "generators" for a working graph with a spline and a replaceable mesh.
 - People change vars at any time (the viewer's controls edit the stored graph): read it with graphs {action:"get"}
   before assuming a var's value, and edit {op:"vars"} rather than rebuilding to change one. When a person asks to
   keep a value, keep it.
@@ -1445,10 +1448,63 @@ inside the CI workspace. TOPOTOPO_CONFIG takes a file path. The other three take
 
 For a build that also runs Unreal, see [Without a window (CI) in the Unreal plugin README](https://github.com/topotopo-dev/topotopo/blob/main/integrations/unreal/TopoTopo/README.md#without-a-window-ci).`,
 
+  generators: `EDITABLE GENERATORS (meta.generator, version 1)
+Give each placement of a .topo its own inputs in Godot 4.7. The graph owns all geometry logic. The add-on
+creates Inspector controls and connects the path and assets. The same graph cooks from vars outside Godot.
+
+EXAMPLE
+For a package with "graph":"main" in its .topo, this is a complete graphs/main.json. It places five posts
+along an open path. The default box works without any files. Assigning a GLB replaces the post.
+{
+  "vars": {"route":[[0,0,0],[8,0,0]], "gap_m":2, "post_mesh":""},
+  "meta": {"generator": {"version":1, "inputs": {
+    "route": {"type":"curve", "closed":false},
+    "gap_m": {"type":"float", "min":0.5, "max":8, "step":0.1, "label":"Spacing (m)"},
+    "post_mesh": {"type":"mesh", "desc":"A post with its base at the origin."}
+  }}},
+  "nodes": {
+    "path": {"type":"curve", "params":{"points":"=route"}},
+    "sites": {"type":"points_along_curve", "in":["path"], "params":{"spacing":"=gap_m"}},
+    "upright": {"type":"orient", "in":["sites"], "params":{"upright":true}},
+    "post": {"type":"box", "params":{"size":[0.2,1,0.2], "center":[0,0.5,0]}},
+    "custom": {"type":"file", "params":{"path":"=post_mesh", "instancing":"expand"}},
+    "pick": {"type":"switch", "in":["post","custom"], "params":{"index":"=post_mesh ? 1 : 0"}},
+    "row": {"type":"copy_to_points", "in":["pick","upright"], "params":{"pack":true}}
+  },
+  "output":"row"
+}
+
+AUTHORING
+- Check the entry graph name in the .topo (the basename of that file when "graph" is absent). For an existing
+  graph read graphs {action:"get",name:"main"} first, substituting its real name. Keep the person's edits.
+  Use stable lower-case snake_case input keys starting with a letter, label and desc for display text.
+  Put all top-level defaults in vars and read them by bare name in expressions.
+  The viewer's params are separate. A path parameter denotes a file location. Use curve for a spline.
+- Scalar types are float and int (optional min, max and positive step), bool, string, color (#rrggbb),
+  enum (options of distinct strings), mesh (self-contained .glb) and texture (.png, .jpg or .jpeg).
+  Declare every external model and image. Use package-relative paths with forward slashes, e.g.
+  inputs/post.glb, or "" with a fallback as above. Only the selected branch of switch cooks.
+- At most one curve. Set closed explicitly and give finite local [x,y,z] points in metres, Y up.
+  Use two or more distinct points for an open path, three or more for a closed one. Omit a repeated end
+  on a closed loop. In Godot the nearest Path3D ancestor supplies the path, else the placement owns it.
+- A struct is one record, a list is an array of records. Declare scalar fields with a default on each.
+  For example, "floors":{"type":"list","min":1,"max":10,"fields":{"height":{"type":"float","default":3}}}
+  pairs with "floors":[{"height":4},{"height":3}] in vars. Supply every field in every row. The list
+  length is the count. Default limits are 0 to 128 rows, hard maximum 1024. No nested lists or structs.
+
+CHECK AND DELIVER
+Use one self-contained entry graph with a single mesh or packed instance result in output. Validate with
+build {name:"main",graph:<graph>,dry_run:true}, then build and inspect the result. From the package folder,
+topotopo graphs/main.json --var gap_m=4 should give three posts without changing the saved example.
+With Live Cook enabled, drag the .topo into a 3D scene, edit a point and wait for Up to date. Save every
+affected scene after changing shared inputs. Godot exports the saved models as ordinary nodes. A package
+cook alone does not refresh saved placements. See help topic "godot" for setup and package outputs.`,
   godot: `GODOT (packages inside a Godot project, imported by the TopoTopo plugin)
-A package inside a Godot project imports as <id>.topo: the plugin (topotopo godot setup puts it in addons/topotopo/, or install it from the Godot Asset Library; its panel's Set up project button then does the rest of the setup without a terminal, the same as godot setup --no-addon) cooks
-each published output into a plain GLB Godot imports itself, and keeps them current while graphs change (from the
-viewer, an agent over MCP, by hand). Levels place and load the GLBs, never the .topo.
+Run topotopo godot setup <godot project folder> to install the add-on in addons/topotopo/. If already installed, its panel's
+Set up project button runs the rest of the setup (godot setup --no-addon). For ordinary packages place the
+cooked GLBs in levels. The add-on keeps them current as the graphs change.
+For per-placement inputs on a generator, drag the .topo itself into the scene. See help topic "generators"
+for meta.generator, curve and asset inputs, a complete example and the steps before exporting a level.
 
 WHAT IS COOKED: the package's published outputs, the rule publishing uses: every named output of every graph without
 "publish": false, plus the default output (named after the package id when it is no named output), minus the skip

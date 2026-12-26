@@ -70,6 +70,9 @@ static func select_importer(topo: String) -> bool:
 		if not graph.has("nodes") or not graph.get("meta", {}) is Dictionary or graph.get("meta", {}).has("generator"):
 			return false
 	config.set_value("remap", "importer", "topotopo.generator" if generator else "topotopo.package")
-	config.set_value("remap", "type", "PackedScene" if generator else "Resource")
+	# Before import there is no .scn to load. Advertising PackedScene here
+	# makes the editor request a preview at an empty path on first scan.
+	if config.has_section_key("remap", "type"):
+		config.erase_section_key("remap", "type")
 	config.set_value("remap", "valid", false)
 	return config.save(path) == OK

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Engine, resolveGeneratorInputs } from '../src/index.ts';
 import type { GraphSpec } from '../src/index.ts';
 import { createNodeHost } from '../src/host/node.ts';
+import { topicList, topicText } from '../src/mcp/docs.ts';
 
 const graph: GraphSpec = {
   nodes: {
@@ -35,6 +36,20 @@ const graph: GraphSpec = {
 };
 const engine = new Engine(createNodeHost({ workers: 0 }));
 await engine.init();
+
+// Keep the exact graph offered by MCP help and --help-topic usable without any files.
+assert(topicList().includes('generators'));
+for (const topic of ['overview', 'graph', 'godot']) assert.match(topicText(topic)!, /"generators"/);
+const example = topicText('generators')?.match(/^\{\n[\s\S]*?^\}$/m);
+assert(example);
+const posts: GraphSpec = JSON.parse(example[0]);
+assert.deepEqual(engine.dryRun(posts).errors, []);
+for (const [gap_m, count] of [[2, 5], [4, 3]]) {
+  const report = await engine.cook({ ...posts, vars: { ...posts.vars, gap_m } });
+  assert.deepEqual(report.errors, []);
+  assert.equal(report.geo!.numPrims, count);
+}
+
 const original = structuredClone(graph);
 async function height(spec: GraphSpec) {
   const report = await engine.cook(spec);

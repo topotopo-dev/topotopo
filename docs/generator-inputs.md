@@ -5,6 +5,27 @@ The graph owns its defaults in `vars`. A host can show an editor for a selection
 vars and cook several independent instances from the same graph. Geometry and layout logic
 stay in the graph. The file contains no host-specific editor code.
 
+## Authoring with an agent
+
+Ask for an **editable generator** when each copy in the scene should have its own inputs.
+For example, “Make an editable row of posts in Godot. Follow an open path, let me change
+the spacing and give me a mesh slot to replace the post.”
+
+1. Call MCP `help {"topic":"generators"}` or run `topotopo --help-topic generators` for a
+   complete graph answering that request. The example uses a `switch` so its `file` node
+   only runs when a mesh is assigned. Try it as-is before adding any assets.
+2. Check the package's `.topo` file. A `"graph":"main"` entry selects `graphs/main.json`.
+   If `graph` is absent, use the basename of the `.topo` file. For an existing graph,
+   read it first with `graphs {"action":"get","name":"main"}`, using its actual name.
+   Keep existing settings and wire the new inputs into the graph.
+3. Call `build` with that `name`, the complete `graph` and `dry_run: true`. Fix any
+   `(generator)` errors, then build without the flag to save and cook. Inspect the result.
+   The example makes five posts at 2 m spacing. From the package folder run
+   `topotopo graphs/main.json --var gap_m=4` to try three posts without changing the file.
+
+See the [Canal House and Quayside Promenade](../integrations/godot/generators/README.md)
+for working packages with a closed footprint, repeated floors and a path with banners.
+
 ## A stack of floors
 
 This graph starts with a four-metre lobby and a three-metre upper floor. The height of each
@@ -63,8 +84,8 @@ place several identical storeys using one row.
 ## Version 1
 
 Each key in `inputs` names a var. Use stable lower-case `snake_case` keys starting with a
-letter and the usual [graph var rules](nodes.md). The names `constructor` and `prototype`
-are reserved. Each input and member can provide a human-readable `label` and a short `desc`.
+letter. Avoid `constructor`, `prototype`, JavaScript keywords and names already used by the
+engine, such as `frame` and `noise`. Each input and member can provide a human-readable `label` and a short `desc`.
 Rename labels freely. Changing the key can disconnect saved overrides.
 
 | Type | Value and declaration |
@@ -94,6 +115,25 @@ including meshes and textures. Curves, lists and structs are top-level inputs on
 The authored values in `vars` include every field of every row so the graph also works
 in hosts that only understand ordinary graph variables. The usual `params` controls
 remain available independently.
+
+## Placing and exporting in Godot 4.7
+
+Use the [TopoTopo add-on](../integrations/godot/addons/topotopo/README.md) with one
+self-contained entry graph and one default mesh or packed instance output. Declare all
+external GLBs and images as inputs. The add-on copies these files into a temporary package
+for the placement. References to other assets or graphs in your source package will not
+be available there. Keep the originals in the project.
+
+Drag the `.topo` into a saved 3D scene. With a curve input, the placement follows the nearest
+`Path3D` ancestor or creates a local path. Use **Edit Path** to move its points. Set
+`closed` to match the intended path. A preset copies overrides between placements of the
+same generator. The destination keeps its own path and transform.
+
+With **Live Cook** enabled, the previous geometry stays visible during a rebuild or if
+an edit fails. Check the status before saving. After changing a shared graph or input,
+open each affected level, wait for **Up to date**, and save. Running `cook --for godot`
+updates the package outputs only. Export uses the models saved in the level, converting
+the placements to ordinary Godot nodes. The game needs no TopoTopo installation.
 
 ## Resolving edits
 

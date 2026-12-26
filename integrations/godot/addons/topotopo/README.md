@@ -25,22 +25,39 @@ Drag its **.topo** file into the viewport. Each copy gets its own settings in th
   into ordinary Godot nodes. After changing shared sources, open each affected level, let it refresh and save
   before exporting. Use **Set up project** to keep editor code out of the export presets.
 
-See the Canal House and Quayside Promenade examples in `integrations/godot/generators` in the TopoTopo
-repository. This version supports single, self-contained entry graphs with one mesh or instance output and
+A generator uses a project folder with a JSON `.topo` manifest and a sibling `graphs/` folder.
+Unpack portable Studio or Library archives with TopoTopo first. The generator controls appear only for
+graphs that declare generator inputs.
+
+## Try the included examples
+
+With the store ZIP installed, open the **TopoTopo** panel and choose **Add examples**. The first click copies
+the Canal House, Quayside Promenade and four GLB pieces into `res://topotopo-examples`. **Show examples**
+returns to that folder without overwriting edits. For a CLI or source installation, copy the three folders from
+`integrations/godot/generators` instead. Include the hidden `.gdignore` files.
+
+1. Save a 3D scene with a Node3D root. Drag **house/house.topo** from the FileSystem dock into the viewport.
+2. Select the house. Increase **Floors → Entry 2 → Repeat** to 5. Try **pieces/arcade.glb** in
+   **Floors → Entry 1 → Wall module** or move a corner with **Edit Path**.
+3. Drop **promenade/promenade.topo** beside it, bend its path and change the spacing between lamps.
+
+This version supports single, self-contained entry graphs with one mesh or instance output and
 up to one curve. All external models and images for a placement must use declared inputs. Keep the package
 and assigned files at their project paths. Generated placement files in `.godot/topotopo/placements` are
 a local cache. They can be rebuilt from the package and your saved scene.
 
 ## Install
 
-With the TopoTopo app (Windows) and no terminal: install this addon from the Godot Asset Library, enable
+Install the TopoTopo desktop app on Windows. Extract the Godot Asset Store ZIP into your project
+so that `addons/topotopo/plugin.cfg` is present. In Godot 4.7 enable
 **Project > Project Settings > Plugins > TopoTopo**, open the **TopoTopo** panel and press **Set up project**. It hides
 each package's TopoTopo folders from Godot (`.gdignore`), adds the cook's files to `.gitignore`, keeps the addon out of
 every export preset, records where TopoTopo and node are, and says each step in the panel and in Output. It uses the
 TopoTopo the panel found (the app's own engine) and leaves the addon you installed alone. Press it again after you
 add an export preset or a package.
 
-With a command line:
+For a command-line installation from a matching source checkout, use the following command.
+If you already installed the ZIP, add `--no-addon` to avoid replacing it with the CLI's bundled copy.
 
 ```text
 topotopo godot setup <godot project folder>
@@ -88,6 +105,8 @@ topotopo godot status <project> --strict
 ```
 
 Without TopoTopo on the machine: `godot --headless --path <project> --script res://addons/topotopo/tools/check.gd`
-exits 1 when a package is stale, failed or never cooked.
+exits 1 when a package is stale, failed or never cooked, or when a saved generator placement needs
+rebuilding. Run it before exporting in CI. Godot can return a successful exit code even after reporting
+an export error. The CLI's `godot status --strict` checks packages only.
 
 The contract between this addon and TopoTopo is `integrations/godot/PROTOCOL.md` in the TopoTopo repository.

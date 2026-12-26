@@ -2,9 +2,9 @@
 extends EditorPlugin
 ## Only enabled in the disposable editor project prepared by run.mjs.
 
-const HOUSE := "res://house/house.topo"
-const WALK := "res://promenade/promenade.topo"
-const WALL := "res://pieces/arcade.glb"
+const HOUSE := "res://topotopo-examples/house/house.topo"
+const WALK := "res://topotopo-examples/promenade/promenade.topo"
+const WALL := "res://topotopo-examples/pieces/arcade.glb"
 const STREET := "res://Street.tscn"
 
 var host: EditorPlugin
@@ -69,6 +69,25 @@ func meshes(n: Node) -> int:
 	return total
 
 
+func _thumbnail_bounds() -> void:
+	var importer = host._post_import
+	var preview_root := Node3D.new()
+	var piece := MeshInstance3D.new()
+	piece.name = "Lamps"
+	piece.mesh = BoxMesh.new()
+	piece.set_meta("topotopo_instances", PackedFloat32Array([
+		1, 0, 0, -5, 0, 1, 0, 0, 0, 0, 1, 0,
+		1, 0, 0,  5, 0, 1, 0, 0, 0, 0, 1, 0]))
+	preview_root.add_child(piece)
+	piece.owner = preview_root
+	importer.convert_instances(preview_root, true)
+	var shape = preview_root.get_node("Lamps").get_child(0)
+	check(shape.mesh.get_aabb().size.x >= 10 and not shape.visible, "thumbnail measures the row of repeated meshes")
+	var packed := PackedScene.new()
+	check(packed.pack(preview_root) == OK and packed.get_state().get_node_count() == 2, "thumbnail bounds stay out of the saved scene")
+	preview_root.free()
+
+
 func _run() -> void:
 	for n in get_parent().get_children():
 		if n is EditorPlugin and n.get_script() and n.get_script().resource_path == "res://addons/topotopo/plugin.gd":
@@ -77,7 +96,30 @@ func _run() -> void:
 		get_tree().quit(1)
 		return
 	EditorInterface.get_editor_settings().set_setting("interface/editor/behavior/import_resources_when_unfocused", true)
+	if OS.get_environment("TOPOTOPO_GENERATOR_TEST") == "place":
+		if not check(await until(func(): return host.first_scan_done and not EditorInterface.get_resource_filesystem().is_scanning()), "empty project ready"):
+			get_tree().quit(1)
+			return
+		check(host.packages.is_empty(), "example sources inert until requested")
+		check(host.runner.found(), "engine located")
+		host._dock.get_node("Box/Top/SetupProject").pressed.emit()
+		if not check(await until(func(): return host.setup.state != "running") and host.setup.state == "ok", "panel setup: " + host.setup.text):
+			get_tree().quit(1)
+			return
+		_thumbnail_bounds()
+		var button: Button = host._dock.get_node("Box/Actions/Examples")
+		check(button.visible, "sample installer available")
+		button.pressed.emit()
+		if not check(await until(func(): return FileAccess.file_exists(HOUSE) and FileAccess.file_exists(WALK) and FileAccess.file_exists(WALL)), "examples installed into project"):
+			get_tree().quit(1)
+			return
+		check(not preload("res://addons/topotopo/examples.gd").install().is_empty(), "existing project directory protected")
 	if not check(await until(imported), "both .topo files use the generator importer"):
+		get_tree().quit(1)
+		return
+	var house_glb := HOUSE.get_base_dir() + "/outputs/house/house.glb"
+	var walk_glb := WALK.get_base_dir() + "/outputs/promenade/promenade.glb"
+	if not check(await until(func(): return host.topo_import_valid(house_glb) and host.topo_import_valid(walk_glb)), "both example outputs registered in the FileSystem dock"):
 		get_tree().quit(1)
 		return
 	var house = load(HOUSE)

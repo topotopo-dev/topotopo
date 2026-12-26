@@ -6,6 +6,7 @@ extends EditorExportPlugin
 ## adds addons/topotopo/* to every preset's exclude_filter.
 
 const Generator := preload("generator.gd")
+const Freshness := preload("generator_freshness.gd")
 
 ## A package's TopoTopo folders, never shipped (a safety net for a missing .gdignore), and its concept art.
 const PACKAGE_DIRS := ["graphs", "assets", "inputs", "exports", "versions", "packages", "attachments"]
@@ -15,6 +16,7 @@ const PACKAGE_TOP := ["json", "md", "txt"]
 ## plugin.gd: the package checks.
 var host: Object
 var _package_of := {}
+var _freshness: Freshness
 
 
 func _get_name() -> String:
@@ -23,6 +25,7 @@ func _get_name() -> String:
 
 func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
 	_package_of.clear()
+	_freshness = Freshness.new()
 	if host == null:
 		return
 	for p in host.export_problems():
@@ -31,11 +34,17 @@ func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String,
 
 func _export_end() -> void:
 	_package_of.clear()
+	_freshness = null
 
 
 func _export_file(path: String, _type: String, _features: PackedStringArray) -> void:
 	if skipped(path):
 		skip()
+		return
+	# Godot can reuse a customized scene even after an unrelated input file changed.
+	# Check the saved recipe on every export, before that cache is consulted.
+	for message in _freshness.check_scene(path):
+		get_export_platform().add_message(EditorExportPlatform.EXPORT_MESSAGE_ERROR, "TopoTopo", message)
 
 
 ## The editor keeps a packed snapshot per placement. Turn that snapshot into ordinary scene

@@ -638,6 +638,8 @@ func _flush() -> void:
 		_pending.erase(f)
 		var force := _force_reimport.has(f)
 		_force_reimport.erase(f)
+		var tries := int(_tries.get(f, 0))
+		_tries.erase(f)
 		if not FileAccess.file_exists(_abs(f)):
 			continue
 		var need := needs_import(f)
@@ -647,6 +649,8 @@ func _flush() -> void:
 			efs.update_file(f)
 		if not _efs_knows(f):
 			unknown[f] = gated
+			if not headless:
+				_tries[f] = tries + 1
 		elif need == "new":
 			fresh_files.append(f)
 		else:
@@ -669,17 +673,23 @@ func _flush() -> void:
 		if headless:
 			_scan_now()
 		else:
-			# Godot's scan imports them; what it misses is imported on a later flush (three tries)
+			# A newly created directory can share its parent's cached timestamp.
+			# Fall back to a full scan if the incremental one missed it.
+			var full_scan := false
 			for f in unknown:
-				_tries[f] = int(_tries.get(f, 0)) + 1
+				if _tries[f] == 2:
+					full_scan = true
 				if _tries[f] <= 3:
 					_pending[f] = unknown[f]
 				else:
 					_tries.erase(f)
 					_warning("TopoTopo: %s was cooked but Godot's file system does not show it: rescan (FileSystem dock > Rescan)" % f)
-			efs.scan_sources()
+			if full_scan:
+				efs.scan()
+			else:
+				efs.scan_sources()
 	if topos.size():
-		if efs.is_scanning() or efs.is_importing():
+		if (not headless and not unknown.is_empty()) or efs.is_scanning() or efs.is_importing():
 			for t in topos:
 				_refresh[t] = {"gated": false, "written": true}
 		else:

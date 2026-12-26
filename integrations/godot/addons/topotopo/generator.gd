@@ -119,16 +119,51 @@ func _new_path(root: Node) -> Path3D:
 	return path
 
 
+func _ancestor_path(root: Node) -> Path3D:
+	var parent := get_parent()
+	while parent != null and parent != root.get_parent():
+		if parent is Path3D:
+			return parent
+		parent = parent.get_parent()
+	return null
+
+
+# An export checks detached scene copies. Never add them to the live tree just
+# to evaluate a transform (that could start user scripts).
+static func _saved_transform(node: Node3D) -> Transform3D:
+	var result := node.transform
+	while not node.top_level and node.get_parent() is Node3D:
+		node = node.get_parent() as Node3D
+		result = node.transform * result
+	return result
+
+
+func use_saved_path(root: Node) -> void:
+	if not curve_key:
+		return
+	var chosen := _ancestor_path(root)
+	if not chosen:
+		chosen = _local_path()
+	_curve = chosen.curve if chosen else null
+	_path_transform = _relative_path(chosen, true)
+
+
+func _relative_path(chosen: Path3D, detached: bool) -> Transform3D:
+	if not chosen:
+		return Transform3D.IDENTITY
+	if chosen.get_parent() == self and not chosen.top_level:
+		return chosen.transform
+	var own := _saved_transform(self) if detached else global_transform
+	if is_zero_approx(own.basis.determinant()):
+		return Transform3D.IDENTITY
+	return own.affine_inverse() * (_saved_transform(chosen) if detached else chosen.global_transform)
+
+
 ## Nearest ancestor wins. Keep any local edits if the user later reparents.
 func sync_path(root: Node) -> void:
 	var chosen: Path3D
 	if curve_key:
-		var parent := get_parent()
-		while parent != null and parent != root.get_parent():
-			if parent is Path3D:
-				chosen = parent
-				break
-			parent = parent.get_parent()
+		chosen = _ancestor_path(root)
 		var local := _local_path()
 		if local and local.visible != (chosen == null):
 			local.visible = chosen == null
@@ -142,11 +177,7 @@ func sync_path(root: Node) -> void:
 						chosen.curve = chosen.curve.duplicate()
 						break
 	var current := chosen.curve if chosen else null
-	var relative := Transform3D.IDENTITY
-	if chosen and chosen.get_parent() == self and not chosen.top_level:
-		relative = chosen.transform
-	elif chosen and not is_zero_approx(global_transform.basis.determinant()):
-		relative = global_transform.affine_inverse() * chosen.global_transform
+	var relative := _relative_path(chosen, false)
 	if chosen != path_node or current != _curve or not relative.is_equal_approx(_path_transform):
 		if _curve and _curve.changed.is_connected(request_update):
 			_curve.changed.disconnect(request_update)

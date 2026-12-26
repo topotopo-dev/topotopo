@@ -6,10 +6,14 @@ extends EditorScenePostImportPlugin
 
 
 func _post_process(scene: Node) -> void:
+	convert_instances(scene, DisplayServer.get_name() != "headless")
+
+
+func convert_instances(scene: Node, preview := false) -> void:
 	var marked: Array = []
 	_collect(scene, marked)
 	for n in marked:
-		_replace(n, scene)
+		_replace(n, scene, preview)
 
 
 func _collect(n: Node, out: Array) -> void:
@@ -19,7 +23,31 @@ func _collect(n: Node, out: Array) -> void:
 		out.append(n)
 
 
-func _replace(n: MeshInstance3D, root: Node) -> void:
+## Godot 4.7's scene thumbnail camera only measures MeshInstance3D. A
+## MultiMesh-only GLB would give it a zero-size frustum. Supply bounds for
+## the editor preview only. Without an owner this is never packed or drawn.
+func _preview_bounds(instance: MultiMeshInstance3D, rows: PackedFloat32Array) -> void:
+	var mm := instance.multimesh
+	# Read the source rows directly. The renderer need not have uploaded the
+	# buffer yet, and reading it back from the GPU would stall an import.
+	var part := mm.mesh.get_aabb()
+	var box := AABB()
+	for i in mm.instance_count:
+		var j := i * 12
+		var placement := Transform3D(Vector3(rows[j], rows[j + 4], rows[j + 8]),
+			Vector3(rows[j + 1], rows[j + 5], rows[j + 9]), Vector3(rows[j + 2], rows[j + 6], rows[j + 10]),
+			Vector3(rows[j + 3], rows[j + 7], rows[j + 11]))
+		var item := placement * part
+		box = box.merge(item) if i else item
+	var shape := PlaceholderMesh.new()
+	shape.aabb = box
+	var bounds := MeshInstance3D.new()
+	bounds.visible = false
+	bounds.mesh = shape
+	instance.add_child(bounds)
+
+
+func _replace(n: MeshInstance3D, root: Node, preview: bool) -> void:
 	var rows: PackedFloat32Array = n.get_meta("topotopo_instances")
 	var colors: PackedFloat32Array = n.get_meta("topotopo_instance_colors", PackedFloat32Array())
 	var count := rows.size() / 12
@@ -65,6 +93,8 @@ func _replace(n: MeshInstance3D, root: Node) -> void:
 		mmi.add_child(c)
 		_own(c, root)
 	n.free()
+	if preview and mm.mesh and count > 0:
+		_preview_bounds(mmi, rows)
 
 
 ## Keep the effective materials, including Godot's import overrides. Instance colours use material copies; surface

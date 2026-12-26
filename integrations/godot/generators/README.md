@@ -1,7 +1,9 @@
 # Generator examples for Godot 4.7
 
-Copy **house**, **pieces** and **promenade** into a Godot project with the [TopoTopo add-on](../addons/topotopo/README.md)
-enabled. Include the graphs and their hidden `.gdignore` files. Start with a saved scene with a Node3D root.
+If you installed the store ZIP, choose **Add examples** in the TopoTopo panel. The paths below start in
+`res://topotopo-examples`. From a source checkout, copy **house**, **pieces** and **promenade** into a Godot
+project with the [TopoTopo add-on](../addons/topotopo/README.md) enabled. Include the graphs and their hidden
+`.gdignore` files. Start with a saved scene with a Node3D root.
 
 1. Drag [house/house.topo](house/README.md) from FileSystem into the viewport. Select it and choose **Edit Path**.
    Drag one corner. Each edge refits its bays. Select the house again and adjust **Floors → Entry 2 → Repeat**.

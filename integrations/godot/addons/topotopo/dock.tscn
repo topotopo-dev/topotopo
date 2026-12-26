@@ -63,6 +63,12 @@ select_mode = 1
 [node name="Actions" type="HBoxContainer" parent="Box"]
 layout_mode = 2
 
+[node name="Examples" type="Button" parent="Box/Actions"]
+visible = false
+layout_mode = 2
+tooltip_text = "Copy the Canal House, Quayside Promenade and four GLB pieces into res://topotopo-examples."
+text = "Add examples"
+
 [node name="Open" type="Button" parent="Box/Actions"]
 layout_mode = 2
 tooltip_text = "Open TopoTopo's live viewer on the package in the browser."

@@ -589,7 +589,17 @@ The [plugin README](integrations/unreal/TopoTopo/README.md) covers setup, headle
 
 ## Godot 4.7
 
-A package inside a Godot project imports into it as `<id>.topo`: each published output becomes a plain GLB that Godot
+**Editable generators.** Drag a generator's `.topo` file into a 3D scene, then adjust the inputs on each copy
+in the Inspector. A curve input uses the nearest `Path3D` ancestor or creates an editable path. Try the
+[Canal House and Quayside Promenade](https://github.com/topotopo-dev/topotopo/tree/main/integrations/godot/generators).
+Change a floor, drop in a GLB or move a corner. Wait for **Up to date** and save each affected scene before
+exporting. The game loads the saved models as ordinary Godot nodes.
+
+To author a generator, add [`meta.generator`](https://github.com/topotopo-dev/topotopo/blob/main/docs/generator-inputs.md)
+to the entry graph. Run `topotopo --help-topic generators` or ask your agent to call `help {topic:"generators"}`
+for a working example with an open path and a replaceable mesh.
+
+**Ordinary packages.** A package inside a Godot project imports into it as `<id>.topo`. Each published mesh output becomes a plain GLB that Godot
 imports itself (sockets as `Node3D`, LOD pieces as sibling meshes, packed instances as `MultiMeshInstance3D`), and a
 textures output becomes PNGs. Levels place and load the GLBs; their Advanced Import Settings survive every recook.
 Only outputs whose sources changed cook again, only files whose bytes changed are written, and a failed output keeps
@@ -985,6 +995,11 @@ of `test/cook.ts`, first and incremental imports, sockets, extracted textures an
 them, an output's own Godot settings surviving recooks, failures, a machine without TopoTopo, published copies, an
 export pack, a C# project, the window's flow (background cooks, reimports, the panel) and the demo project. Without
 `GODOT` it is skipped.
+
+With the same `GODOT` setting, run `npm run test:godot-generators` to install the store ZIP in a disposable project,
+add the examples from the panel, edit and duplicate placements, then save, reopen and check exports. This includes
+a stale level test that changes a GLB on disk without reopening its scene.
+Build the standalone add-on with `npm run pack:godot -- topotopo-godot.zip` using a new destination file.
 
 **Golden fingerprints.** A fingerprint holds counts, the bbox (rounded to 1e-4), the attribute schema and group names
 per class, and hashes of positions (quantised to 1e-5), topology and every attribute (1e-4). They are stable across runs

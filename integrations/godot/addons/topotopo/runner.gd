@@ -298,7 +298,7 @@ static func cook_args(cli_path: String, jobs_file: String, force: bool) -> Packe
 
 
 ## The arguments of the setup the panel's Set up project button runs: `godot setup <project> --no-addon`. The addon is the
-## running one (installed from the Godot Asset Library, or copied by an earlier setup) and is never replaced.
+## running one (installed from the Godot Asset Store, or copied by an earlier setup) and is never replaced.
 static func setup_args(cli_path: String, project_folder: String) -> PackedStringArray:
 	return PackedStringArray([arg_path(cli_path), "godot", "setup", arg_path(project_folder), "--no-addon"])
 
