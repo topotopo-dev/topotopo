@@ -6,7 +6,7 @@ Adjust the controls in the Windows editor, save your own copy and export the mes
 
 [Get TopoTopo for Windows](https://topotopo.dev/get/) · [First steps](https://topotopo.dev/docs/) · [Connect an agent](https://topotopo.dev/docs/#agent)
 
-[![A greenhouse high above the city in the Floor 86 film](scripts/site/img/floor-86.jpg)](https://topotopo.dev/#floor-86)
+[![A greenhouse high above the city in the Floor 86 film](https://raw.githubusercontent.com/topotopo-dev/topotopo/main/scripts/site/img/floor-86.jpg)](https://topotopo.dev/#floor-86)
 
 [Watch Floor 86](https://topotopo.dev/#floor-86) · [Open the editable tower](https://bench.topotopo.dev/library/floor-86/)
 
