@@ -574,8 +574,8 @@ ${showcase()}
 <div class="film-info">
 <p class="film-label">Floor 86 <span>· 55s</span></p>
 <h2 id="film-title">From props to skylines.</h2>
-<p>Open the tower, step into the rooftop greenhouse or take home a single prop. Explore 25 editable projects from the film.</p>
-<a class="primary paper-button" href="${BENCH_URL}library/floor-86/">${paperLinkContent('Edit Floor 86')}</a>
+<p>Roll the orange tree into the sun. Explore 25 editable projects from the film.</p>
+<a class="primary paper-button" href="${BENCH_URL}library/floor-86-roof-garden/">${paperLinkContent('Edit the greenhouse')}</a>
 </div>
 </section>
 <script type="module" src="${u(useFile('scripts/site/film.js','film.js'))}"></script>
