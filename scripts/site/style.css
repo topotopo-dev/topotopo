@@ -552,13 +552,11 @@ a:focus-visible, button:focus-visible, summary:focus-visible {outline:3px solid 
 .film-jump {display:inline-flex; margin-top:.8rem; font-weight:600; color:var(--fg); text-decoration:none}
 .film-jump:hover {text-decoration:underline}
 .film {scroll-margin-top:6rem; border-top:1px solid var(--fg); display:grid; grid-template-columns:1.55fr 1fr; align-items:center; gap:4.5%; padding:2.5rem 0; margin:0}
-.film-player {aspect-ratio:16/9; overflow:hidden; background:#141311; position:relative; border-radius:6px}
-.film-player video {display:block; width:100%; height:100%}
-.play-film {position:absolute; inset:0; border:0; padding:0; display:grid; place-items:center; cursor:pointer; background:transparent}
-.play-film[hidden] {display:none}
-.play-film svg {width:clamp(3.2rem,6vw,4.35rem); padding:1rem; box-sizing:border-box; background:var(--bg); fill:var(--fg); border-radius:50%; box-shadow:0 2px 12px #2413083b}
-.play-film:is(:hover,:focus-visible) svg {background:#ff8a4c}
-.play-film:focus-visible {outline:3px solid white; outline-offset:-5px}
+.film-media {min-width:0}
+.film-player {width:100%; aspect-ratio:16/9; min-height:200px; background:#141311; position:relative}
+.film-player :is(iframe,video) {position:absolute; inset:0; border:0; width:100%; height:100%}
+.film-switch {background:none; border:0; padding:.45rem 0; color:var(--muted); font:inherit; font-size:.9rem; cursor:pointer; text-decoration:underline; text-underline-offset:.18em}
+.film-switch:hover {color:var(--fg)}
 .film-info .film-label {font-size:1.05rem; font-weight:700; margin:0; color:#a53809}
 .film-label span {font-weight:500; color:var(--muted)}
 .film-info h2 {line-height:1.03; font-size:clamp(2rem,3.8vw,3rem); max-width:13ch; margin:.48rem 0 .85rem}

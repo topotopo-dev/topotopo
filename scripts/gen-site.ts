@@ -563,13 +563,21 @@ page({
 ${showcase()}
 </div>
 <section class="film" id="floor-86" aria-labelledby="film-title">
+<div class="film-media">
 <div class="film-player">
+<iframe src="https://www.youtube-nocookie.com/embed/YENWKpTkH1U?playsinline=1&amp;rel=0"
+  title="Floor 86 · From a garden radio to a skyscraper in TopoTopo" loading="lazy"
+  referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>
+</div>
+<template id="site-film">
 <video playsinline preload="none" controls poster="${u(useFile('scripts/site/img/floor-86.jpg', 'img/floor-86.jpg'))}"
   aria-label="Floor 86, a 55-second TopoTopo film with music" src="${BENCH_URL}films/floor-86.mp4">
   <track kind="captions" label="English" srclang="en" src="${u(useFile('scripts/site/floor-86.vtt','floor-86.vtt'))}">
   <a href="${BENCH_URL}films/floor-86.mp4">Watch Floor 86</a>
 </video>
-<button type="button" class="play-film" hidden aria-label="Play Floor 86"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17L21 12Z"/></svg></button>
+</template>
+<button type="button" class="film-switch" hidden>Watch without YouTube</button>
+<noscript><a class="film-switch" href="${BENCH_URL}films/floor-86.mp4">Watch without YouTube</a></noscript>
 </div>
 <div class="film-info">
 <p class="film-label">Floor 86 <span>· 55s</span></p>

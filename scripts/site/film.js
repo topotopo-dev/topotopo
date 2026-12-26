@@ -1,19 +1,17 @@
-const film = document.querySelector('.film-player video');
-const play = document.querySelector('.play-film');
-function ready() {
-  film.controls = true;
-  play.hidden = true;
-}
-film.addEventListener('play', ready);
-film.addEventListener('error', ready);
-if (!film.error && film.paused) {
-  film.controls = false;
-  play.hidden = false;
-}
-play.addEventListener('click', async () => {
-  ready();
-  film.focus({preventScroll:true});
-  try { await film.play(); } catch { /* Leave native controls available for another try. */ }
+// Keep only one player on the page, even when YouTube is blocked.
+const container = document.querySelector('.film-player');
+const youtube = container.querySelector('iframe');
+const toggle = document.querySelector('.film-switch');
+let film;
+toggle.hidden = false;
+toggle.addEventListener('click', () => {
+  film ??= document.importNode(document.querySelector('#site-film').content, true).querySelector('video');
+  const useSite = youtube.isConnected;
+  const player = useSite ? film : youtube;
+  if (!useSite) film.pause();
+  container.replaceChildren(player);
+  toggle.textContent = useSite ? 'Watch with YouTube' : 'Watch without YouTube';
+  player.focus({preventScroll:true});
 });
 
 // Only request the count when someone is interested in the repository.
