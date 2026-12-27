@@ -17,6 +17,12 @@ download projects. Each match has a specific version key, links, why it matched 
 Filter by tags, category, model, effort or tunable:true. All filters match one edition. A valid cached catalogue
 works offline. Use library {action:"refresh"} to check for a new catalogue release.
 
+For tag searches, inspect tagChoices and each result's evidence. With query:"blue wheel", tagMode:"both"
+means blue and wheel describe the same version. The wheels themselves may be a different colour. Choose
+matchTag:"wheel" to follow just that tag. Use minMatch to broaden or narrow a tag search (1 loose,
+2 relevant by default, 3 strong, 4 defining). At 0, even unmatched items can appear. Explicit tags
+remain required. For names and more complex queries, use the returned reason.
+
 library {action:"import", key} opens a fresh, verified local copy of that exact version, with its saved values.
 The regular build, edit, render and export tools work in it now. An unavailable or damaged download leaves
 the current package open.
