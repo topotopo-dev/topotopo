@@ -818,7 +818,7 @@ page({
 }, () => `<h1>Code examples</h1>
 <p class="intro">${examples.length} sample graphs for the TopoTopo command line. Looking for a model to edit or download? <a href="${LIBRARY}">Browse the Library →</a></p>
 <details><summary>Run an example</summary>
-<p>Download a graph and run it with the <a href="${u('releases/v0.7.html')}">TopoTopo CLI</a>. For example, <code>topotopo ${esc(heroExamples[0].name)}.json --render out.png --export out.glb</code> creates a render and a mesh. See <a href="${esc(repoUrl('docs/examples.md'))}">how the examples are tested</a>.</p></details>
+<p>Download a graph and run it with the <a href="${u(releases[0].out)}">TopoTopo CLI</a>. For example, <code>topotopo ${esc(heroExamples[0].name)}.json --render out.png --export out.glb</code> creates a render and a mesh. See <a href="${esc(repoUrl('docs/examples.md'))}">how the examples are tested</a>.</p></details>
 <ul class="chips">${examples.map((e) => `<li><a href="#${esc(e.name)}">${esc(e.name)}</a></li>`).join('')}</ul>
 <div class="grid wide">
 ${examples.map((e) => `<article class="card render example" id="${esc(e.name)}">
