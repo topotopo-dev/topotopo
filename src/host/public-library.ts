@@ -74,7 +74,7 @@ export function parsePublicCatalogue(v: unknown): PublicCatalogue {
       if (!record(r) || !string(r.id) || !string(r.key) || !KEY.test(r.key) || keys.has(r.key)
         || !digest(r) || !scores(r.tags) || !optional(r.related, scores) || !Array.isArray(r.fields) || !r.fields.every(field)
         || new Set(r.fields.map(f => f.id)).size !== r.fields.length || !optional(r.model, string) || !optional(r.effort, string)
-        || !optional(r.edition, string) || !optional(r.date, string)) return invalid();
+        || !optional(r.title, string) || !optional(r.edition, string) || !optional(r.date, string)) return invalid();
       keys.add(r.key);
     }
   }

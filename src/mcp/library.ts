@@ -42,23 +42,36 @@ function search(r: CatalogueResult, a: any) {
     || (a.tunable !== undefined && typeof a.tunable !== 'boolean'))
     throw new Error('Search filters need text for model, effort and category, and true or false for tunable.');
   if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new Error('Search limit must be from 1 to 25.');
+  const min = a.minMatch === undefined ? 2 : a.minMatch;
+  if (!Number.isInteger(min) || min < 0 || min > 4) throw new Error('minMatch must be an integer from 0 to 4.');
+  if (a.matchTag !== undefined && typeof a.matchTag !== 'string') throw new Error('matchTag must be a tag name.');
   for (const t of tags) if (!Object.hasOwn(r.catalogue.tagDirectory, t)) throw new Error(`Unknown Library tag "${t}". Use the free-text query to search for it.`);
   const matcher = makeSearch(r.catalogue.assets, r.catalogue.tagDirectory);
-  const cards = libraryAssets(r.catalogue.assets, matcher.query(query, tags), {
+  const plan = matcher.explore(query, tags, { min, choice: a.matchTag });
+  const choices = plan.hits.map(hit => hit.label);
+  if (a.matchTag && !choices.includes(a.matchTag))
+    throw new Error('Choose a matchTag from the tagChoices returned by this query.');
+  const cards = libraryAssets(r.catalogue.assets, plan.rank, {
     model: a.model, effort: a.effort, category: a.category, tunable: a.tunable,
   });
   const matches = cards.slice(0, limit).map(({ asset, cover, matches }) => {
-    const reason = matcher.reasons(query, cover, tags);
+    const evidence = plan.match(cover);
+    const reason = !evidence ? matcher.reasons(query, cover, tags)
+      : 'parts' in evidence ? evidence.parts.map(p => p.level ? p.label : 'No match for ' + p.label)
+      : 'title' in evidence ? ['Name match'] : 'label' in evidence ? [evidence.label] : ['No matching tag'];
     return {
       asset: asset.id, title: asset.title, category: asset.category, edition: cover.edition, key: cover.key,
       ...(cover.model ? { model: cover.model } : {}), ...(cover.effort ? { effort: cover.effort } : {}),
       reason: reason.length ? reason.slice(0, 4).join(', ') : (matcher.highlights(cover, 3).join(', ') || asset.category),
-      matchingVersions: matches.length,
+      ...(evidence ? { evidence } : {}), matchingVersions: matches.length,
       controls: relevantFields(cover.fields, query, tags), controlCount: cover.fields.length,
       links: publicVersionLinks(asset, cover),
     };
   });
-  return text({ ...status(r), total: cards.length, matches });
+  return text({ ...status(r), total: cards.length, matches, ...(choices.length ? {
+    minMatch: min, matchTag: plan.pick, tagChoices: choices.slice(0, 25), tagChoiceCount: choices.length,
+    tagMode: plan.pick ? 'single' : plan.both ? 'both' : 'any',
+  } : {}) });
 }
 
 const triplet = { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } };
@@ -84,7 +97,7 @@ export function libraryTool(host: LibraryToolHost, client = new LibraryClient())
   return {
     name: 'library',
     description: 'Search the official TopoTopo Library and bring its editable published 3D assets into your local project workflow. ' +
-      'search {query?,tags?,category?,model?,effort?,tunable?,limit?} returns five matching versions with reasons, controls and exact links by default. Local cached search works offline. ' +
+      'search {query?,tags?,minMatch?,matchTag?,category?,model?,effort?,tunable?,limit?} returns five matching versions with reasons, controls and exact links by default. Local cached search works offline. ' +
       'refresh updates the public catalogue. import {key} downloads only the exact chosen version, verifies it and opens a fresh editable copy. ' +
       'assemble {title?,placements:[{id,key,position?,rotation?,scale?,controls?}]} creates and opens a new editable scene, one bundled project per selected version, separate transforms and asset controls per placement. ' +
       'Positions are metres (Y up), rotations degrees, scales scalar or XYZ. Set actual asset control IDs and values. ' +
@@ -96,6 +109,8 @@ export function libraryTool(host: LibraryToolHost, client = new LibraryClient())
         action: { type: 'string', enum: ['search', 'refresh', 'import', 'assemble', 'save', 'open'] },
         query: { type: 'string', description: 'Words describing an object, setting, use, colour, style or mood (search)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Exact tags that must match the same version (search)' },
+        minMatch: { type: 'integer', minimum: 0, maximum: 4, default: 2, description: 'For tag queries: 0 includes unmatched items, 1 loose, 2 relevant, 3 strong, 4 defining. Explicit tags stay required.' },
+        matchTag: { type: 'string', description: 'Pick a label from tagChoices to narrow a fragment or try one side of a pair. Empty string selects all suggestions or both tags of a pair.' },
         category: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' },
         tunable: { type: 'boolean', description: 'Require visible asset controls in search results' },
         limit: { type: 'integer', minimum: 1, maximum: 25, default: 5 },

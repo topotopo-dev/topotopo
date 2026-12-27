@@ -286,6 +286,17 @@ async function actualMcp(publicDir: string, real: boolean) {
     if (!real) {
       const match = await library({ action: 'search', tags: ['green', 'brass'] });
       assert.equal(match.total, 0, 'filters must match the same edition');
+      assert.equal((await library({ action: 'search', query: 'green brass' })).total, 0);
+      const pair = await library({ action: 'search', query: 'red brass' });
+      assert.equal(pair.tagMode, 'both');
+      assert.equal(pair.matches[0].key, alternateBench.key);
+      assert.deepEqual(pair.matches[0].evidence.parts, [{ label: 'red', level: 4 }, { label: 'brass', level: 4 }]);
+      assert.equal((await library({ action: 'search', query: 'green brass', matchTag: 'green' })).matches[0].key, originalBench.key);
+      assert.equal((await library({ action: 'search', query: 'park', minMatch: 4 })).total, 4);
+      assert.equal((await library({ action: 'search', query: 'park', minMatch: 0, tags: ['red'] })).total, 1);
+      assert.equal((await library({ action: 'search', query: 'park', matchTag: 'park bench' })).total, 1);
+      assert.match(await call('library', { action: 'search', query: 'park', minMatch: 5 }, true), /minMatch/);
+      assert.match(await call('library', { action: 'search', query: 'park', matchTag: 'tree' }, true), /matchTag/);
     }
 
     fs.writeFileSync(control, 'wrong-hash');

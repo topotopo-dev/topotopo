@@ -375,6 +375,7 @@ For a build that also runs Unreal, see [Without a window (CI) in the Unreal plug
 
 | tool | purpose |
 |---|---|
+| `library` | Search the official Asset Library, import a version by key, assemble a scene, save a portable project or reopen it offline. Try `{ "action": "search", "query": "blue wheel" }`. Both tags must match the same version at the default strength. Use `minMatch` to broaden or narrow a tag search (0–4, default 2), or choose a single `matchTag` from the returned `tagChoices`. |
 | `catalog` | node types by category (filter/search), with the outputs of the packages the open package uses and of TopoTopo's own packages |
 | `help` | exact node docs (params, defaults, ranges, aliases, examples) and topics: graph, inputs, expressions, time, wrangle, groups, attributes, sdf, heightfield, textures, loops, instancing, rbd, pcg, curves, particles, assets, packages, uv, trim_sheets, render, export, verify, cloth, workspace, recipes; a package output's params, inputs, version and note, also one search found that the package does not use yet |
 | `build` | create/replace a graph and cook it; `dry_run`, `mode: "merge"` or `"refresh"` (a regenerated graph that keeps what a person tuned), optional `render`, `frame` (also on edit, inspect, render, export); `params` declare the vars a person tunes (type, desc, min, max, options, label, step), shown as controls in the viewer |
