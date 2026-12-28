@@ -53,6 +53,7 @@ const NEWS_FORM = 'https://app.kit.com/forms/10119525/subscriptions';
 const NEWS_PAGE = 'https://topotopo.kit.com/54b6b32c3f';
 // Pin the verified public installer. Development versions need not be available on GitHub yet.
 const WINDOWS_VERSION = '0.8.1';
+const GODOT_VERSION = '0.8.1';
 const DOWNLOAD = `${REPO}/releases/download/v${WINDOWS_VERSION}/TopoTopo-Setup-${WINDOWS_VERSION}-x64.exe`;
 const YOUTUBE = 'https://www.youtube.com/@topotopodev';
 const SOCIAL = [
@@ -621,6 +622,10 @@ page({
 </div>
 <section class="invitation"><div><h2>Already installed?</h2><p>Start with the lighthouse. Choose <strong>Open in TopoTopo</strong> to edit a fresh copy.</p></div>
 <a class="button" href="${LIGHTHOUSE}">Open lighthouse in Library →</a></section>
+<section class="invitation godot-download" id="godot"><div><h2>TopoTopo for Godot 4.7</h2>
+<p>Adjust props in the Inspector and place them along a path. Requires TopoTopo for editing.</p>
+<a href="${esc(REPO)}/tree/v${GODOT_VERSION}/integrations/godot/addons/topotopo#install">Installation guide ↗</a></div>
+<a class="button" href="${esc(REPO)}/releases/download/v${GODOT_VERSION}/topotopo-godot-${GODOT_VERSION}.zip">Download Godot add-on ↓</a></section>
 <div class="after-download"><a href="${u('docs/index.html')}">First steps in the editor →</a><p>Just need a mesh? <a href="${LIBRARY}">Browse the Library</a> and download a .glb on any platform.</p></div>`);
 
 page({
