@@ -54,6 +54,7 @@ const NEWS_PAGE = 'https://topotopo.kit.com/54b6b32c3f';
 // Pin the verified public installer. Development versions need not be available on GitHub yet.
 const WINDOWS_VERSION = '0.8.1';
 const GODOT_VERSION = '0.8.1';
+const PORTO_SOLE = `${REPO}/releases/download/v0.8.1/topotopo-porto-sole-godot-0.8.1.zip`;
 const DOWNLOAD = `${REPO}/releases/download/v${WINDOWS_VERSION}/TopoTopo-Setup-${WINDOWS_VERSION}-x64.exe`;
 const YOUTUBE = 'https://www.youtube.com/@topotopodev';
 const SOCIAL = [
@@ -626,6 +627,14 @@ page({
 <p>Adjust props in the Inspector and place them along a path. Requires TopoTopo for editing.</p>
 <a href="${esc(REPO)}/tree/v${GODOT_VERSION}/integrations/godot/addons/topotopo#install">Installation guide ↗</a></div>
 <a class="button" href="${esc(REPO)}/releases/download/v${GODOT_VERSION}/topotopo-godot-${GODOT_VERSION}.zip">Download Godot add-on ↓</a></section>
+<section class="godot-project" id="porto-sole">
+${homeImg('porto-sole.jpg', 'Two trains cross a curved stone viaduct around a lighthouse in Porto Sole.')}
+<div><p class="eyebrow">Godot 4.7 · Sample project</p>
+<h2>Porto Sole</h2>
+<p>Bend the railway around the lighthouse, widen an arch for the sailboat or add a second track.</p>
+<p>Play in Godot. Install TopoTopo to edit the bridge.</p>
+<a class="button" href="${esc(PORTO_SOLE)}">Download Porto Sole ↓</a>
+<span>ZIP · 1.3 MB · Add-on included</span></div></section>
 <div class="after-download"><a href="${u('docs/index.html')}">First steps in the editor →</a><p>Just need a mesh? <a href="${LIBRARY}">Browse the Library</a> and download a .glb on any platform.</p></div>`);
 
 page({
