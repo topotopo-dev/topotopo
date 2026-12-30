@@ -4,7 +4,7 @@ TopoTopo is an open-source procedural 3D engine. Start with an editable model fr
 [Library](https://topotopo.dev/library/) or ask your AI agent to build a project.
 Adjust the controls in the Windows editor, save your own copy and export the mesh.
 
-[Get TopoTopo for Windows](https://topotopo.dev/get/) · [First steps](https://topotopo.dev/docs/) · [Connect an agent](https://topotopo.dev/docs/#agent)
+[Try the controls](https://topotopo.dev/try/) · [Get TopoTopo for Windows](https://topotopo.dev/get/) · [First steps](https://topotopo.dev/docs/) · [Connect an agent](https://topotopo.dev/docs/#agent)
 
 [![A greenhouse high above the city in the Floor 86 film](https://raw.githubusercontent.com/topotopo-dev/topotopo/main/scripts/site/img/floor-86.jpg)](https://topotopo.dev/#floor-86)
 
@@ -81,9 +81,18 @@ renders and the release notes, generated from this repository (`npm run site`).
 
 ## Setup
 
-Requires Node ≥ 22.18.
+The [Windows editor](https://topotopo.dev/get/) includes the engine. For the CLI and MCP server, use Node ≥ 22.18.
 
-**As a package.** The npm package ships compiled JavaScript (`dist/`) with a `topotopo` command:
+**As a package.** Download [topotopo-0.8.1.tgz](https://github.com/topotopo-dev/topotopo/releases/download/v0.8.1/topotopo-0.8.1.tgz)
+from the GitHub release. In a new folder containing the download, install it locally. Running `npx topotopo`
+without a local install can fetch an older version from the npm registry.
+
+```bash
+npm install ./topotopo-0.8.1.tgz
+npx topotopo --version                                     # topotopo 0.8.1
+```
+
+In the same folder, try these commands.
 
 ```bash
 npx topotopo --help                                         # first job and full command reference
@@ -97,10 +106,9 @@ npx topotopo view graph.json                                # open one graph in 
 npx topotopo mcp --package parts                            # connect an AI client over stdio
 ```
 
-This page follows the main branch, which is ahead of the npm release (0.5.3). The commands above work on both.
-Starting a package from an example (`--help-topic examples`, then `init --example machined_bracket parts`),
-`refresh` and the Unreal plugin come with the next release; to use them now, build
-TopoTopo from a clone (below).
+To start from an example instead of a box, run `npx topotopo --help-topic examples`, then
+`npx topotopo init --example machined_bracket bracket`. For the latest changes on the main branch,
+build from a clone (below).
 
 For headless builds, see [Build in CI](#build-in-ci).
 
