@@ -43,6 +43,9 @@
 .try-ask p, .try-ask blockquote { font-size: 1rem; margin: 0; }
 .try-ask blockquote { border-left: 3px solid var(--fire); padding-left: .95rem; margin-top: .9rem; }
 .try-ask .try-another { margin-top: .9rem; font-weight: 630; }
+.try-import { font-size: 1rem; margin-top: .7rem; }
+.try-import summary { padding-block: .6rem; cursor: pointer; font-weight: 600; }
+.try-import p + p { margin-top: .7rem; }
 /* A shared project link should keep the heading and project chooser in view. */
 .try-project { scroll-margin-top: 23rem; }
 .try-end { padding-block: 1.15rem; border-top: 1px solid; display: flex; gap: .75rem 1.65rem; flex-wrap: wrap; }

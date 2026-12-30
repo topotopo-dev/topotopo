@@ -702,6 +702,11 @@ ${demos.map((d, i) => {
 <blockquote>${d.request}</blockquote>` : `<h3>How the slider works</h3>
 <p>Codex added a width control to the project and used it to shape the riverbed, colour the banks and place the trees. Once saved, the slider works offline.</p>`}
 ${d.compare ? `<p class="try-another">${d.compare}</p>` : ''}
+${d.id === 'valley' || d.id === 'river' ? `<details class="try-import">
+<summary>Taking the valley into Godot?</summary>
+<p>Export a GLB from TopoTopo. If the terrain looks white in Godot 4.7, the colours are still stored on its vertices.</p>
+<p>Right-click the imported scene instance and enable <strong>Editable Children</strong> if needed. Select its <strong>MeshInstance3D</strong>. Under <strong>Geometry → Material Override</strong>, create a <strong>StandardMaterial3D</strong>. Open it and enable <strong>Vertex Color → Use As Albedo</strong>.</p>
+</details>` : ''}
 </div></div>
 </section>`;
   }).join('')}
