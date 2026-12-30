@@ -42,6 +42,9 @@
 .try-ask h3 { font-size: 1.26rem; margin: 0 0 .35rem; letter-spacing: -.025em; }
 .try-ask p, .try-ask blockquote { font-size: 1rem; margin: 0; }
 .try-ask blockquote { border-left: 3px solid var(--fire); padding-left: .95rem; margin-top: .9rem; }
+.try-ask .try-another { margin-top: .9rem; font-weight: 630; }
+/* A shared project link should keep the heading and project chooser in view. */
+.try-project { scroll-margin-top: 23rem; }
 .try-end { padding-block: 1.15rem; border-top: 1px solid; display: flex; gap: .75rem 1.65rem; flex-wrap: wrap; }
 .try-end strong { margin-right: auto; }
 @media (min-width: 48.01rem) and (max-height: 57rem) {

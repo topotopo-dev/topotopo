@@ -9,16 +9,22 @@
     const current = projects.find(p => '#' + p.id === hash) || projects[0];
     for (const project of projects) project.hidden = project !== current;
     for (const link of links) {
-      if (link.hash === '#' + current.id) link.setAttribute('aria-current', 'location');
+      if (link.hash === (current.id === 'river' ? '#valley' : '#' + current.id)) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
     }
+    return current;
   }
-  for (const link of links) link.addEventListener('click', event => {
+  for (const link of page.querySelectorAll('a[href^="#"]')) link.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
     event.preventDefault();
     // Keep the controls in place, including when switching projects on a phone.
     if (location.hash !== link.hash) history.pushState(null, '', link.hash);
-    display(link.hash);
+    const current = display(link.hash);
+    if (link.closest('.try-another')) {
+      current.querySelector('input').focus({preventScroll: true});
+      const bounds = current.querySelector('.try-media').getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > innerHeight) current.scrollIntoView({block: 'start'});
+    }
   });
   for (const project of projects) {
     const input = project.querySelector('input');

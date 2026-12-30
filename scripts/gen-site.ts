@@ -647,7 +647,8 @@ page({
       detail: 'Lower the snow line to cover the foothills. In the project, change the seed, thin out the forest or split the 4 km valley into 16 tiles.',
       button: 'Download Ridgewater.topo', href: u('try/Ridgewater.topo'),
       note: `6.2 KB · <a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
-      request: 'Add a tree line control. Above that height, leave the slopes bare, even when I change the seed.',
+      request: 'Add a river width slider. Keep the same bends, widen the valley floor with the river and keep the trees on dry ground.',
+      compare: '<a href="#river">Try the slider Codex added →</a>',
     },
     {
       id: 'sofa', tab: 'Modular sofa', name: 'Cove', context: 'Furniture · 11 controls',
@@ -667,11 +668,21 @@ page({
       note: `ZIP · 1.3 MB · <a href="${u('get/index.html#porto-sole')}">Setup</a>`,
       request: 'Add a railing height control to the viaduct. Keep the posts upright all the way around the bend.',
     },
+    {
+      id: 'river', tab: '', name: 'Ridgewater', context: 'Terrain · 9 controls',
+      alt: 'The same river valley with tree cover following the banks of the river.',
+      control: 'River width', values: ['0.5×', '1×', '2×', '3×', '4×', '5×'], initial: 1,
+      detail: 'Widen the river and watch the banks and trees move with it. The mountains and the bends stay in place.',
+      button: 'Download the edited project', href: u('try/Ridgewater-River.topo'),
+      note: `.topo · 6.5 KB · <a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
+      request: '',
+      compare: '<a href="#valley">← Back to the original project</a>',
+    },
   ];
   return `<div class="try-models">
 <header><h1>Try the controls</h1>
-<p>Preview one setting per project. Edit the rest in <a href="${u('get/index.html')}">TopoTopo for Windows</a>.</p></header>
-<nav aria-label="Sample projects">${demos.map(d => `<a href="#${d.id}">${d.tab}</a>`).join('')}</nav>
+<p>Drag a slider to preview saved settings. Edit the full project in <a href="${u('get/index.html')}">TopoTopo for Windows</a>.</p></header>
+<nav aria-label="Sample projects">${demos.filter(d => d.tab).map(d => `<a href="#${d.id}">${d.tab}</a>`).join('')}</nav>
 ${demos.map((d, i) => {
     const n = d.values.length;
     return `<section class="try-project" id="${d.id}" aria-labelledby="${d.id}-name">
@@ -684,11 +695,13 @@ ${demos.map((d, i) => {
 <div class="try-details">
 <p class="try-kind">${d.context}</p><h2 id="${d.id}-name">${d.name}</h2>
 <p>${d.detail}</p>
-<a href="${d.href}"${i < 2 ? ' download' : ''} class="paper-button primary">${paperLinkContent(d.button)}</a>
+<a href="${d.href}"${d.href.endsWith('.topo') ? ' download' : ''} class="paper-button primary">${paperLinkContent(d.button)}</a>
 <p class="try-note">${d.note}</p>
-<div class="try-ask"><h3>Want a different control?</h3>
+<div class="try-ask">${d.request ? `<h3>Want a different control?</h3>
 <p><a href="${u('docs/index.html#agent')}">Connect your coding agent</a> and try this request.</p>
-<blockquote>${d.request}</blockquote>
+<blockquote>${d.request}</blockquote>` : `<h3>How the slider works</h3>
+<p>Codex added a width control to the project and used it to shape the riverbed, colour the banks and place the trees. Once saved, the slider works offline.</p>`}
+${d.compare ? `<p class="try-another">${d.compare}</p>` : ''}
 </div></div>
 </section>`;
   }).join('')}
@@ -1004,6 +1017,7 @@ const write = (rel: string, data: string | Uint8Array) => {
 for (const p of pages) write(p.out, p.html!);
 for (const [site, repo] of copies) write(site, fs.readFileSync(path.join(ROOT, repo)));
 write('try/Ridgewater.topo', portableBytes(path.join(ROOT, 'scripts/site/try/ridgewater')));
+write('try/Ridgewater-River.topo', portableBytes(path.join(ROOT, 'scripts/site/try/river')));
 // the favicon is the brand mark (docs/brand/mark.svg) cropped to its bounds so it fills a 16 px tab icon
 write('favicon.svg', fs.readFileSync(path.join(ROOT, 'docs/brand/mark.svg'), 'utf8').replace(/viewBox="0 0 256 256" width="256" height="256"/, 'viewBox="16 17 224 224" width="224" height="224"'));
 write('CNAME', DOMAIN + '\n');

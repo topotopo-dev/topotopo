@@ -1,0 +1,6 @@
+{
+  "name": "topotopo/ridgewater-river",
+  "title": "Ridgewater · River width",
+  "graph": "main",
+  "description": "Ridgewater with an extra river width control. The channel follows the original bends. Changes affect the water mask, the valley floor, the banks and tree placement. Based on the Terrain Tiles example in TopoTopo 0.8.1."
+}
