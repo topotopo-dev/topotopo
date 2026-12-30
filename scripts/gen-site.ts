@@ -3,6 +3,7 @@
 //   npm run site:check    broken internal links, missing images, unused files, size budget (scripts/check-site.ts)
 // Every page is built from files in the repository at build time, so the site cannot drift from them:
 //   index.html           interactive lighthouse and six editable Library assets
+//   try/                 sample controls and the Ridgewater project
 //   get/, docs/          Windows download and the getting started guide
 //   nodes/               one page per category from the registered NodeDefs and the outputs of TopoTopo's own packages
 //                        (the data of docs/nodes.md)
@@ -17,6 +18,7 @@
 // copied. .github/workflows/pages.yml builds, checks and deploys the site on every push to main.
 import fs from 'node:fs';
 import { paperLinkContent } from './site/paper-button.js';
+import { portableBytes } from '../src/host/portable.ts';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Marked, Renderer } from 'marked';
@@ -360,6 +362,8 @@ function homeFooter(): string {
 }
 
 function layout(p: Page, body: string): string {
+  const showcase = p.out === 'try/index.html';
+  const card = showcase ? useFile('scripts/site/try/share.jpg', 'try/share.jpg') : useFile(OG_IMAGE, 'img/share.png');
   const title = p.out === 'index.html' ? p.title : `${p.title} · TopoTopo`;
   const canonical = `${SITE_URL}/${p.out.replace(/(^|\/)index\.html$/, '$1')}`;
   const current = (n: { key: string; to: string }) => (n.to === p.out ? ' aria-current="page"' : p.nav === n.key ? ' aria-current="true"' : '');
@@ -381,16 +385,18 @@ ${p.abs ? '' : `<link rel="canonical" href="${esc(canonical)}">
 <meta property="og:site_name" content="TopoTopo">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(p.description)}">
-<meta property="og:image" content="${esc(`${SITE_URL}/${useFile(OG_IMAGE, 'img/share.png')}`)}">
+<meta property="og:image" content="${esc(`${SITE_URL}/${card}`)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="TopoTopo · A miniature corner shop with a striped awning and a bicycle.">
+<meta property="og:image:alt" content="TopoTopo · ${showcase ? 'A river valley cut into sixteen terrain tiles.' : 'A miniature corner shop with a striped awning and a bicycle.'}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${u('favicon.svg')}" type="image/svg+xml">
 <link rel="preload" href="${u(useFile('src/viewer/app/Outfit.woff2','Outfit.woff2'))}" as="font" type="font/woff2" crossorigin>
 <link rel="license" href="${u(useFile('src/viewer/app/Outfit-OFL.txt','Outfit-OFL.txt'))}">
 <link rel="stylesheet" href="${u(useFile('scripts/site/style.css', 'style.css'))}">
-${p.out === 'index.html' ? `<link rel="stylesheet" href="${u(useFile('scripts/site/paper-button.css','paper-button.css'))}">
+${showcase ? `<link rel="stylesheet" href="${u(useFile('scripts/site/try/preview.css', 'try/preview.css'))}">
+<script defer src="${u(useFile('scripts/site/try/preview.js', 'try/preview.js'))}"></script>` : ''}
+${p.out === 'index.html' || showcase ? `<link rel="stylesheet" href="${u(useFile('scripts/site/paper-button.css','paper-button.css'))}">
 <script type="module" src="${u(useFile('scripts/site/paper-button.js','paper-button.js'))}"></script>` : ''}
 ${CF_BEACON_TOKEN ? `<script>
 if (location.origin === 'https://topotopo.dev') {
@@ -412,7 +418,7 @@ if (location.origin === 'https://topotopo.dev') {
 ${docNav}
 ${body.trim()}
 </main>
-${p.out === 'index.html' ? homeFooter() : `<footer class="site-footer"><div class="wrap">
+${p.out === 'index.html' || showcase ? homeFooter() : `<footer class="site-footer"><div class="wrap">
 <form class="news" action="${NEWS_FORM}" method="post">
 <label for="news-email">Get news about releases and new packs, about once a month.</label>
 <span><input id="news-email" name="email_address" type="email" required placeholder="you@example.com" autocomplete="email"><button class="button primary" type="submit">Subscribe</button></span>
@@ -593,7 +599,7 @@ ${showcase()}
 <a class="button" href="${BENCH_URL}lighthouse/">Compare on Bench →</a></section>
 <section id="examples">
 <div class="section-title"><h2>Made with TopoTopo</h2><a href="${LIBRARY}">Browse the Library →</a></div>
-<p class="section-sub">Explore over 1,600 free 3D models and <a href="${SITE_URL}/materials/">92 procedural materials</a>. Download a mesh, save texture maps or edit the project in TopoTopo.</p>
+<p class="section-sub">Explore over 1,600 free 3D models and <a href="${SITE_URL}/materials/">92 procedural materials</a>. <a href="${u('try/index.html')}">Try the controls</a>, download a mesh or edit the project in TopoTopo.</p>
 <div class="asset-grid">${cards}</div>
 </section>
 <section id="how">
@@ -624,6 +630,72 @@ page({
 <p>The <a href="${esc(REPO)}/blob/main/LICENSE">TopoTopo engine uses Apache 2.0</a>. The asset dedication excludes branding, trademarks, videos and music. It grants no rights belonging to others.</p>
 <p><a href="${LIBRARY}">Browse models</a> · <a href="${SITE_URL}/materials/">Browse materials</a></p>
 </article>`);
+
+// These are discrete captures of actual editor settings. The download stays
+// at the saved defaults so a visitor can always reproduce the starting point.
+page({
+  out: 'try/index.html',
+  title: 'Try three editable 3D projects',
+  description: 'Change the snow line in a four-kilometre valley, add seats to a sofa or rebuild a railway bridge. Download the editable TopoTopo projects for free.',
+  nav: '',
+}, () => {
+  const demos = [
+    {
+      id: 'valley', tab: 'River valley', name: 'Ridgewater', context: 'Terrain · 8 controls',
+      alt: 'A river winds from snowy peaks through pine trees across a square section of terrain.',
+      control: 'Snow line', values: ['0.29', '0.38', '0.47', '0.56', '0.65', '0.74'], initial: 5,
+      detail: 'Lower the snow line to cover the foothills. In the project, change the seed, thin out the forest or split the 4 km valley into 16 tiles.',
+      button: 'Download Ridgewater.topo', href: u('try/Ridgewater.topo'),
+      note: `6.2 KB · <a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
+      request: 'Add a tree line control. Above that height, leave the slopes bare, even when I change the seed.',
+    },
+    {
+      id: 'sofa', tab: 'Modular sofa', name: 'Cove', context: 'Furniture · 11 controls',
+      alt: 'A terracotta sofa with tufted backs, wooden feet and loose cushions.',
+      control: 'Sections', values: ['1', '2', '3', '4', '5'], initial: 2,
+      detail: 'Each extra seat adds a frame, feet and cushions. For this straight sofa, set Chaise side to None in the project.',
+      button: 'Download the sofa', href: `${SITE_URL}/run/f7cfc05a38db0e028e119a0f/project.topo`,
+      note: `.topo · CC0 · <a href="${LIBRARY}modular-sofa/">View in the Library</a>`,
+      request: 'Add a slider for leg height. Keep the feet on the floor and move the seat and backrest up together.',
+    },
+    {
+      id: 'rail', tab: 'Railway bridge', name: 'Porto Sole', context: 'Godot 4.7 · Add-on included',
+      alt: 'A railway viaduct around a lighthouse, with a sailboat in the harbour.',
+      control: 'Arch count', values: ['5', '6', '8'], initial: 2,
+      detail: 'Fewer arches give the boat more room. Run the trains in Godot. Install TopoTopo to reshape the path or add a second track.',
+      button: 'Download Porto Sole', href: esc(PORTO_SOLE),
+      note: `ZIP · 1.3 MB · <a href="${u('get/index.html#porto-sole')}">Setup</a>`,
+      request: 'Add a railing height control to the viaduct. Keep the posts upright all the way around the bend.',
+    },
+  ];
+  return `<div class="try-models">
+<header><h1>Try the controls</h1>
+<p>Preview one setting per project. Edit the rest in <a href="${u('get/index.html')}">TopoTopo for Windows</a>.</p></header>
+<nav aria-label="Sample projects">${demos.map(d => `<a href="#${d.id}">${d.tab}</a>`).join('')}</nav>
+${demos.map((d, i) => {
+    const n = d.values.length;
+    return `<section class="try-project" id="${d.id}" aria-labelledby="${d.id}-name">
+<div class="try-media">
+<div class="try-photo"><img alt="${d.alt}" width="${1020 * n}" height="680" ${i ? 'loading="lazy"' : 'fetchpriority="high"'} src="${u(useFile(`scripts/site/try/${d.id}.webp`, `try/${d.id}.webp`))}" style="width:${100 * n}%;transform:translateX(-${100 * d.initial / n}%)"></div>
+<div class="try-adjust" hidden>
+<label for="${d.id}-input">${d.control}</label><output for="${d.id}-input">${d.values[d.initial]}</output>
+<input id="${d.id}-input" type="range" min="0" max="${n - 1}" value="${d.initial}" data-values="${d.values.join(' ')}" aria-valuetext="${d.values[d.initial]}">
+</div></div>
+<div class="try-details">
+<p class="try-kind">${d.context}</p><h2 id="${d.id}-name">${d.name}</h2>
+<p>${d.detail}</p>
+<a href="${d.href}"${i < 2 ? ' download' : ''} class="paper-button primary">${paperLinkContent(d.button)}</a>
+<p class="try-note">${d.note}</p>
+<div class="try-ask"><h3>Want a different control?</h3>
+<p><a href="${u('docs/index.html#agent')}">Connect your coding agent</a> and try this request.</p>
+<blockquote>${d.request}</blockquote>
+</div></div>
+</section>`;
+  }).join('')}
+<div class="try-end"><strong>More free projects</strong>
+<a href="${LIBRARY}">Browse the Library →</a><a href="${SITE_URL}/materials/">Explore materials →</a></div>
+</div>`;
+});
 
 page({
   out: 'get/index.html',
@@ -931,6 +1003,7 @@ const write = (rel: string, data: string | Uint8Array) => {
 };
 for (const p of pages) write(p.out, p.html!);
 for (const [site, repo] of copies) write(site, fs.readFileSync(path.join(ROOT, repo)));
+write('try/Ridgewater.topo', portableBytes(path.join(ROOT, 'scripts/site/try/ridgewater')));
 // the favicon is the brand mark (docs/brand/mark.svg) cropped to its bounds so it fills a 16 px tab icon
 write('favicon.svg', fs.readFileSync(path.join(ROOT, 'docs/brand/mark.svg'), 'utf8').replace(/viewBox="0 0 256 256" width="256" height="256"/, 'viewBox="16 17 224 224" width="224" height="224"'));
 write('CNAME', DOMAIN + '\n');

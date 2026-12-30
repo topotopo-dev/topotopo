@@ -23,6 +23,7 @@ export const CATALOGUE_PATHS = new Set([
   '/bench/', '/bench/lighthouse/', '/materials/', '/films/floor-86.mp4',
   '/library/', '/library/?q=park', '/library/lighthouse/86c4c1110f35f3c0df8968bd/', '/library/floor-86-roof-garden/',
   '/library/instant-camera/', '/library/corner-shop/', '/library/orchard-tree/',
+  '/library/modular-sofa/', '/run/f7cfc05a38db0e028e119a0f/project.topo',
   '/library/bookcase/', '/library/workshop/', '/library/reading-room/', '/library/floor-86/',
 ]);
 

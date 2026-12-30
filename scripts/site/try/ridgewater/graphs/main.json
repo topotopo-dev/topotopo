@@ -1,0 +1,265 @@
+{
+  "description": "A mountain river valley in sixteen sections. Change the landscape seed, tree cover, snow line or elevation. Separate the tiles for a cutaway. Turn off the strata to export the surface and trees alone. The mesh stores its own colours. Adapted from the Terrain Tiles example in TopoTopo 0.8.1.",
+  "vars": {
+    "map_size": 4096,
+    "seed": 7,
+    "relief": 700,
+    "forest": 0.84,
+    "snow_line": 0.74,
+    "river": true,
+    "plinth": true,
+    "gap": 0
+  },
+  "params": {
+    "map_size": {
+      "type": "int",
+      "default": 4096,
+      "min": 1024,
+      "max": 4096,
+      "step": 1024,
+      "label": "Map width (m)",
+      "desc": "Side length of the square terrain in metres."
+    },
+    "seed": {
+      "type": "int",
+      "default": 7,
+      "min": 0,
+      "max": 9999,
+      "label": "Landscape seed",
+      "desc": "Change the relief pattern and river bends.",
+      "step": 1
+    },
+    "relief": {
+      "type": "float",
+      "default": 700,
+      "min": 100,
+      "max": 900,
+      "step": 5,
+      "label": "Height range (m)",
+      "desc": "height of the escarpments (m)"
+    },
+    "forest": {
+      "type": "float",
+      "label": "Tree cover",
+      "desc": "Density in the wooded parts of the map.",
+      "default": 0.84,
+      "min": 0,
+      "max": 1,
+      "step": 0.01
+    },
+    "snow_line": {
+      "type": "float",
+      "label": "Snow line",
+      "desc": "Fraction of the height range. Lower to bring snow towards the foothills.",
+      "default": 0.74,
+      "min": 0.23,
+      "max": 1,
+      "step": 0.01
+    },
+    "river": {
+      "type": "bool",
+      "default": true,
+      "label": "River",
+      "desc": "a river winding across the map"
+    },
+    "plinth": {
+      "type": "bool",
+      "label": "Show strata",
+      "desc": "Include a cutaway below the terrain for display.",
+      "default": true
+    },
+    "gap": {
+      "type": "float",
+      "label": "Separate tiles (m)",
+      "desc": "Distance between neighbouring sections at the full four-kilometre size.",
+      "default": 0,
+      "min": 0,
+      "max": 280,
+      "step": 2
+    }
+  },
+  "nodes": {
+    "map": {
+      "type": "heightfield",
+      "note": "256 cells per side at each scale. Each section spans 64 cells.",
+      "params": {
+        "size": [
+          "=map_size",
+          "=map_size"
+        ],
+        "resolution": "=map_size/256",
+        "name": "map"
+      }
+    },
+    "land": {
+      "type": "heightfield_noise",
+      "in": [
+        "map"
+      ],
+      "params": {
+        "noise": "perlin",
+        "octaves": 3,
+        "amplitude": "=relief * 1.1",
+        "element_size": "=map_size*.375",
+        "range": "positive",
+        "seed": "=seed",
+        "warp_amplitude": "=map_size*.175",
+        "warp_element_size": "=map_size * 0.25",
+        "warp_seed": "=seed + 1"
+      }
+    },
+    "escarpments": {
+      "type": "heightfield_terrace",
+      "in": [
+        "land"
+      ],
+      "params": {
+        "step_height": "=relief/13",
+        "base": "=-relief * 0.05",
+        "rounding": 0.49
+      }
+    },
+    "rough": {
+      "type": "heightfield_noise",
+      "in": [
+        "escarpments"
+      ],
+      "params": {
+        "amplitude": "=relief*.038",
+        "element_size": "=map_size*.06",
+        "octaves": 4,
+        "seed": "=seed + 2"
+      }
+    },
+    "peaks": {
+      "type": "heightfield_noise",
+      "in": [
+        "rough"
+      ],
+      "params": {
+        "noise": "simplex",
+        "fractal": "ridged",
+        "amplitude": "=relief*.20",
+        "element_size": "=map_size*.24",
+        "octaves": 4,
+        "range": "zero_centered",
+        "seed": "=seed+79",
+        "warp_element_size": "=map_size*.08",
+        "warp_amplitude": "=map_size*.04",
+        "warp_seed": "=seed+211"
+      }
+    },
+    "watershed": {
+      "type": "heightfield_layer",
+      "in": [
+        "peaks"
+      ],
+      "params": {
+        "expression": "const normheight=clamp(value / relief,0,1);const north=z/map_size; const alpine=smoothstep(.03,.41,-north+.09*sin(x/map_size*8.0+.48*seed)); return relief * (0.13+normheight*.49 + alpine*(.10+normheight*.49) + .13*smoothstep(.05,.46,north)*normheight);"
+      }
+    },
+    "water": {
+      "type": "heightfield_layer",
+      "in": [
+        "watershed"
+      ],
+      "params": {
+        "layer": "water",
+        "expression": "// the river: a band winding across the map along X (0 when river is off)\nconst a = 3 + 2.39996 * seed, b = 0.9 + 3.88322 * seed; // the bends' phases, a golden angle further per seed\nconst d = abs(z - map_size * (0.2 * sin(TAU * 0.8 * x / map_size + a) + 0.06 * sin(TAU * 2.1 * x / map_size + b))) / map_size;\nreturn river ? 1 - smoothstep(0.009, 0.017, d) : 0;"
+      }
+    },
+    "valley": {
+      "type": "heightfield_layer",
+      "in": [
+        "water"
+      ],
+      "params": {
+        "expression": "// the river valley: cut down to a floor that falls from +X to -X, the channel a little deeper\nconst a = 3 + 2.39996 * seed, b = 0.9 + 3.88322 * seed;\nconst d = abs(z - map_size * (0.2 * sin(TAU * 0.8 * x / map_size + a) + 0.06 * sin(TAU * 2.1 * x / map_size + b))) / map_size;\nconst floor = relief * (0.06 + 0.08 * (x / map_size + 0.5)) - relief * 0.016 * water;\nreturn river ? Math.min(value, mix(value, floor, 1 - smoothstep(0.023, 0.103, d))) : value;"
+      }
+    },
+    "ground": {
+      "type": "heightfield_blur",
+      "in": [
+        "valley"
+      ],
+      "params": {
+        "radius": "=ch('map','resolution')*.86"
+      }
+    },
+    "clipped": {
+      "type": "heightfield_clip",
+      "in": [
+        "ground"
+      ],
+      "params": {
+        "min": 0,
+        "max": "=relief"
+      }
+    },
+    "no_mask": {
+      "type": "heightfield_layer",
+      "in": [
+        "clipped"
+      ],
+      "params": {
+        "operation": "delete",
+        "layer": "mask"
+      }
+    },
+    "map_out": {
+      "type": "assert",
+      "in": [
+        "no_mask"
+      ],
+      "params": {
+        "label": "height",
+        "heightfields": "map",
+        "height_min": 0,
+        "height_max": "=relief"
+      }
+    },
+    "landscape": {
+      "type": "script",
+      "in": [
+        "map_out"
+      ],
+      "params": {
+        "code": "// Ridgewater. Metres, Y up. Both the field and the water mask are in input 0.\n// A fixed tiling grid keeps the exposed cut edges aligned as the seed changes.\nconst hf=geo.volumes.find(x=>x.kind==='heightfield'), elevation=hf.layers.get('height'),wet=hf.layers.get('water')\nconst tiles=4,C=hf.cellSize,N=hf.width,R=N-1,S=R*C,l=R/tiles,baseY=-S*.038\nconst {abs,sqrt,sin,cos,min,max,floor,PI,hypot}=Math\nconst clip=x=>min(1,max(0,x)),fade=(a,b,x)=>{const u=clip((x-a)/(b-a));return u*u*(3-2*u)}\nconst mix=(a,b,x)=>[a[0]+x*(b[0]-a[0]),a[1]+x*(b[1]-a[1]),a[2]+x*(b[2]-a[2])]\nconst scale=(a,x)=>[min(1,a[0]*x),min(1,a[1]*x),min(1,a[2]*x)]\nconst rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255)\nlet randomState=seed+94173\nfunction rand(){randomState=(Math.imul(randomState,1664525)+1013904223)>>>0;return randomState/4294967296}\nconst shore=rgb('ebbe7c'),riverDeep=rgb('075d78'),riverEdge=rgb('37c2bc'),foam=rgb('a9e3cb')\nconst wetGrass=rgb('448c6c'),meadow=rgb('8ab85b'),sunGrass=rgb('e3b66b'),bronze=rgb('cb763c')\nconst cliff=rgb('8c5643'),wallLight=rgb('d4925b'),ridge=rgb('73625a'),snow=rgb('fffaeb')\nconst seam=rgb('483447'),bottom=rgb('633948'),mid=rgb('a2583d'),top=rgb('cd7a46'),sand=rgb('f4bb72')\nconst leafs=['194b43','20604d','286346','367249','467247','366a4b','657e36','e08a31'].map(rgb)\nconst woodland=new Float32Array(elevation.length), palette=[]\nconst sizeFactor=S/4096\n// Sample the banks precisely inside the original cells. A thin rim of sand\n// stays continuous at the bends without increasing the whole map resolution.\nconst half=[2.22,2.88,3.04,3.27,3.36,3.81,4.36,5.1]\nconst cuts=half.slice().reverse().map(d=>-d).concat(half)\nconst signed=new Float64Array(elevation.length)\nfunction paint(x,d,c){\n const t=abs(d)\n if(t>=5.1)return c\n const a=sin(.61*x+.9*seed),b=sin(1.44*x+2.6*seed)\n const sand=scale(shore,.94+.08*a+.06*b)\n if(t>=3.36)return mix(sand,c,fade(3.47,5.1,t+.22*a))\n const w=mix(riverDeep,riverEdge,clip(.115+.078*a+.065*b+fade(1.3,3.08,t)*.62))\n return mix(w,foam,fade(2.94,3.36,t)*(.48+.22*b))\n}\nconst channel=[]\nfor(let i=0;i<N;i++){\n const u=i/R-.5\n channel.push(R*(.5+.2*sin(2*PI*.8*u+3+2.39996*seed)+.06*sin(2*PI*2.1*u+.9+3.88322*seed)))\n}\nfor(let j=0;j<N;j++)for(let i=0;i<N;i++){\n const h=j*N+i, e=elevation[h],m=e/relief,f=wet[h]\n const dx=(elevation[j*N+min(R,i+1)]-elevation[j*N+max(i-1,0)])/((i===R||!i?1:2)*C)\n const dz=(elevation[min(R,j+1)*N+i]-elevation[max(j-1,0)*N+i])/((j===R||!j?1:2)*C)\n const gradient=hypot(dx,dz)\n const noise=sin(.4*i+.31*j+1.6*seed)+cos(i*.051-j*.26+5.3*seed)+sin(.123*i-.066*j+seed)*1.5\n const rock=fade(.64,1.6,gradient)\n let d=river?j-channel[i]:R\n if(abs(d)<5.2)for(const cut of cuts)if(abs(cut-d)<.016)d=cut\n signed[h]=d\n const cover=(1-rock)*(1-fade(.01,.38,f))*fade(4.5,6.1,abs(d))*(1-fade(.57,.74,m))*fade(-1.5,1.8,noise)\n woodland[h]=cover\n let c=mix(wetGrass,meadow,fade(.1,.44,m))\n c=mix(c,sunGrass,fade(.41,.69,m))\n c=mix(c,bronze,fade(.66,.8,m))\n c=mix(c,wetGrass,cover*.69)\n c=mix(c,mix(cliff,wallLight,clip(.59+.2*sin(e*.16)+.14*noise)),rock)\n c=mix(c,ridge,fade(.51,.68,m)*.83)\n c=mix(c,snow,fade(snow_line-.055,snow_line+.025,m+.012*noise-.07*rock))\n palette.push(scale(c,.958+.069*rand()))\n}\nconst gb=new lib.GeoBuilder(), colours=[],blocks=[],types=[]\nlet xoff,zoff\nfunction point(i,e,j,colour) {\n colours.push(colour)\n return gb.addPoint(hf.origin[0]+C*i+xoff,e,hf.origin[1]+C*j+zoff)\n}\nlet crossing\nfunction cutVertex(a,b,t){\n if(a>b){const temp=a;a=b;b=temp}\n const key=(a*N*N+b)*32+t\n if(crossing.has(key))return crossing.get(key)\n const d=cuts[t],f=(d-signed[a])/(signed[b]-signed[a])\n const i=a%N*(1-f)+b%N*f,j=floor(a/N)*(1-f)+floor(b/N)*f\n const k=point(i,elevation[a]*(1-f)+elevation[b]*f,j,paint(i,d,mix(palette[a],palette[b],f)))\n crossing.set(key,k)\n return k\n}\nfunction shoreTri(a,b,c,pa,pb,pc){\n const lo=min(signed[a],signed[b],signed[c]),hi=max(signed[a],signed[b],signed[c])\n if(lo>=5.1||hi<=-5.1){gb.addPrim([pa,pb,pc]);return}\n const tri=[a,b,c],p=[pa,pb,pc]\n for(let d=0;d<=cuts.length;d++){\n  const left=d===0?-R:cuts[d-1],right=d===cuts.length?R:cuts[d]\n  if(hi<=left||lo>=right)continue\n  const poly=[]\n  for(let m=0;m<3;m++){\n   const k=tri[m],q=tri[(m+1)%3],h=signed[k],z=signed[q]\n   if(h>=left&&h<=right)poly.push(p[m])\n   if(h<left&&z>left)poly.push(cutVertex(k,q,d-1))\n   if(h<right&&z>right||h>right&&z<right)poly.push(cutVertex(k,q,d))\n   if(h>left&&z<left)poly.push(cutVertex(k,q,d-1))\n  }\n  for(let m=2;m<poly.length;m++)gb.addPrim([poly[0],poly[m-1],poly[m]])\n }\n}\nfunction pine(u,y,v,height,r,turn,tint){\n // A fluted canopy with a deep skirt to avoid floating at the downhill side.\n const tip=point(u,y+height,v,scale(tint,1.32)),start=colours.length\n for(let k=0;k<5;k++){\n  const a=turn+2*PI*k/5\n  point(u+cos(a)*r/C,y+height*(k%2?.077:.005),v+sin(a)*r/C,scale(tint,k%2?.93:.83))\n }\n const root=point(u,y-height*.28,v,scale(tint,.55))\n for(let i=0;i<5;i++){\n  const f=start+i,n=start+(i+1)%5\n  gb.addPrim([f,tip,n])\n  gb.addPrim([f,n,root])\n }\n}\nfunction section(i,j) {\n const k=j*N+i, y=elevation[k], c=palette[k]\n const out=[]\n for(const [h,colour] of [[baseY,seam],[baseY+S*.006,bottom],[baseY+S*.019,mid],[baseY+S*.022,sand],[y-S*.006,top],[y,mix(c,wallLight,.32)]]){\n  out.push(point(i,h,j,colour))\n }\n return out\n}\nfunction line(a,b,n,dx,dz,internal){\n if(internal && gap===0)return\n let last=section(a,b)\n for(let x=1;x<=n;x++){\n  const row=section(a+x*dx,b+x*dz)\n  const i=a+x*dx,k=b+x*dz,end=k*N+i,start=end-N*dz-dx\n  const first=signed[end],finish=signed[start],u=last.length-2\n  for(let j=1;j<=u;j++)gb.addPrim([last[j-1],row[j-1],row[j],last[j]])\n  const bank=[row[u+1]]\n  for(let n=0;n<cuts.length;n++){\n   const t=first<finish?n:cuts.length-1-n\n   if(cuts[t]>min(first,finish)&&cuts[t]<max(first,finish))bank.push(cutVertex(start,end,t))\n  }\n  bank.push(last[u+1])\n  gb.addPrim([last[u],row[u],bank[0]])\n  for(let j=1;j<bank.length;j++)gb.addPrim([last[u],bank[j-1],bank[j]])\n  last=row\n }\n}\nfor(let tz=0;tz<tiles;tz++)for(let tx=0;tx<tiles;tx++){\n crossing=new Map()\n xoff=(tx-(tiles-1)/2)*gap*sizeFactor\n zoff=(tz-(tiles-1)/2)*gap*sizeFactor\n const i0=tx*l,j0=tz*l,i1=i0+l,j1=j0+l\n const base=colours.length\n for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){\n  const k=j*N+i\n  point(i,elevation[k],j,paint(i,signed[k],palette[k]))\n }\n for(let j=0;j<l;j++)for(let i=0;i<l;i++){\n  const a=base+j*(l+1)+i,b=a+l+1\n  const k=(j0+j)*N+i0+i\n  shoreTri(k,k+N,k+N+1,a,b,b+1)\n  shoreTri(k,k+N+1,k+1,a,b+1,a+1)\n }\n const faceEnd=colours.length\n if(plinth){\n  // Outward directions are clockwise seen from above.\n  line(i1,j0,l,-1,0,j0!==0)\n  line(i0,j0,l,0,1,i0!==0)\n  line(i0,j1,l,1,0,j1!==R)\n  line(i1,j1,l,0,-1,i1!==R)\n  // Match every subdivision on the perimeter, including the hidden tile joins.\n  const centre=point(i0+l*.5,baseY,j0+l*.5,seam),deck=[]\n  for(const [a,b,dx,dz] of [[i0,j0,1,0],[i1,j0,0,1],[i1,j1,-1,0],[i0,j1,0,-1]]){\n   for(let j=0;j<l;j++)deck.push(point(a+j*dx,baseY,b+j*dz,seam))\n  }\n  for(let i=0;i<deck.length;i++)gb.addPrim([centre,deck[i],deck[(i+1)%deck.length]])\n }\n const forestStart=colours.length\n for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){\n  const k=j*N+i, r=rand(), s=rand(), u=rand(), q=rand(), w=rand()\n  if(r>=forest*woodland[k]*.74)continue\n  const p=.22+s*.56, z=.22+u*.56\n  const y=elevation[k]*(1-max(p,z))+elevation[k+N+1]*min(p,z)+elevation[k+1]*max(0,p-z)+elevation[k+N]*max(0,z-p)\n  const height=(15+32*q)*sizeFactor,wide=(.127+.088*s)*height\n  const tint=leafs[min(7,floor(w*7.28))]\n  if(p*C<wide&&i===i0||z*C<wide&&j===j0||(1-p)*C<wide&&i===i1-1||(1-z)*C<wide&&j===j1-1)continue\n  pine(i+p,y,j+z,height,wide,s*6.28,scale(tint,.91+.19*u))\n }\n blocks.push([base,faceEnd,forestStart,colours.length])\n}\nconst out=gb.build()\nconst color=out.points.add('Cd','float',3),tileId=out.points.add('tile','int',1),part=out.points.add('part','int',1)\nlet tile=0\nfor(let p=0;p<out.numPoints;p++){\n if(p>=blocks[tile][3])tile++\n color.set(p,colours[p]);tileId.set(p,tile)\n part.set(p,p<blocks[tile][1]?0:p<blocks[tile][2]?1:2)\n}\nreturn out\n\n\r\n"
+      }
+    }
+  },
+  "meta": {
+    "render": {
+      "views": [
+        "persp"
+      ],
+      "azimuth": 34,
+      "elevation": 34,
+      "size": "1280x1024",
+      "grid": false,
+      "shading": "pbr"
+    }
+  },
+  "output": "landscape",
+  "outputs": {
+    "landscape": {
+      "node": "landscape",
+      "label": "Ridgewater",
+      "kind": "mesh",
+      "description": "Diorama with vertex colours. Units are metres."
+    },
+    "map": {
+      "node": "map_out",
+      "label": "Map",
+      "kind": "terrain",
+      "tags": [
+        "terrain",
+        "heightfield",
+        "escarpments",
+        "river",
+        "tiles"
+      ],
+      "description": "The heightfield before mesh conversion, with a separate water mask."
+    }
+  }
+}

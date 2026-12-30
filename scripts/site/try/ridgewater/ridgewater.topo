@@ -1,0 +1,6 @@
+{
+  "name": "topotopo/ridgewater",
+  "title": "Ridgewater",
+  "graph": "main",
+  "description": "A mountain river valley in sixteen sections. Change the landscape seed, tree cover, snow line or elevation. Separate the tiles for a cutaway. Turn off the strata to export the surface and trees alone. The mesh stores its own colours. Adapted from the Terrain Tiles example in TopoTopo 0.8.1."
+}
