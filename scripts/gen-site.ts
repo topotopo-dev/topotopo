@@ -324,9 +324,9 @@ const clip = (s: string, n = 160) => (s.length <= n ? s : s.slice(0, s.lastIndex
 // ---------------------------------------------------------------------------------------------------------------------
 // layout
 
-const BENCH_URL = 'https://bench.topotopo.dev/';
-const LIBRARY = BENCH_URL + '#/library';
-const LIGHTHOUSE = LIBRARY + '/lighthouse/86c4c1110f35f3c0df8968bd';
+const BENCH_URL = SITE_URL + '/bench/';
+const LIBRARY = SITE_URL + '/library/';
+const LIGHTHOUSE = LIBRARY + 'lighthouse/86c4c1110f35f3c0df8968bd/';
 const NAV = [
   { key: 'library', label: 'Library', to: LIBRARY },
   { key: 'compare', label: 'Bench', to: BENCH_URL },
@@ -353,7 +353,7 @@ function homeFooter(): string {
 <div class="fgrid">
 <div><h3>New packs in your inbox</h3><p>Free assets and release notes, about once a month.</p><p><a class="button primary" href="${esc(NEWS_PAGE)}">Get TopoTopo news</a></p></div>
 <div><h3>Community</h3><div class="community">${communityLinks()}</div><p>Ask a question, share a build or watch a model take shape.</p></div>
-<div><h3>Open source</h3><p><a data-stars href="${esc(REPO)}">Star on GitHub</a></p><p><a href="https://github.com/sponsors/faxlab?frequency=one-time">Support TopoTopo</a></p><p>${esc(pkg.license ?? 'Apache-2.0')}</p></div>
+<div><h3>Open source</h3><p><a data-stars href="${esc(REPO)}">Star on GitHub</a></p><p><a href="https://github.com/sponsors/faxlab?frequency=one-time">Support TopoTopo</a></p><p>Engine · ${esc(pkg.license ?? 'Apache-2.0')}</p><p><a href="${u('asset-license/index.html')}">Asset licence · CC0</a></p></div>
 </div>
 <p>TopoTopo is made by MB FAXCORP.</p>
 </div></footer>`;
@@ -418,7 +418,7 @@ ${p.out === 'index.html' ? homeFooter() : `<footer class="site-footer"><div clas
 <span><input id="news-email" name="email_address" type="email" required placeholder="you@example.com" autocomplete="email"><button class="button primary" type="submit">Subscribe</button></span>
 </form>
 <p class="follow">${SOCIAL.map((s) => `<a href="${esc(s.href)}">${s.label}</a>`).join(' · ')}</p>
-<p>TopoTopo is open source under the ${esc(pkg.license ?? 'Apache-2.0')} licence. <a href="${esc(REPO)}">Source on GitHub</a> · <a href="https://github.com/sponsors/faxlab">Sponsor</a>${CONTACT ? ` · <a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>` : ''}</p>
+<p><a href="${u('asset-license/index.html')}">Asset licence · CC0</a> · TopoTopo is open source under the ${esc(pkg.license ?? 'Apache-2.0')} licence. <a href="${esc(REPO)}">Source on GitHub</a> · <a href="https://github.com/sponsors/faxlab">Sponsor</a>${CONTACT ? ` · <a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>` : ''}</p>
 <p>Site revision · ${sha}</p>
 </div></footer>`}
 </body>
@@ -549,7 +549,7 @@ page({
   nav: 'home',
   description: HOME_DESCRIPTION,
 }, () => {
-  const cards = FEATURED.map(({ id, title, caption }) => `<a class="asset-card" href="${LIBRARY}/${id}">
+  const cards = FEATURED.map(({ id, title, caption }) => `<a class="asset-card" href="${LIBRARY}${id}/">
 <span class="asset-thumb">${homeImg(id+'.png', '', { lazy: true })}</span>
 <strong>${esc(title)} <span aria-hidden="true">→</span></strong>
 <span>${esc(caption)}</span></a>`).join('\n');
@@ -573,27 +573,27 @@ ${showcase()}
 </div>
 <template id="site-film">
 <video playsinline preload="none" controls poster="${u(useFile('scripts/site/img/floor-86.jpg', 'img/floor-86.jpg'))}"
-  aria-label="Floor 86, a 55-second TopoTopo film with music" src="${BENCH_URL}films/floor-86.mp4">
+  aria-label="Floor 86, a 55-second TopoTopo film with music" src="${SITE_URL}/films/floor-86.mp4">
   <track kind="captions" label="English" srclang="en" src="${u(useFile('scripts/site/floor-86.vtt','floor-86.vtt'))}">
-  <a href="${BENCH_URL}films/floor-86.mp4">Watch Floor 86</a>
+  <a href="${SITE_URL}/films/floor-86.mp4">Watch Floor 86</a>
 </video>
 </template>
 <button type="button" class="film-switch" hidden>Watch without YouTube</button>
-<noscript><a class="film-switch" href="${BENCH_URL}films/floor-86.mp4">Watch without YouTube</a></noscript>
+<noscript><a class="film-switch" href="${SITE_URL}/films/floor-86.mp4">Watch without YouTube</a></noscript>
 </div>
 <div class="film-info">
 <p class="film-label">Floor 86 <span>· 55s</span></p>
 <h2 id="film-title">From props to skylines.</h2>
 <p>Roll the orange tree into the sun. Explore 25 editable projects from the film.</p>
-<a class="primary paper-button" href="${BENCH_URL}library/floor-86-roof-garden/">${paperLinkContent('Edit the greenhouse')}</a>
+<a class="primary paper-button" href="${LIBRARY}floor-86-roof-garden/">${paperLinkContent('Edit the greenhouse')}</a>
 </div>
 </section>
 <script type="module" src="${u(useFile('scripts/site/film.js','film.js'))}"></script>
 <section class="invitation"><div><h2>Which lighthouse would you keep?</h2><p>See how different AI models tackle the same brief.</p></div>
-<a class="button" href="${BENCH_URL}#/bench/lighthouse">Compare on Bench →</a></section>
+<a class="button" href="${BENCH_URL}lighthouse/">Compare on Bench →</a></section>
 <section id="examples">
 <div class="section-title"><h2>Made with TopoTopo</h2><a href="${LIBRARY}">Browse the Library →</a></div>
-<p class="section-sub">Explore over 1,600 free 3D models and <a href="${BENCH_URL}materials/">92 procedural materials</a>. Download a mesh, save texture maps or edit the project in TopoTopo.</p>
+<p class="section-sub">Explore over 1,600 free 3D models and <a href="${SITE_URL}/materials/">92 procedural materials</a>. Download a mesh, save texture maps or edit the project in TopoTopo.</p>
 <div class="asset-grid">${cards}</div>
 </section>
 <section id="how">
@@ -609,6 +609,23 @@ ${bench ? benchSection(bench) : ''}`;
 });
 
 page({
+  out: 'asset-license/index.html',
+  title: 'Asset licence',
+  nav: '',
+  description: 'Use TopoTopo Library models and materials for free, including in commercial projects. No credit required for CC0 assets.',
+}, () => `<article class="first-steps asset-licence">
+<h1>Asset licence</h1>
+<p class="lead">Use our models and materials for free, including in commercial projects. No credit required.</p>
+<p>You can edit them, ship them in a game or film, or sell them as standalone files or part of an asset pack.</p>
+<h2>What CC0 covers</h2>
+<p>MB FAXCORP dedicates its rights in the original <a href="${LIBRARY}">Library models</a>, editable .topo projects, .glb exports, <a href="${SITE_URL}/materials/">procedural materials</a> and texture maps to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0 Universal</a>, to the extent allowed by law.</p>
+<h2>What keeps its own terms</h2>
+<p>Third-party files keep their own licences. The Corner shop and Shop sign projects include a font under the <a href="https://openfontlicense.org/open-font-license-official-text/">SIL Open Font License</a>. Keep its copyright notice and licence with the font if you redistribute it.</p>
+<p>The <a href="${esc(REPO)}/blob/main/LICENSE">TopoTopo engine uses Apache 2.0</a>. The asset dedication excludes branding, trademarks, videos and music. It grants no rights belonging to others.</p>
+<p><a href="${LIBRARY}">Browse models</a> · <a href="${SITE_URL}/materials/">Browse materials</a></p>
+</article>`);
+
+page({
   out: 'get/index.html',
   title: 'Get TopoTopo for Windows',
   nav: 'get',
@@ -619,7 +636,7 @@ page({
 <a class="button primary big" href="${esc(DOWNLOAD)}">Download for Windows ↓</a>
 <p class="fine">Windows x64 · v${WINDOWS_VERSION} · 176 MB</p>
 <a href="${esc(REPO)}/releases">All releases on GitHub ↗</a></div>
-<a class="download-model" href="${LIBRARY}/instant-camera">${homeImg('instant-camera.png', '', { lazy: false })}<span>Explore the instant camera →</span></a>
+<a class="download-model" href="${LIBRARY}instant-camera/">${homeImg('instant-camera.png', '', { lazy: false })}<span>Explore the instant camera →</span></a>
 </div>
 <section class="invitation"><div><h2>Already installed?</h2><p>Start with the lighthouse. Choose <strong>Open in TopoTopo</strong> to edit a fresh copy.</p></div>
 <a class="button" href="${LIGHTHOUSE}">Open lighthouse in Library →</a></section>
@@ -660,7 +677,7 @@ page({
 <p>Click the project name, then <strong>Connect an agent</strong>. Follow the instructions for Claude Code or Codex. Your agent uses your own account and usage allowance.</p>
 <p>Try asking for a wooden door at the base of the lighthouse with a small brass handle.</p>
 <h2>Where next?</h2>
-<p><a href="${LIBRARY}">Browse editable models</a> or <a href="${BENCH_URL}#/bench/lighthouse">compare lighthouse builds</a>. For graph development, explore the <a href="${u('nodes/index.html')}">node reference</a> and <a href="${u('examples/index.html')}">code examples</a>.</p>
+<p><a href="${LIBRARY}">Browse editable models</a> or <a href="${BENCH_URL}lighthouse/">compare lighthouse builds</a>. For graph development, explore the <a href="${u('nodes/index.html')}">node reference</a> and <a href="${u('examples/index.html')}">code examples</a>.</p>
 </article>`);
 
 function humanize(name: string): string {
@@ -918,7 +935,7 @@ for (const [site, repo] of copies) write(site, fs.readFileSync(path.join(ROOT, r
 write('favicon.svg', fs.readFileSync(path.join(ROOT, 'docs/brand/mark.svg'), 'utf8').replace(/viewBox="0 0 256 256" width="256" height="256"/, 'viewBox="16 17 224 224" width="224" height="224"'));
 write('CNAME', DOMAIN + '\n');
 write('.nojekyll', '');
-write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\nSitemap: ${SITE_URL}/library-sitemap.xml\n`);
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages
   .filter((p) => !p.abs).map((p) => `  <url><loc>${esc(`${SITE_URL}/${p.out.replace(/(^|\/)index\.html$/, '$1')}`)}</loc></url>`).join('\n')}\n</urlset>\n`);
 

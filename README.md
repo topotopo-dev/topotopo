@@ -1,14 +1,14 @@
 # <img src="https://raw.githubusercontent.com/topotopo-dev/topotopo/main/docs/brand/mark.svg" alt="" width="44" height="44" align="top"> TopoTopo
 
 TopoTopo is an open-source procedural 3D engine. Start with an editable model from the
-[Library](https://bench.topotopo.dev/library/) or ask your AI agent to build a project.
+[Library](https://topotopo.dev/library/) or ask your AI agent to build a project.
 Adjust the controls in the Windows editor, save your own copy and export the mesh.
 
 [Get TopoTopo for Windows](https://topotopo.dev/get/) · [First steps](https://topotopo.dev/docs/) · [Connect an agent](https://topotopo.dev/docs/#agent)
 
 [![A greenhouse high above the city in the Floor 86 film](https://raw.githubusercontent.com/topotopo-dev/topotopo/main/scripts/site/img/floor-86.jpg)](https://topotopo.dev/#floor-86)
 
-[Watch Floor 86](https://topotopo.dev/#floor-86) · [Open the editable tower](https://bench.topotopo.dev/library/floor-86/)
+[Watch Floor 86](https://topotopo.dev/#floor-86) · [Open the editable tower](https://topotopo.dev/library/floor-86/)
 
 Each project describes its geometry as a JSON node graph. The same graph and seeds reproduce the same
 model. The engine runs on Node and WebAssembly without a GPU, with a CLI for people and an MCP server for agents.

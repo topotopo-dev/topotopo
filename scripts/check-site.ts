@@ -1,7 +1,7 @@
 // Check the generated documentation site (site/, written by scripts/gen-site.ts).
 //   npm run site:check      (node scripts/check-site.ts [dir])
 // Fails when an internal link or image does not resolve: every href/src of every page (and og:image, canonical) must
-// name a file under site/, and a #fragment must name an id on the target page. Relative links resolve against the page,
+// name a file under site/ or an exact route in the separate catalogue deployment. A #fragment must name an id on the target page. Relative links resolve against the page,
 // root-absolute ones ("/x", used by 404.html only) and https://topotopo.dev/... against site/. It also fails when a
 // copied file is not used by any page, when CNAME, .nojekyll or 404.html are missing, or when the site is over 25 MB.
 // External links (https://github.com/..., mailto:) are not fetched.
@@ -15,6 +15,16 @@ export const SITE_DIR = path.join(ROOT, 'site');
 export const SIZE_LIMIT = 25 * 1024 * 1024;
 /** Files every build writes that pages do not link to. */
 export const SITE_META_FILES = ['CNAME', '.nojekyll', '404.html', 'robots.txt', 'sitemap.xml'];
+
+// These specific URLs are served by the catalogue on the same origin. Check
+// the list against the catalogue build at deployment. The package images
+// under library/*/thumbs/ still belong to this site and must exist locally.
+export const CATALOGUE_PATHS = new Set([
+  '/bench/', '/bench/lighthouse/', '/materials/', '/films/floor-86.mp4',
+  '/library/', '/library/?q=park', '/library/lighthouse/86c4c1110f35f3c0df8968bd/', '/library/floor-86-roof-garden/',
+  '/library/instant-camera/', '/library/corner-shop/', '/library/orchard-tree/',
+  '/library/bookcase/', '/library/workshop/', '/library/reading-room/', '/library/floor-86/',
+]);
 
 /** Every file under dir, as site-relative POSIX paths. */
 export function listFiles(dir: string, base = dir): string[] {
@@ -74,6 +84,7 @@ export function checkSite(dir = SITE_DIR, siteUrl = 'https://topotopo.dev'): Che
       if (url.startsWith(siteUrl + '/') || url === siteUrl) url = '/' + url.slice(siteUrl.length + 1);
       else if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//')) continue; // external, mailto:, data:
       links++;
+      if (CATALOGUE_PATHS.has(url)) continue;
       const hash = url.indexOf('#');
       const frag = hash >= 0 ? decodeURIComponent(url.slice(hash + 1)) : '';
       let p = (hash >= 0 ? url.slice(0, hash) : url).replace(/\?.*$/, '');

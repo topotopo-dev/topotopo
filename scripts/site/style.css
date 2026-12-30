@@ -471,6 +471,8 @@ a:focus-visible, button:focus-visible, summary:focus-visible {outline:3px solid 
 .doc-nav a {display:inline-flex; align-items:center; min-height:2.25rem; color:var(--fg); font-weight:550; text-decoration:none}
 .doc-nav a:is([aria-current],:hover) {text-decoration:underline;text-decoration-color:#ef591e; text-decoration-thickness:3px; text-underline-offset:.35em}
 .first-steps {max-width:45rem}
+.asset-licence {padding-block:clamp(2rem,4vw,4rem)}
+.asset-licence .lead {max-width:48ch}
 .first-steps ol {margin:2rem 0 0; padding-left:1.9rem}
 .first-steps li::marker {font-size:1.35rem; color:#b43a08; font-weight:700}
 .first-steps h2 {margin:1.55rem 0 .45rem;font-size:1.5rem;letter-spacing:-.022em}
