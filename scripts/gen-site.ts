@@ -593,7 +593,7 @@ ${showcase()}
 <a class="button" href="${BENCH_URL}#/bench/lighthouse">Compare on Bench →</a></section>
 <section id="examples">
 <div class="section-title"><h2>Made with TopoTopo</h2><a href="${LIBRARY}">Browse the Library →</a></div>
-<p class="section-sub">Explore over 1,000 free 3D assets. Download a mesh or open the editable project in TopoTopo.</p>
+<p class="section-sub">Explore over 1,600 free 3D models and <a href="${BENCH_URL}materials/">92 procedural materials</a>. Download a mesh, save texture maps or edit the project in TopoTopo.</p>
 <div class="asset-grid">${cards}</div>
 </section>
 <section id="how">
