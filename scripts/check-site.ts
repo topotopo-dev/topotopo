@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sampleDownloads } from './site/try/settings.ts';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SITE_DIR = path.join(ROOT, 'site');
@@ -20,6 +21,10 @@ export const SITE_META_FILES = ['CNAME', '.nojekyll', '404.html', 'robots.txt', 
 // the list against the catalogue build at deployment. The package images
 // under library/*/thumbs/ still belong to this site and must exist locally.
 export const CATALOGUE_PATHS = new Set([
+  ...sampleDownloads.map(file => '/try/' + file),
+  '/three/build/three.module.js', '/three/build/three.core.js',
+  '/three/examples/jsm/loaders/GLTFLoader.js', '/three/examples/jsm/utils/BufferGeometryUtils.js',
+  '/three/examples/jsm/utils/SkeletonUtils.js',
   '/bench/', '/bench/lighthouse/', '/materials/', '/films/floor-86.mp4',
   '/library/', '/library/?q=park', '/library/lighthouse/86c4c1110f35f3c0df8968bd/', '/library/floor-86-roof-garden/',
   '/library/instant-camera/', '/library/corner-shop/', '/library/orchard-tree/',
@@ -54,6 +59,10 @@ function refsOf(html: string): Ref[] {
       const c = /\scontent="([^"]*)"/.exec(tag);
       if (c) out.push({ attr: 'content', url: decodeEntities(c[1]), line: lineAt(m.index!) });
     }
+  }
+  for (const map of html.matchAll(/<script type="importmap">([^<]+)<\/script>/g)) {
+    const imports: Record<string, string> = JSON.parse(map[1]).imports;
+    for (const url of Object.values(imports)) out.push({ attr: 'import', url, line: lineAt(map.index!) });
   }
   return out;
 }

@@ -18,6 +18,7 @@
 // copied. .github/workflows/pages.yml builds, checks and deploys the site on every push to main.
 import fs from 'node:fs';
 import { paperLinkContent } from './site/paper-button.js';
+import { localProjects, settings } from './site/try/settings.ts';
 import { portableBytes } from '../src/host/portable.ts';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -395,6 +396,13 @@ ${p.abs ? '' : `<link rel="canonical" href="${esc(canonical)}">
 <link rel="license" href="${u(useFile('src/viewer/app/Outfit-OFL.txt','Outfit-OFL.txt'))}">
 <link rel="stylesheet" href="${u(useFile('scripts/site/style.css', 'style.css'))}">
 ${showcase ? `<link rel="stylesheet" href="${u(useFile('scripts/site/try/preview.css', 'try/preview.css'))}">
+<link rel="license" href="${u(useFile('node_modules/three/LICENSE', 'try/Three-LICENSE.txt'))}">
+<script type="importmap">${JSON.stringify({ imports: {
+    three: SITE_URL + '/three/build/three.module.js',
+    'three/addons/loaders/GLTFLoader.js': SITE_URL + '/three/examples/jsm/loaders/GLTFLoader.js',
+    'three/addons/controls/OrbitControls.js': './' + u(useFile('node_modules/three/examples/jsm/controls/OrbitControls.js', 'try/OrbitControls.js')),
+    'sample-viewer': './' + u(useFile('scripts/site/try/viewer.js', 'try/viewer.js')),
+  } })}</script>
 <script defer src="${u(useFile('scripts/site/try/preview.js', 'try/preview.js'))}"></script>` : ''}
 ${p.out === 'index.html' || showcase ? `<link rel="stylesheet" href="${u(useFile('scripts/site/paper-button.css','paper-button.css'))}">
 <script type="module" src="${u(useFile('scripts/site/paper-button.js','paper-button.js'))}"></script>` : ''}
@@ -631,85 +639,106 @@ page({
 <p><a href="${LIBRARY}">Browse models</a> · <a href="${SITE_URL}/materials/">Browse materials</a></p>
 </article>`);
 
-// These are discrete captures of actual editor settings. The download stays
-// at the saved defaults so a visitor can always reproduce the starting point.
+// Each capture, project and GLB use the same setting. Only the small image
+// strip is loaded during preview. Downloading a mesh is always opt-in.
 page({
   out: 'try/index.html',
   title: 'Try three editable 3D projects',
-  description: 'Change the snow line in a four-kilometre valley, add seats to a sofa or rebuild a railway bridge. Download the editable TopoTopo projects for free.',
+  description: 'Change a river, a modular sofa or a railway bridge. Download the matching 3D model and editable TopoTopo project for free.',
   nav: '',
 }, () => {
+  const riverRequest = 'Add a river width slider. Keep the same bends, widen the valley floor with the river and keep the trees on dry ground.';
   const demos = [
     {
-      id: 'valley', tab: 'River valley', name: 'Ridgewater', context: 'Terrain · 8 controls',
-      alt: 'A river winds from snowy peaks through pine trees across a square section of terrain.',
-      control: 'Snow line', values: ['0.29', '0.38', '0.47', '0.56', '0.65', '0.74'], initial: 5,
-      detail: 'Lower the snow line to cover the foothills. In the project, change the seed, thin out the forest or split the 4 km valley into 16 tiles.',
-      button: 'Download Ridgewater.topo', href: u('try/Ridgewater.topo'),
-      note: `6.2 KB · <a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
-      request: 'Add a river width slider. Keep the same bends, widen the valley floor with the river and keep the trees on dry ground.',
-      compare: '<a href="#river">Try the slider Codex added →</a>',
+      id: 'river', tab: 'River valley', name: 'Ridgewater', context: '4 km valley · 9 project controls',
+      alt: 'A river winding through a mountain valley with trees along the banks.',
+      detail: 'Codex added the river width slider. It moves the banks and trees while keeping the bends in place.',
+      size: '6.5 KB',
+      note: `<a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
+      request: '',
+      compare: '<a href="#valley">Try the original snow line control →</a>',
     },
     {
-      id: 'sofa', tab: 'Modular sofa', name: 'Cove', context: 'Furniture · 11 controls',
+      id: 'sofa', tab: 'Modular sofa', name: 'Cove', context: 'Furniture · 11 project controls',
       alt: 'A terracotta sofa with tufted backs, wooden feet and loose cushions.',
-      control: 'Sections', values: ['1', '2', '3', '4', '5'], initial: 2,
-      detail: 'Each extra seat adds a frame, feet and cushions. For this straight sofa, set Chaise side to None in the project.',
-      button: 'Download the sofa', href: `${SITE_URL}/run/f7cfc05a38db0e028e119a0f/project.topo`,
-      note: `.topo · CC0 · <a href="${LIBRARY}modular-sofa/">View in the Library</a>`,
+      detail: 'Each seat adds its own frame, feet and cushions. The project also lets you change the fabric or add a chaise.',
+      size: '11 KB',
+      note: `<a href="${u('asset-license/index.html')}">CC0</a> · <a href="${LIBRARY}modular-sofa/">View in the Library</a>`,
       request: 'Add a slider for leg height. Keep the feet on the floor and move the seat and backrest up together.',
     },
     {
-      id: 'rail', tab: 'Railway bridge', name: 'Porto Sole', context: 'Godot 4.7 · Add-on included',
+      id: 'rail', tab: 'Railway bridge', name: 'Porto Sole', context: 'Railway · Bridge only',
       alt: 'A railway viaduct around a lighthouse, with a sailboat in the harbour.',
-      control: 'Arch count', values: ['5', '6', '8'], initial: 2,
-      detail: 'Fewer arches give the boat more room. Run the trains in Godot. Install TopoTopo to reshape the path or add a second track.',
-      button: 'Download Porto Sole', href: esc(PORTO_SOLE),
-      note: `ZIP · 1.3 MB · <a href="${u('get/index.html#porto-sole')}">Setup</a>`,
+      detail: 'The piers move along the curve as the arch count changes. The harbour and trains come with the separate Godot scene.',
+      size: '4.3 KB',
+      note: `<a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
+      scene: `<div class="try-scene"><a href="${esc(PORTO_SOLE)}">Get the full Godot scene ↓</a>
+<p>Godot 4.7 · 1.3 MB ZIP · <a href="${u('get/index.html#porto-sole')}">Setup</a></p>
+<p>Opens with five arches and two tracks. The add-on is included.</p></div>`,
       request: 'Add a railing height control to the viaduct. Keep the posts upright all the way around the bend.',
     },
     {
-      id: 'river', tab: '', name: 'Ridgewater', context: 'Terrain · 9 controls',
-      alt: 'The same river valley with tree cover following the banks of the river.',
-      control: 'River width', values: ['0.5×', '1×', '2×', '3×', '4×', '5×'], initial: 1,
-      detail: 'Widen the river and watch the banks and trees move with it. The mountains and the bends stay in place.',
-      button: 'Download the edited project', href: u('try/Ridgewater-River.topo'),
-      note: `.topo · 6.5 KB · <a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
-      request: '',
-      compare: '<a href="#valley">← Back to the original project</a>',
+      id: 'valley', tab: '', name: 'Ridgewater', context: '4 km valley · 8 project controls',
+      alt: 'A river winds from snowy peaks through pine trees across a square section of terrain.',
+      detail: 'Bring the snow down to the foothills. The full project also lets you thin the forest or split the valley into 16 tiles.',
+      size: '6.2 KB',
+      note: `<a href="${esc(REPO)}/blob/main/LICENSE">Apache 2.0</a>`,
+      request: riverRequest,
+      compare: '<a href="#river">Try the slider Codex added →</a>',
     },
-  ];
+  ] as const;
+  const terrainMaterial = u(useFile('scripts/site/try/Ridgewater.tres', 'try/Ridgewater.tres'));
   return `<div class="try-models">
 <header><h1>Try the controls</h1>
-<p>Drag a slider to preview saved settings. Edit the full project in <a href="${u('get/index.html')}">TopoTopo for Windows</a>.</p></header>
+<p>Preview saved settings. Download the matching mesh or edit the project in <a href="${u('get/index.html')}">TopoTopo for Windows</a>.</p></header>
 <nav aria-label="Sample projects">${demos.filter(d => d.tab).map(d => `<a href="#${d.id}">${d.tab}</a>`).join('')}</nav>
 ${demos.map((d, i) => {
-    const n = d.values.length;
+    const { control, steps, initial } = settings[d.id];
+    const n = steps.length;
+    const sample = steps[initial];
+    const project = sample.file + '.topo';
+    const base = SITE_URL + '/try/';
     return `<section class="try-project" id="${d.id}" aria-labelledby="${d.id}-name">
 <div class="try-media">
-<div class="try-photo"><img alt="${d.alt}" width="${1020 * n}" height="680" ${i ? 'loading="lazy"' : 'fetchpriority="high"'} src="${u(useFile(`scripts/site/try/${d.id}.webp`, `try/${d.id}.webp`))}" style="width:${100 * n}%;transform:translateX(-${100 * d.initial / n}%)"></div>
+<div class="try-photo"><img alt="${d.alt}" width="${1020 * n}" height="680" ${i ? 'loading="lazy"' : 'fetchpriority="high"'} src="${u(useFile(`scripts/site/try/${d.id}.webp`, `try/${d.id}.webp`))}" style="width:${100 * n}%;transform:translateX(-${100 * initial / n}%)">
+<button type="button" class="try-open" aria-haspopup="dialog" hidden>
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 22 7.5V17L12 22 2 17V7.5L12 2ZM2 7.5l10 5 10-5m-10 5V22"/></svg>
+View in 3D</button></div>
 <div class="try-adjust" hidden>
-<label for="${d.id}-input">${d.control}</label><output for="${d.id}-input">${d.values[d.initial]}</output>
-<input id="${d.id}-input" type="range" min="0" max="${n - 1}" value="${d.initial}" data-values="${d.values.join(' ')}" aria-valuetext="${d.values[d.initial]}">
+<label for="${d.id}-input">${control}</label><output for="${d.id}-input">${sample.value}</output>
+<input id="${d.id}-input" type="range" min="0" max="${n - 1}" value="${initial}" data-steps="${esc(JSON.stringify(steps))}" aria-valuetext="${sample.value}">
 </div></div>
 <div class="try-details">
 <p class="try-kind">${d.context}</p><h2 id="${d.id}-name">${d.name}</h2>
 <p>${d.detail}</p>
-<a href="${d.href}"${d.href.endsWith('.topo') ? ' download' : ''} class="paper-button primary">${paperLinkContent(d.button)}</a>
-<p class="try-note">${d.note}</p>
+<div class="try-files">
+<div><a class="paper-button primary" href="${base}${sample.file}.glb" download>${paperLinkContent('Download GLB')}</a>
+<small>3D model · <span data-size>${sample.mb} MB</span></small></div>
+<div><a class="try-source" href="${localProjects.has(project) ? u('try/' + project) : base + project}" download>Editable .topo ↓</a>
+<small>Project · ${d.size}</small></div>
+</div>
+<p class="try-note">Free · ${d.note}</p>
+${'scene' in d ? d.scene : ''}
 <div class="try-ask">${d.request ? `<h3>Want a different control?</h3>
 <p><a href="${u('docs/index.html#agent')}">Connect your coding agent</a> and try this request.</p>
-<blockquote>${d.request}</blockquote>` : `<h3>How the slider works</h3>
-<p>Codex added a width control to the project and used it to shape the riverbed, colour the banks and place the trees. Once saved, the slider works offline.</p>`}
-${d.compare ? `<p class="try-another">${d.compare}</p>` : ''}
+<blockquote>${d.request}</blockquote>` : `<h3>Our request to Codex</h3>
+<blockquote>${riverRequest}</blockquote>
+<p>The saved project works offline. Moving the slider takes no further AI calls.</p>`}
+${'compare' in d ? `<p class="try-another">${d.compare}</p>` : ''}
 ${d.id === 'valley' || d.id === 'river' ? `<details class="try-import">
 <summary>Taking the valley into Godot?</summary>
-<p>Export a GLB from TopoTopo. If the terrain looks white in Godot 4.7, the colours are still stored on its vertices.</p>
-<p>Right-click the imported scene instance and enable <strong>Editable Children</strong> if needed. Select its <strong>MeshInstance3D</strong>. Under <strong>Geometry → Material Override</strong>, create a <strong>StandardMaterial3D</strong>. Open it and enable <strong>Vertex Color → Use As Albedo</strong>.</p>
+<p>If the GLB looks white, save <a href="${terrainMaterial}" download>Ridgewater.tres</a> in your Godot project. Drag it onto the terrain in the 3D view to show the vertex colours.</p>
+<p>Or use your own material with <strong>Vertex Color → Use As Albedo</strong> enabled.</p>
 </details>` : ''}
 </div></div>
 </section>`;
   }).join('')}
+<dialog class="try-inspect" aria-labelledby="try-caption">
+<div class="try-heading"><h2 id="try-caption"></h2><button type="button" data-close autofocus>Close ×</button></div>
+<div class="try-stage"><p role="status"></p></div>
+<div class="try-tools"><button type="button" data-reset disabled>Reset view</button>
+<button type="button" data-wire disabled aria-pressed="false">Wireframe</button><a download>Download GLB</a></div>
+</dialog>
 <div class="try-end"><strong>More free projects</strong>
 <a href="${LIBRARY}">Browse the Library →</a><a href="${SITE_URL}/materials/">Explore materials →</a></div>
 </div>`;
