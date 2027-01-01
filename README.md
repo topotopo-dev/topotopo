@@ -1059,9 +1059,9 @@ host (sandbox, files, fonts).
 
 ## Support
 
-TopoTopo is free and stays free. If it saves you time, you can sponsor its maintenance through
-[GitHub Sponsors](https://github.com/sponsors/faxlab). Sponsorship funds maintainer time and comes with no
-obligations either way.
+TopoTopo is free and stays free. You can [support the maintainer](https://topotopo.dev/support/)
+with a one-time contribution or sponsor monthly through [GitHub Sponsors](https://github.com/sponsors/faxlab).
+Contributions fund work on the editor and the free Library. Sponsorship comes with no obligations either way.
 
 For releases and new packs, about once a month, join the [mailing list](https://topotopo.kit.com/54b6b32c3f).
 For questions, work in progress and feedback, join the [TopoTopo Discord](https://discord.gg/cDdEsMjEyN).

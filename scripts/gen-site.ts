@@ -17,7 +17,7 @@
 // which GitHub Pages serves for a missing path at any depth, uses root-absolute links. Only files a page uses are
 // copied. .github/workflows/pages.yml builds, checks and deploys the site on every push to main.
 import fs from 'node:fs';
-import { paperLinkContent } from './site/paper-button.js';
+import { paper, paperLinkContent } from './site/paper-button.js';
 import { localProjects, settings } from './site/try/settings.ts';
 import { portableBytes } from '../src/host/portable.ts';
 import path from 'node:path';
@@ -351,12 +351,21 @@ const heroExamples = HERO.flatMap((name) => {
 if (!heroExamples.length) throw new Error('gen-site: none of the hero examples exists');
 const OG_IMAGE = 'scripts/site/img/share.png';
 
+function supportLink(label = 'Support TopoTopo', button = false) {
+  const badge = button ? `${paper('support')}<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21 3.4 12.6C-2 6.4 5.2-1.6 12 5.1 18.8-1.6 26 6.4 20.6 12.6Z"/></svg>` : '';
+  return `<a data-support href="${u('support/index.html')}"${button ? ' class="paper-button support-link" aria-label="Support TopoTopo"' : ''}>${badge}${label}</a>`;
+}
+
+function afterDownload(message: string) {
+  return `<p class="after-download" data-thanks role="status" hidden>${message} <span>${supportLink()}</span></p>`;
+}
+
 function homeFooter(): string {
   return `<footer class="site-footer home-footer"><div class="wrap">
 <div class="fgrid">
 <div><h3>New packs in your inbox</h3><p>Free assets and release notes, about once a month.</p><p><a class="button primary" href="${esc(NEWS_PAGE)}">Get TopoTopo news</a></p></div>
 <div><h3>Community</h3><div class="community">${communityLinks()}</div><p>Ask a question, share a build or watch a model take shape.</p></div>
-<div><h3>Open source</h3><p><a data-stars href="${esc(REPO)}">Star on GitHub</a></p><p><a href="https://github.com/sponsors/faxlab?frequency=one-time">Support TopoTopo</a></p><p>Engine · ${esc(pkg.license ?? 'Apache-2.0')}</p><p><a href="${u('asset-license/index.html')}">Asset licence · CC0</a></p></div>
+<div><h3>Open source</h3><p><a data-stars href="${esc(REPO)}">Star on GitHub</a></p><p>${supportLink()}</p><p>Engine · ${esc(pkg.license ?? 'Apache-2.0')}</p><p><a href="${u('asset-license/index.html')}">Asset licence · CC0</a></p></div>
 </div>
 <p>TopoTopo is made by MB FAXCORP.</p>
 </div></footer>`;
@@ -364,7 +373,8 @@ function homeFooter(): string {
 
 function layout(p: Page, body: string): string {
   const showcase = p.out === 'try/index.html';
-  const card = showcase ? useFile('scripts/site/try/share.jpg', 'try/share.jpg') : useFile(OG_IMAGE, 'img/share.png');
+  const riverCard = showcase || p.out === 'index.html';
+  const card = riverCard ? useFile('scripts/site/try/share.jpg', 'try/share.jpg') : useFile(OG_IMAGE, 'img/share.png');
   const title = p.out === 'index.html' ? p.title : `${p.title} · TopoTopo`;
   const canonical = `${SITE_URL}/${p.out.replace(/(^|\/)index\.html$/, '$1')}`;
   const current = (n: { key: string; to: string }) => (n.to === p.out ? ' aria-current="page"' : p.nav === n.key ? ' aria-current="true"' : '');
@@ -389,7 +399,7 @@ ${p.abs ? '' : `<link rel="canonical" href="${esc(canonical)}">
 <meta property="og:image" content="${esc(`${SITE_URL}/${card}`)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="TopoTopo · ${showcase ? 'A river valley cut into sixteen terrain tiles.' : 'A miniature corner shop with a striped awning and a bicycle.'}">
+<meta property="og:image:alt" content="TopoTopo · ${riverCard ? 'A river valley cut into sixteen terrain tiles.' : 'A miniature corner shop with a striped awning and a bicycle.'}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${u('favicon.svg')}" type="image/svg+xml">
 <link rel="preload" href="${u(useFile('src/viewer/app/Outfit.woff2','Outfit.woff2'))}" as="font" type="font/woff2" crossorigin>
@@ -404,8 +414,9 @@ ${showcase ? `<link rel="stylesheet" href="${u(useFile('scripts/site/try/preview
     'sample-viewer': './' + u(useFile('scripts/site/try/viewer.js', 'try/viewer.js')),
   } })}</script>
 <script defer src="${u(useFile('scripts/site/try/preview.js', 'try/preview.js'))}"></script>` : ''}
-${p.out === 'index.html' || showcase ? `<link rel="stylesheet" href="${u(useFile('scripts/site/paper-button.css','paper-button.css'))}">
-<script type="module" src="${u(useFile('scripts/site/paper-button.js','paper-button.js'))}"></script>` : ''}
+<link rel="stylesheet" href="${u(useFile('scripts/site/paper-button.css','paper-button.css'))}">
+<script type="module" src="${u(useFile('scripts/site/paper-button.js','paper-button.js'))}"></script>
+<script type="module" src="${u(useFile('scripts/site/support.js','support.js'))}"></script>
 ${CF_BEACON_TOKEN ? `<script>
 if (location.origin === 'https://topotopo.dev') {
   const beacon = document.createElement('script');
@@ -420,7 +431,8 @@ if (location.origin === 'https://topotopo.dev') {
 <header class="site-header"><div class="wrap">
 <a class="brand" href="${u('index.html')}"><img src="${u('favicon.svg')}" alt="" width="26" height="26">TopoTopo</a>
 <nav class="site-nav" aria-label="Main"><ul>${nav}</ul><div class="community">${communityLinks()}</div></nav>
-<a class="get-app" href="${u('get/index.html')}"${p.nav === 'get' ? ' aria-current="page"' : ''}>Get TopoTopo ↗</a>
+<div class="site-actions">${supportLink('Support', true)}
+<a class="get-app" href="${u('get/index.html')}" aria-label="Get TopoTopo"${p.nav === 'get' ? ' aria-current="page"' : ''}>Get<span> TopoTopo</span> ↗</a></div>
 </div></header>
 <main id="main" class="wrap">
 ${docNav}
@@ -432,7 +444,7 @@ ${p.out === 'index.html' || showcase ? homeFooter() : `<footer class="site-foote
 <span><input id="news-email" name="email_address" type="email" required placeholder="you@example.com" autocomplete="email"><button class="button primary" type="submit">Subscribe</button></span>
 </form>
 <p class="follow">${SOCIAL.map((s) => `<a href="${esc(s.href)}">${s.label}</a>`).join(' · ')}</p>
-<p><a href="${u('asset-license/index.html')}">Asset licence · CC0</a> · TopoTopo is open source under the ${esc(pkg.license ?? 'Apache-2.0')} licence. <a href="${esc(REPO)}">Source on GitHub</a> · <a href="https://github.com/sponsors/faxlab">Sponsor</a>${CONTACT ? ` · <a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>` : ''}</p>
+<p><a href="${u('asset-license/index.html')}">Asset licence · CC0</a> · TopoTopo is open source under the ${esc(pkg.license ?? 'Apache-2.0')} licence. <a href="${esc(REPO)}">Source on GitHub</a> · ${supportLink()}${CONTACT ? ` · <a href="mailto:${esc(CONTACT)}">${esc(CONTACT)}</a>` : ''}</p>
 <p>Site revision · ${sha}</p>
 </div></footer>`}
 </body>
@@ -469,7 +481,7 @@ const builtinJson = findCode(section(readme, "TopoTopo's own packages"), /"type"
 // ---------------------------------------------------------------------------------------------------------------------
 // the front page
 
-const HOME_DESCRIPTION = 'Build editable 3D assets with your AI agent. Explore free models, adjust their controls in TopoTopo and export to Blender, Unreal or Godot.';
+const HOME_DESCRIPTION = 'Give a 3D model its own controls with a coding agent, then edit it offline. Try a river, a sofa or a railway bridge and browse 1,700+ free models.';
 
 function showcase() {
   const modules = [
@@ -485,7 +497,7 @@ function showcase() {
   })).join('');
   return `<figure class="showcase">
   <template class="alternates">${alternateFiles}</template>
-  <div class="orbit">${homeImg('lighthouse.png','A red and white lighthouse on a rocky islet.',{lazy:false})}</div>
+  <div class="orbit">${homeImg('lighthouse.png','A red and white lighthouse on a rocky islet.')}</div>
   <div class="excerpt"><pre aria-label="Tower stripe code from the lighthouse project"><code><span class="comment">// Tower stripes</span>
 <span class="kw">for</span> (<span class="kw">let</span> i = <span class="num">0</span>; i &lt; <span class="num">5</span>; i++) {
   <span class="kw">let</span> y = <span class="num">3</span> + i * <span class="num">3.6</span>;
@@ -500,10 +512,32 @@ function showcase() {
   <a data-mesh href="${u(useFile('scripts/site/img/lighthouse.glb','img/lighthouse.glb'))}" download="lighthouse.glb">Download .glb ↓</a></figcaption>
   </figure>
   <script type="importmap">{"imports":{"three":"./three/build/three.module.js"}}</script>
-  ${preload}
   <link rel="license" href="${u(useFile('node_modules/three/LICENSE','three-LICENSE.txt'))}">
   <link rel="license" href="${u(useFile('node_modules/meshoptimizer/LICENSE.md','meshoptimizer-LICENSE.txt'))}">
-  <script type="module" src="${u(useFile('scripts/site/showcase.js','showcase.js'))}"></script>`;
+  <template id="lighthouse-viewer">
+  ${preload}
+  <script type="module" src="${u(useFile('scripts/site/showcase.js','showcase.js'))}"></script>
+  </template>
+  <script type="module" src="${u(useFile('scripts/site/home.js','home.js'))}"></script>`;
+}
+
+function riverPreview() {
+  const { control, steps, initial } = settings.river;
+  const sample = steps[initial], n = steps.length;
+  return `<figure class="river" data-downloads>
+<div class="river-photo"><img alt="A river winding through a mountain valley with trees along the banks." width="${1020 * n}" height="680" fetchpriority="high"
+  src="${u(useFile('scripts/site/try/river.webp','try/river.webp'))}" style="width:${100 * n}%;transform:translateX(-${100 * initial / n}%)">
+<span>Ridgewater &nbsp;·&nbsp; 4 km valley</span></div>
+<figcaption>
+<div class="river-control" hidden>
+  <label for="river-width">${control}</label><output for="river-width">${sample.value}</output>
+  <small>${n} saved settings</small>
+  <input id="river-width" type="range" min="0" max="${n - 1}" value="${initial}" data-steps="${esc(JSON.stringify(steps))}" aria-valuetext="${sample.value}">
+</div>
+<div class="river-files"><a href="${u('try/index.html#river')}" data-explore>3D view &amp; GLB →</a>
+<a href="${u('try/' + sample.file + '.topo')}" download>Download project ↓</a></div>
+${afterDownload(`Open the .topo file in <a href="${u('get/index.html')}">TopoTopo for Windows</a>.`)}
+</figcaption></figure>`;
 }
 
 /** Native thumbnails from the same editable projects the cards open in the Library. */
@@ -559,7 +593,7 @@ document.querySelectorAll('.bench .toggle button').forEach((b) => b.addEventList
 
 page({
   out: 'index.html',
-  title: 'TopoTopo · Editable 3D assets with AI',
+  title: 'TopoTopo · Free, open-source procedural 3D',
   nav: 'home',
   description: HOME_DESCRIPTION,
 }, () => {
@@ -569,14 +603,19 @@ page({
 <span>${esc(caption)}</span></a>`).join('\n');
   return `<div class="hero">
 <div class="intro">
-<h1>This whole<br>scene is <em>code.</em></h1>
-<p class="sub">Describe a 3D scene to your AI agent. It writes the code for the geometry, textures and layout.</p>
+<p class="kind">Free, open-source procedural 3D</p>
+<h1>Widen the river.<br><em>Keep the bends.</em></h1>
+<p class="sub">With TopoTopo, a coding agent builds a 3D model and the controls you ask for. Then you can edit it offline, without another prompt.</p>
 <div class="hero-actions"><a class="primary paper-button" href="${u('get/index.html')}">${paperLinkContent('Get TopoTopo free')}</a>
-<a href="${LIBRARY}">Browse assets →</a></div>
-<p class="fine">Windows · Free and open source</p>
+<a href="${LIBRARY}">Browse 1,700+ models →</a></div>
+<p class="fine">Windows · No AI account needed to edit this project</p>
 <a class="film-jump" href="#floor-86">▶ &nbsp;Watch Floor 86 · 55s</a>
 </div>
-${showcase()}
+${riverPreview()}
+</div>
+<div class="river-next">
+<p>We asked Codex for a river width slider. The banks and trees move together.</p>
+<a href="${u('try/index.html')}">Try the river, sofa and bridge →</a>
 </div>
 <section class="film" id="floor-86" aria-labelledby="film-title">
 <div class="film-media">
@@ -603,22 +642,26 @@ ${showcase()}
 </div>
 </section>
 <script type="module" src="${u(useFile('scripts/site/film.js','film.js'))}"></script>
-<section class="invitation"><div><h2>Which lighthouse would you keep?</h2><p>See how different AI models tackle the same brief.</p></div>
-<a class="button" href="${BENCH_URL}lighthouse/">Compare on Bench →</a></section>
+<section class="lighthouse-demo">
+<div><h2>Change the lighthouse stripes.</h2><p>Pick a colour in the code and rotate the model. Open the project in TopoTopo to change the railing, windows and rocks.</p>
+<a class="button" href="${BENCH_URL}lighthouse/">Compare builds on Bench →</a></div>
+${showcase()}
+</section>
 <section id="examples">
 <div class="section-title"><h2>Made with TopoTopo</h2><a href="${LIBRARY}">Browse the Library →</a></div>
-<p class="section-sub">Explore over 1,600 free 3D models and <a href="${SITE_URL}/materials/">92 procedural materials</a>. <a href="${u('try/index.html')}">Try the controls</a>, download a mesh or edit the project in TopoTopo.</p>
+<p class="section-sub">Explore over 1,700 free 3D models and <a href="${SITE_URL}/materials/">92 procedural materials</a>. Download a mesh or edit the project in TopoTopo.</p>
 <div class="asset-grid">${cards}</div>
 </section>
 <section id="how">
-<h2>From a prompt to a project</h2>
+<h2>Your first editable project</h2>
 <div class="steps">
-<article class="step"><span>01</span><h3>Connect your agent</h3><p>Open TopoTopo on Windows and connect Claude Code or Codex with your own account.</p></article>
-<article class="step"><span>02</span><h3>Describe the asset</h3><p>Ask for a red and white lighthouse on a rocky islet. Watch it take shape in the editor.</p></article>
-<article class="step"><span>03</span><h3>Make it yours</h3><p>Change a setting or ask for another detail. Save your project and export the mesh.</p></article>
+<article class="step"><span>01</span><h3>Pick a model</h3><p>Install <a href="${u('get/index.html')}">TopoTopo for Windows</a>. Choose a project in the Library and click <strong>Open in TopoTopo</strong>.</p></article>
+<article class="step"><span>02</span><h3>Make it yours</h3><p>Move a slider, save your version and export the mesh. Existing controls work offline.</p></article>
+<article class="step"><span>03</span><h3>Add a control</h3><p>For something custom, <a href="${u('docs/index.html#agent')}">connect Claude Code or Codex</a> with your own account. Ask for the change you want.</p></article>
 </div>
 <a class="button" href="${u('docs/index.html')}">Get started →</a>
 </section>
+<div class="back-project"><p><strong>TopoTopo is free.</strong> Contributions help improve the editor and add free projects to the Library.</p>${supportLink()}</div>
 ${bench ? benchSection(bench) : ''}`;
 });
 
@@ -708,7 +751,7 @@ View in 3D</button></div>
 <label for="${d.id}-input">${control}</label><output for="${d.id}-input">${sample.value}</output>
 <input id="${d.id}-input" type="range" min="0" max="${n - 1}" value="${initial}" data-steps="${esc(JSON.stringify(steps))}" aria-valuetext="${sample.value}">
 </div></div>
-<div class="try-details">
+<div class="try-details" data-downloads>
 <p class="try-kind">${d.context}</p><h2 id="${d.id}-name">${d.name}</h2>
 <p>${d.detail}</p>
 <div class="try-files">
@@ -718,6 +761,7 @@ View in 3D</button></div>
 <small>Project · ${d.size}</small></div>
 </div>
 <p class="try-note">Free · ${d.note}</p>
+${afterDownload('Keep the .topo file to edit the project later.')}
 ${'scene' in d ? d.scene : ''}
 <div class="try-ask">${d.request ? `<h3>Want a different control?</h3>
 <p><a href="${u('docs/index.html#agent')}">Connect your coding agent</a> and try this request.</p>
@@ -745,20 +789,41 @@ ${d.id === 'valley' || d.id === 'river' ? `<details class="try-import">
 });
 
 page({
+  out: 'support/index.html',
+  title: 'Support TopoTopo',
+  nav: 'support',
+  description: 'Help maintain the free editor and add more editable 3D projects to the Library. Give once or sponsor monthly.',
+}, () => `<article class="giving support-page">
+<h1>Support TopoTopo</h1>
+<div data-choices>
+<p>TopoTopo is free. Your support helps the maintainer, @faxlab, improve the editor and add free Library projects.</p>
+<p><strong>Give once</strong> · Choose your amount</p>
+<div class="support">
+<a class="primary" href="https://www.paypal.com/ncp/payment/MB6L68XVXT7A8">PayPal (EUR) ↗</a>
+<a class="outline" href="https://github.com/sponsors/faxlab?frequency=one-time">GitHub Sponsors ↗</a>
+</div>
+<div class="support-more"><a class="text" href="https://github.com/sponsors/faxlab">Sponsor monthly on GitHub ↗</a>
+<a class="text" href="https://ko-fi.com/faxcorp">Ko-fi ↗</a></div>
+<p>For crypto, choose Support in the <a href="${LIBRARY}">Library</a>.</p>
+</div>
+</article>`);
+
+page({
   out: 'get/index.html',
   title: 'Get TopoTopo for Windows',
   nav: 'get',
   description: 'Download the free Windows editor. Start with an editable 3D model from the Library or build your own with an AI agent.',
 }, () => `<div class="get-intro">
-<div><h1>Get TopoTopo</h1>
+<div data-downloads><h1>Get TopoTopo</h1>
 <p class="lead">Open a project, adjust its controls and export a 3D model. Free and open source.</p>
-<a class="button primary big" href="${esc(DOWNLOAD)}">Download for Windows ↓</a>
+<a class="button primary big" data-installer href="${esc(DOWNLOAD)}">Download for Windows ↓</a>
 <p class="fine">Windows x64 · v${WINDOWS_VERSION} · 176 MB</p>
-<a href="${esc(REPO)}/releases">All releases on GitHub ↗</a></div>
+<a href="${esc(REPO)}/releases">All releases on GitHub ↗</a>
+${afterDownload(`New here? <a href="${u('docs/index.html')}">Make your first edit</a>.`)}</div>
 <a class="download-model" href="${LIBRARY}instant-camera/">${homeImg('instant-camera.png', '', { lazy: false })}<span>Explore the instant camera →</span></a>
 </div>
-<section class="invitation"><div><h2>Already installed?</h2><p>Start with the lighthouse. Choose <strong>Open in TopoTopo</strong> to edit a fresh copy.</p></div>
-<a class="button" href="${LIGHTHOUSE}">Open lighthouse in Library →</a></section>
+<section class="invitation"><div><h2>Already installed?</h2><p>Download an editable .topo file and open it in TopoTopo. No AI account needed.</p></div>
+<a class="button" href="${u('try/index.html')}">Try the river, sofa and bridge →</a></section>
 <section class="invitation godot-download" id="godot"><div><h2>TopoTopo for Godot 4.7</h2>
 <p>Adjust props in the Inspector and place them along a path. Requires TopoTopo for editing.</p>
 <a href="${esc(REPO)}/tree/v${GODOT_VERSION}/integrations/godot/addons/topotopo#install">Installation guide ↗</a></div>

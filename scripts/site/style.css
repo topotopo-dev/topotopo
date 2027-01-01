@@ -516,11 +516,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible {outline:3px solid 
   html {scroll-padding-top:1rem}
 }
 
-/* Interactive lighthouse and its source excerpt. */
 .hero .intro {container-type:inline-size}
-.hero .intro h1 {font-size:min(15.7cqw,5.08rem);line-height:1.045}
 .hero .intro .sub {text-wrap:pretty}
-@media(max-width:60rem){.hero .intro h1 {font-size:min(14cqw,4rem)}}
+/* Interactive lighthouse and its source excerpt. */
 .showcase {
   container-type:inline-size;
   background:radial-gradient(ellipse at 74% 42%,#50697d,#2b3d4d 49%,#1e2b38 100%);
@@ -561,9 +559,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible {outline:3px solid 
  .showcase .excerpt {bottom:3.85rem}
  .showcase .orbit {bottom:calc(15.7rem + 4cqw)}
 }
-@media(max-width:60rem) and (min-width:34.01rem){
- .hero .showcase{height:clamp(24rem,54vw,34rem)}
-}
 .film-jump {display:inline-flex; margin-top:.8rem; font-weight:600; color:var(--fg); text-decoration:none}
 .film-jump:hover {text-decoration:underline}
 .film {scroll-margin-top:6rem; border-top:1px solid var(--fg); display:grid; grid-template-columns:1.55fr 1fr; align-items:center; gap:4.5%; padding:2.5rem 0; margin:0}
@@ -581,4 +576,136 @@ a:focus-visible, button:focus-visible, summary:focus-visible {outline:3px solid 
  .film {grid-template-columns:1fr; gap:1.3rem; padding:1.7rem 0 2.2rem}
  .film-info h2 {max-width:none}
  .film-info p {max-width:48ch}
+}
+
+/* Header and giving options */
+.site-header .wrap {gap:clamp(.85rem,2vw,1.75rem)}
+.site-actions, .support-link, .support-heading {display:flex;align-items:center}
+.site-actions {gap:.875rem}
+.support-link {gap:.42em;min-height:44px;padding:.43em .83em;color:var(--fg);font-weight:620;text-decoration:none}
+.support-link svg:not(.paper) {stroke:#ac3607;fill:var(--bg)}
+.support-link:hover svg:not(.paper) {fill:#fa7334}
+.paper-button.support-link .paper {fill:#ffdbb6}
+.paper-button.support-link:hover .paper {fill:#ffbf88}
+@media(min-width:60.01rem) and (max-width:76rem) {
+  .site-nav .community span {display:none}
+  .site-nav .community a {width:2.5rem;padding:.2rem}
+}
+@media(max-width:60rem) {
+  .site-header .wrap {gap:.22rem}
+  .site-actions {gap:.55rem}
+}
+@media(max-width:32rem) {
+  .get-app span {display:none}
+  .get-app {min-height:40px;line-height:1.88;padding-inline:.7rem}
+  .support-link {font-size:.94rem;padding-inline:.66rem}
+}
+@media(max-width:23rem) {
+  .site-actions {gap:.34rem}
+  .support-link {padding-inline:.5rem;gap:.3rem}
+  .brand {font-size:1.24rem;gap:.12rem}
+  .brand img {width:1.8rem;height:1.8rem}
+  .get-app {padding-inline:.5rem}
+}
+.giving {background:var(--bg);color:var(--fg);line-height:1.48}
+.support-page {max-width:33rem;margin:clamp(2rem,7vw,5rem) auto}
+.support-page h1 {font-size:clamp(2.15rem,6vw,3rem);letter-spacing:-.043em;font-weight:770}
+dialog.giving {
+  width:min(93vw,32rem);max-width:96vw;max-height:92dvh;border:1.5px solid var(--fg);
+  border-radius:13px;box-shadow:5px 6px var(--fg);padding:clamp(1rem,4vw,1.9rem)
+}
+dialog.giving::backdrop {background:#15181799;backdrop-filter:blur(3px)}
+body:has(dialog.giving[open]) {overflow:hidden}
+.support-heading {justify-content:space-between;gap:.5rem;margin-bottom:.75rem}
+.support-heading h2 {margin:0;letter-spacing:-.038em;font-size:clamp(1.38rem,5.8vw,1.9rem)}
+.giving button {background:none;border:none;color:inherit;cursor:pointer;font:inherit;padding:0}
+.support-heading button {font:400 1.8rem/1 system-ui;width:42px;height:42px;border-radius:100%;flex:none}
+.support-heading button:hover {background:#ffdbb6}
+.giving p {font-size:1.06rem;margin:0 0 1.22rem;color:#473b32}
+.giving p:last-child {color:var(--muted);font-size:.96rem;margin:1.1rem 0 0}
+.giving .support {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.75rem}
+.giving .support a, .giving .outline {
+  display:inline-flex;gap:.6em;align-items:center;justify-content:center;text-decoration:none;color:var(--fg);
+  padding:.65rem .85rem;background:var(--bg-card);border:1px solid var(--fg);border-radius:6px;min-height:46px;font-weight:640
+}
+.giving .support .primary {background:var(--fg);color:white}
+.giving .support a:hover, .giving .outline:hover {box-shadow:3px 3px #ed561d}
+.giving .support-more {margin:1rem 0 0;border-block:1px solid var(--border);padding:.5rem 0}
+.giving .text {font-weight:600;color:#963406;text-underline-offset:.2em}
+.giving .support-more .text, .giving .ways {
+  text-decoration:none;min-height:44px;display:flex;align-items:center;justify-content:space-between;width:100%
+}
+.giving .support-more button::after {content:'→'}
+.giving .text:hover {text-decoration:underline}
+.giving .receiving details {margin:0;border-bottom:1px solid var(--border);padding:.75rem 0}
+.giving .receiving summary {cursor:pointer}
+.giving .receiving code {display:block;overflow-wrap:anywhere;white-space:normal;margin:.6rem 0;padding:.65rem;user-select:all}
+.giving .receiving .note {display:block;font-size:.95rem;margin-top:.4rem}
+.giving .ways {margin-top:1rem}
+[data-thanks] {display:block;line-height:1.45;font-size:.96rem;color:var(--muted);margin:1rem 0 .4rem}
+[data-thanks] [data-support] {display:inline-block;margin-left:.25em;color:#9b3508}
+
+/* The river is a lightweight preview of saved project settings. */
+.hero .intro h1 {font-size:min(13.45cqw,4.7rem);line-height:1.027;letter-spacing:-.048em;text-wrap:balance;margin:0 0 1.3rem}
+.hero h1 em {color:#d2440a}
+.hero .kind {font-weight:630;color:#883a14;font-size:1.04rem;line-height:1.3;margin:0 0 1.35rem}
+.hero .intro .sub {max-width:37ch;margin-bottom:1.65rem}
+.hero .fine {font-size:.96rem;margin-top:1.1rem;color:#52473e}
+.river {
+  min-width:0;margin:0 .25rem .25rem 0;background:var(--bg-card);border:1.5px solid var(--fg);
+  border-radius:13px;overflow:hidden;box-shadow:4px 5px var(--fg);text-align:left
+}
+.river-photo {position:relative;overflow:hidden;background:#26404d;aspect-ratio:3/2}
+.river-photo img {display:block;max-width:none;height:100%;user-select:none}
+.river-photo span {position:absolute;top:.94rem;left:1rem;background:#17242bd9;color:#fff;padding:.25rem .6rem;border-radius:5px;font-size:.88rem;font-weight:530;letter-spacing:.01em}
+.river figcaption {padding:1rem 1.32rem .8rem}
+.river-control {display:grid;grid-template-columns:auto 1fr auto;align-items:center}
+.river-control label, .river-control output {font-size:1.2rem;letter-spacing:-.025em;font-weight:680;line-height:1.25}
+.river-control output {color:#aa3507;font-variant-numeric:tabular-nums;margin-left:.65em}
+.river-control small {font-size:.94rem;color:var(--muted)}
+.river-control input {grid-column:1/-1;width:100%;margin:0;cursor:pointer;accent-color:#ce450b;height:40px;touch-action:pan-y}
+.river-control input:focus-visible {outline:2px solid #993306;outline-offset:1px}
+.river-files, .river-next, .back-project {display:flex;justify-content:space-between;gap:.7rem 1.4rem;align-items:center;flex-wrap:wrap}
+.river-files a, .river-next a, .back-project a {text-decoration:none;font-weight:625;display:inline-flex;align-items:center;min-height:40px;color:var(--fg)}
+.river-files a:first-child {color:var(--muted);font-weight:550}
+.river-files a:hover, .river-next a:hover, .back-project a:hover {text-decoration:underline}
+.river-next, .back-project {border-top:1px solid var(--fg);padding:1rem 0}
+.river-next p, .back-project p {margin:0;font-size:1.06rem;color:#423730}
+.back-project {margin-top:2.5rem}
+.back-project a {color:#a53608}
+.lighthouse-demo {display:grid;align-items:center;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:4%;border-block:1px solid var(--fg);padding:2.6rem 0}
+.lighthouse-demo p {font-size:1.15rem;line-height:1.45;max-width:37ch}
+.lighthouse-demo .showcase {height:clamp(24rem,34vw,30rem)}
+@media(max-width:60rem) {
+  .hero .intro h1 {font-size:min(10.3cqw,4rem)}
+  .river {width:min(calc(100% - .25rem),41rem);margin-inline:auto}
+  .river-next, .back-project {justify-content:center;text-align:center;gap:.4rem}
+  .lighthouse-demo {grid-template-columns:1fr;text-align:center;gap:1.6rem}
+  .lighthouse-demo p {margin-inline:auto}
+  .lighthouse-demo .showcase {height:clamp(24rem,54vw,34rem)}
+}
+@media(max-width:36rem) {
+  .hero {display:flex;flex-direction:column;gap:0;align-items:stretch;padding:1.5rem 0}
+  .hero .intro {display:contents}
+  .hero .kind {font-size:.94rem;margin-bottom:.68rem}
+  .hero .intro h1 {font-size:clamp(2rem,10.8vw,3.65rem);margin-bottom:.82rem}
+  .hero .intro .sub {font-size:1.06rem;max-width:34ch;margin-bottom:1.2rem}
+  .river {order:1}
+  .hero-actions {order:2;margin-top:1.65rem}
+  .hero .fine {order:3;margin-top:.78rem;font-size:.9rem}
+  .hero .film-jump {order:4;align-self:center}
+  .river figcaption {padding:.74rem .8rem .52rem}
+  .river-photo span {top:.6rem;left:.6rem;font-size:.8rem}
+  .river-control label, .river-control output {font-size:1.06rem}
+  .river-control small {font-size:.83rem}
+  .river-files {font-size:.91rem;gap:.5rem}
+}
+@media(max-width:34rem) {
+  .lighthouse-demo .showcase {height:clamp(33rem,132vw,38rem)}
+}
+@media(max-width:23rem) {
+  .river-control label, .river-control output {font-size:1rem}
+  .river-control output {margin-left:.45em}
+  .river-control small {font-size:.78rem}
+  .river-files {font-size:.84rem}
 }
