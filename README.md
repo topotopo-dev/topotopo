@@ -1064,7 +1064,7 @@ with a one-time contribution or sponsor monthly through [GitHub Sponsors](https:
 Contributions fund work on the editor and the free Library. Sponsorship comes with no obligations either way.
 
 For releases and new packs, about once a month, join the [mailing list](https://topotopo.kit.com/54b6b32c3f).
-For questions, work in progress and feedback, join the [TopoTopo Discord](https://discord.gg/cDdEsMjEyN).
+Ask questions, share work in progress and give feedback in [#topotopo on the FaxLab3D Hotline Discord](https://discord.gg/8vj94PA84Q).
 
 ## Licence
 

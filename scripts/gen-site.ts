@@ -61,7 +61,7 @@ const PORTO_SOLE = `${REPO}/releases/download/v0.8.1/topotopo-porto-sole-godot-0
 const DOWNLOAD = `${REPO}/releases/download/v${WINDOWS_VERSION}/TopoTopo-Setup-${WINDOWS_VERSION}-x64.exe`;
 const YOUTUBE = 'https://www.youtube.com/@topotopodev';
 const SOCIAL = [
-  { label: 'Discord', href: 'https://discord.gg/cDdEsMjEyN', path: 'M6.3 5.2 7 3.8l1.5-.4.8 1.4a15 15 0 0 1 5.4 0l.8-1.4 1.5.4.7 1.4 2 .8c2.1 3.4 3.2 7 3.1 10.7a17 17 0 0 1-6.1 3l-1.4-2.1 2.2-1.1-.6-.5a13 13 0 0 1-9.8 0l-.6.5 2.2 1.1-1.4 2.1a17 17 0 0 1-6.1-3C1.1 13 2.2 9.4 4.3 6ZM6.7 12.4a1.9 2.2 0 1 0 3.8 0 1.9 2.2 0 1 0-3.8 0m6.8 0a1.9 2.2 0 1 0 3.8 0 1.9 2.2 0 1 0-3.8 0' },
+  { label: 'Discord', href: 'https://discord.gg/8vj94PA84Q', path: 'M6.3 5.2 7 3.8l1.5-.4.8 1.4a15 15 0 0 1 5.4 0l.8-1.4 1.5.4.7 1.4 2 .8c2.1 3.4 3.2 7 3.1 10.7a17 17 0 0 1-6.1 3l-1.4-2.1 2.2-1.1-.6-.5a13 13 0 0 1-9.8 0l-.6.5 2.2 1.1-1.4 2.1a17 17 0 0 1-6.1-3C1.1 13 2.2 9.4 4.3 6ZM6.7 12.4a1.9 2.2 0 1 0 3.8 0 1.9 2.2 0 1 0-3.8 0m6.8 0a1.9 2.2 0 1 0 3.8 0 1.9 2.2 0 1 0-3.8 0' },
   { label: 'YouTube', href: YOUTUBE, path: 'M12 4.5c2.9 0 7.5.1 8.8.6 1.6.6 2.2 2 2.2 6.9s-.6 6.3-2.2 6.9c-1.3.5-5.9.6-8.8.6s-7.5-.1-8.8-.6C1.6 18.3 1 16.9 1 12s.6-6.3 2.2-6.9c1.3-.5 5.9-.6 8.8-.6ZM10 8.6v6.8l6-3.4Z' },
   { label: 'Bluesky', href: 'https://bsky.app/profile/topotopo.dev', path: 'M12 10.6C10 6.7 5 2.5 2.7 2.5c-1.9 0-1.6 2.3-1.5 3.5l.5 4c.4 2.6 2.5 3.3 5.8 2.9-4.9 1-5.4 4.3-1.4 7.4 2.8 2.2 4.6-.6 5.9-4.5 1.3 3.9 3.1 6.7 5.9 4.5 4-3.1 3.5-6.4-1.4-7.4 3.3.4 5.4-.3 5.8-2.9l.5-4c.1-1.2.4-3.5-1.5-3.5C19 2.5 14 6.7 12 10.6Z' },
 ];
