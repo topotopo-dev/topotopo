@@ -103,7 +103,7 @@ try {
   if (failures) finish();
   check(true, 'tarball passes the Windows executable and shell integration checks');
   const required = [
-    'package.json', 'README.md', 'LICENSE', 'NOTICE',
+    'package.json', 'README.md', 'REFERENCE.md', 'LICENSE', 'NOTICE',
     'dist/index.js', 'dist/index.d.ts', 'dist/cli.js', 'dist/mcp/server.js', 'dist/host/node.js', 'dist/host/pool.js',
     'dist/host/worker.js', 'dist/wasm/kernels.js', 'dist/viewer/server.js', 'dist/viewer/index.html',
     ...fs.readdirSync(path.join(ROOT, 'library')).map((k) => `library/${k}/versions/${newestOf(k)}/version.json`), 'assets/fonts/DejaVuSans.ttf', 'assets/fonts/LICENSE_DEJAVU',

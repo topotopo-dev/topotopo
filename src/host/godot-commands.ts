@@ -1,5 +1,5 @@
 // The commands of the cook for an engine and of the Godot plugin's setup, as every list of them says them: src/cli.ts
-// (its header and --help), the help topic "godot" (src/mcp/docs.ts), README.md and integrations/godot/PROTOCOL.md, each
+// (its header and --help), the help topic "godot" (src/mcp/docs.ts), REFERENCE.md and integrations/godot/PROTOCOL.md, each
 // of which holds every usage as it is here (test/cook.ts checks). The commands themselves are src/host/godot.ts.
 export const GODOT_COMMANDS: { usage: string; what: string }[] = [
   {

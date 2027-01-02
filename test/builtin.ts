@@ -9,7 +9,7 @@
 // (and stay watertight when promised), and curve/surface outputs must also cook on their fixture input.
 // Per built-in package: topotopo/<folder>, one output per graph named as its file with a pinned kind and tags (which its newest
 // version records, the line-up "lineup" among them), the graph it shows lines its outputs up (its default output cooks),
-// and its working folder is its newest version; the thumbnails and the README table are current
+// and its working folder is its newest version; the thumbnails and the table in REFERENCE.md are current
 // (gen-builtin --check). Also: the assets tool forks an output's graph into the package's assets, which keeps list, get,
 // save and delete for its own; the catalog and help list the outputs with their descriptions.
 import fs from 'node:fs';

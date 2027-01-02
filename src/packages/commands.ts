@@ -41,7 +41,7 @@ import type { WebConfig } from '../config.ts';
 
 /**
  * The package commands as every list of them says them: src/cli.ts (its header and --help), this file's header, the
- * help topic "packages" and README.md, each of which holds every usage as it is here (test/docs.ts checks).
+ * help topic "packages" and REFERENCE.md, each of which holds every usage as it is here (test/docs.ts checks).
  */
 export const PACKAGE_COMMANDS: { usage: string; what: string }[] = [
   { usage: 'workspace [folder]', what: 'the workspace around a folder: its engine project, the shared libraries it lists, its packages (every folder in it with a .topo file)' },

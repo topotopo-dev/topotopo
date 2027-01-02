@@ -684,7 +684,7 @@ section('shipped graphs, help topics and node docs read vars by their bare name'
   for (const [rel, g] of shippedGraphs()) walk(rel, g);
   for (const [k, t] of Object.entries(TOPICS)) walk(`topic ${k}`, t);
   for (const d of allNodeDefs()) walk(`node ${d.type}`, nodeDoc(d));
-  walk('README.md', fs.readFileSync(path.join(root, 'README.md'), 'utf8'));
+  for (const file of ['README.md', 'REFERENCE.md']) walk(file, fs.readFileSync(path.join(root, file), 'utf8'));
   check(!hits.length, `no vars.name anywhere${hits.length ? ': ' + hits.join(', ') : ''}`);
 }
 

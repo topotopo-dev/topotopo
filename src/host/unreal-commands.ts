@@ -1,5 +1,5 @@
 // The commands of the Unreal plugin's cook, setup and status, as every list of them says them: src/cli.ts (its header and
-// --help), the help topic "unreal" (src/mcp/docs.ts), README.md and integrations/unreal/PROTOCOL.md, each of which holds
+// --help), the help topic "unreal" (src/mcp/docs.ts), REFERENCE.md and integrations/unreal/PROTOCOL.md, each of which holds
 // every usage as it is here (test/unreal.ts checks). The commands themselves are src/host/unreal.ts and cook-command.ts.
 export const UNREAL_COMMANDS: { usage: string; what: string }[] = [
   {

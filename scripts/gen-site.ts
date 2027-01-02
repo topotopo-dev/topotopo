@@ -206,7 +206,7 @@ function repoUrl(repoPath: string, frag = ''): string {
 // Markdown and code
 
 interface MdCtx { src: string; whole: boolean; slugs: Map<string, number>; toc: { depth: number; id: string; html: string }[] }
-let md: MdCtx = { src: 'README.md', whole: false, slugs: new Map(), toc: [] };
+let md: MdCtx = { src: 'REFERENCE.md', whole: false, slugs: new Map(), toc: [] };
 const newCtx = (src: string, whole: boolean): MdCtx => ({ src, whole, slugs: new Map(), toc: [] });
 
 /** GitHub-style heading slug. */
@@ -461,10 +461,10 @@ function page(p: Page, body: () => string): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // home
 
-const readme = marked.lexer(read('README.md'));
+const reference = marked.lexer(read('REFERENCE.md'));
 const isHeading = (t: Token, text?: string | RegExp): t is Tokens.Heading =>
   t.type === 'heading' && (text === undefined || (typeof text === 'string' ? (t as Tokens.Heading).text.trim() === text : text.test((t as Tokens.Heading).text)));
-/** The tokens under a README heading, up to the next heading of the same or a higher level. */
+/** The tokens under a reference heading, up to the next heading of the same or a higher level. */
 function section(tokens: Token[], title: string | RegExp): Token[] {
   const i = tokens.findIndex((t) => isHeading(t, title));
   if (i < 0) return [];
@@ -476,7 +476,7 @@ function section(tokens: Token[], title: string | RegExp): Token[] {
 const findCode = (tokens: Token[], test: RegExp, lang?: string) =>
   tokens.find((t) => t.type === 'code' && (!lang || (t as Tokens.Code).lang === lang) && test.test((t as Tokens.Code).text)) as Tokens.Code | undefined;
 
-const builtinJson = findCode(section(readme, "TopoTopo's own packages"), /"type"/, 'json');
+const builtinJson = findCode(section(reference, "TopoTopo's own packages"), /"type"/, 'json');
 
 // ---------------------------------------------------------------------------------------------------------------------
 // the front page

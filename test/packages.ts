@@ -1358,7 +1358,7 @@ section('the package commands: every list of them says them the same way');
     ['src/cli.ts (its header)', read('src/cli.ts'), '//   node src/cli.ts '],
     ['--help', help, 'node src/cli.ts '],
     ['src/packages/commands.ts (its header)', read('src/packages/commands.ts'), '//   topotopo '],
-    ['README.md', read('README.md'), 'topotopo '],
+    ['REFERENCE.md', read('REFERENCE.md'), 'topotopo '],
     ['help topic "packages"', topicText('packages') ?? '', 'topotopo '],
   ];
   for (const [where, text, prefix] of lists) {

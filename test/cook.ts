@@ -758,7 +758,7 @@ section('the commands: every list of them says them the same way');
   const lists: [string, string, string][] = [
     ['src/cli.ts (its header)', fs.readFileSync(CLI, 'utf8'), '//   node src/cli.ts '],
     ['--help', help, 'node src/cli.ts '],
-    ['README.md', fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'), 'topotopo '],
+    ['REFERENCE.md', fs.readFileSync(path.join(ROOT, 'REFERENCE.md'), 'utf8'), 'topotopo '],
     ['help topic "godot"', topicText('godot') ?? '', 'topotopo '],
     ['integrations/godot/PROTOCOL.md', fs.existsSync(path.join(ROOT, 'integrations', 'godot', 'PROTOCOL.md')) ? fs.readFileSync(path.join(ROOT, 'integrations', 'godot', 'PROTOCOL.md'), 'utf8') : '', 'topotopo '],
   ];
